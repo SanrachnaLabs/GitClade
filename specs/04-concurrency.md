@@ -1,0 +1,166 @@
+# 04 — Concurrency, Atomicity and Recovery
+
+Many `clade` processes run against the same store at once: one or more per
+agent, plus the workbench's own scripts. All coordination therefore happens
+through **file locks and git's atomic ref updates**. Nothing relies on
+in-process state.
+
+## 1. Model
+
+Each **branch** is its own small, separate world, with its own:
+
+- ref
+- index cache
+- workspace
+- merge state
+- lock
+
+The only things branches share are the **object store**, which is
+append-only and content-addressed, so concurrent writers can't conflict, and
+the **ref database**, where every update is a compare-and-swap.
+
+| Command pair | Same branch | Other branch, same project | Different projects |
+|---|---|---|---|
+| read ↔ read (`log`, `cat`, `ls`, `diff` between revs, `info`, `list`, `branch list`) | concurrent | concurrent | concurrent |
+| read ↔ write | concurrent (reads see a committed snapshot) | concurrent | concurrent |
+| workspace command ↔ workspace command (`status`, `commit`, `restore`, `merge` into, `diff --to WORKSPACE`) | **serialized** | concurrent | concurrent |
+| `branch create` / `branch delete` ↔ the above | serialized on that branch | concurrent | concurrent |
+| `delete` (project) ↔ anything writing to that project | **serialized** | **serialized** | concurrent |
+| `create` / `fork` / `delete` ↔ each other | serialized (creation lock, held briefly) | | |
+| anything ↔ `maintain` | concurrent | concurrent | concurrent |
+
+## 2. Locks
+
+All locks are **`flock(2)` advisory locks** on files under `.store/locks/`.
+
+- Lock files are created on demand and never deleted.
+- The kernel releases a lock when its process dies, so **stale locks can't
+  happen**.
+- `flock` locks belong to the open file description, so they also work
+  between goroutines in one test process, as long as each one opens the file
+  itself.
+
+| Lock | File | Modes | Taken by |
+|---|---|---|---|
+| Creation | `_create.lock` | exclusive | `create`, `fork` and `delete`, only across the nesting check and the ref creation or deletion |
+| Project | `<project>/_p.lock` | shared / exclusive | Shared: every branch-level write. Exclusive: `create`, `fork`, `delete`. |
+| Branch | `<project>/_b/<branch>.lock` | exclusive | Every workspace command on that branch |
+| Maintenance | `_maintenance.lock` | exclusive, no waiting | `maintain` |
+
+**Lock order is always creation → project → branch.** `delete` takes all
+branch locks in sorted order. No command takes locks in any other order, so
+**deadlock is impossible**.
+
+`merge` locks only the target (`--into`) branch. The source is read through
+its committed head, which is an immutable commit.
+
+Acquisition: poll with non-blocking `flock`, backing off from 10 ms and
+doubling up to 250 ms, until `--lock-timeout` (default 30 s). Then fail with
+`LOCKED` (exit 3).
+
+The creation lock serializes only project creation and deletion. It makes
+the no-nesting check and the ref creation atomic, so two concurrent creates
+of `f1/f2` and `f1/f2/unique1` can't both succeed. It is held for
+milliseconds, not during fork workspace builds: the workspace is built in
+`tmp/` before the lock is taken.
+
+## 3. Compare-and-swap on refs
+
+Every ref write states the value it expects to replace:
+
+| Command | Ref update |
+|---|---|
+| `create` / `fork` | `update-ref <main> <new> 0000000…` (must not exist) |
+| `branch create` | transaction: `verify <main> <mainHead>`, then `create <branch> <from>` |
+| `commit` / `restore` / `merge` | `update-ref <branch> <new> <P>` |
+| `branch delete` | transaction: `create <deleted-ref> <head or tombstone>`, then `delete <branch> <P>` |
+| `delete` | one transaction covering every branch: create the deleted ref and delete the head |
+
+The locks make a CAS failure impossible between `clade` processes. CAS is
+the second line of defence against anything that skips `clade`, such as an
+operator running raw git. A CAS failure is reported as `HEAD_MOVED`.
+
+`--expected-head` (on `commit`, `restore` and `merge`) extends this guarantee
+across the agent's own think-time. For example, an agent sees head `X`, edits
+for a minute, then runs `commit --expected-head X`. If another agent
+committed in between, it gets `HEAD_MOVED` (exit 3) instead of unknowingly
+building on someone else's commit.
+
+## 4. Workspace edits made outside `clade`
+
+Agents and dev servers write workspace files directly. `clade` **can't stop**
+a file being written while a commit is staging, so the snapshot may include a
+half-written file.
+
+The contract:
+
+- Agents SHOULD run `commit` and `merge` at a quiet point, for example at the
+  end of a turn, not while a write is in progress.
+- A commit is always internally consistent: every staged file is complete
+  content as it was read at that moment. Only consistency across files isn't
+  guaranteed.
+- **One writer per branch** is the recommended pattern: give each agent session
+  its own branch. Branches are cheap, and this removes the problem entirely.
+
+## 5. Maintenance during writes
+
+A commit writes objects first and points the ref at them last. `maintain` is
+safe while commits are running because:
+
+- Pruning only removes unreachable objects older than **2 weeks**
+  (`--expire=2.weeks.ago`). An in-flight commit's objects are seconds old.
+- A conflicted merge's tree, and a discarded workspace's tree, aren't
+  referenced by any ref. They are protected by the same 2-week grace period,
+  which is longer than any merge should stay open.
+- Geometric repack never deletes reachable objects and is designed to run
+  alongside writers.
+- `--prune=now` is **forbidden** in all code paths.
+- Soft-deleted branches stay reachable through `refs/clade/deleted/*`, so their
+  objects are never pruned.
+
+## 6. Write ordering and crash recovery
+
+Every write is ordered so that a crash or kill at any step leaves a state
+that is either valid, or detectable by `clade verify` and fixable with a
+documented command. **The ref update is always the commit point.**
+
+| Command | Order | If killed before the ref update |
+|---|---|---|
+| `commit` | stage → write commit → CAS ref → (if merging) delete state file | Ref and workspace unchanged. Running `commit` again redoes it. A kill after the CAS but before the state file is deleted is handled by the stale-merge-state check below. |
+| `restore` | stage → discard check → delete merge state → update workspace files → commit → CAS ref | Ref unchanged, but the workspace may be partly restored. `status` shows it as dirty. Run `restore --rev HEAD --discard`. |
+| `merge` (fast-forward or clean) | stage → update workspace files → (commit) → CAS ref | The same: the workspace may be partly merged. Run `restore --rev HEAD --discard`, then merge again. |
+| `merge` (conflict) | stage → write state file → update workspace files | No ref changes at all. The state exists, so `status` shows `merging`. Abort with `restore --rev HEAD --discard`, or resolve and commit. |
+| `create` | mkdir + `.clade-pending` → stage → commit → CAS create → remove `.clade-pending` | The folder has a `.clade-pending` file and no ref (`orphan_project_dir`). Retrying gives `WORKSPACE_EXISTS`, with a hint to use `--adopt`. |
+| `fork` | build in `.store/tmp/x` with `.clade-pending` → rename into place → CAS create → remove `.clade-pending` | If before the rename: garbage in `tmp/`, removed by `maintain` after 24 h. If after: the same as `create`. If the CAS fails: the folder is removed. |
+| `branch create` | build in tmp → rename into `.store/branches/...` → ref transaction | An orphan branch workspace. Harmless: the next `branch create` with that name replaces it, and `verify` reports it. |
+| `branch delete` / `delete` | stage → tombstones → rename into trash → ref transaction | If the transaction fails, the renames are undone. On a kill between the rename and the transaction: `missing_workspace`, with the files in `trash/`. Recovery is manual (operator README). |
+
+- **Index cache:** a kill can leave a half-written `<branch>.index.lock`. Git
+  refuses to write while it exists. Because only the branch-lock holder
+  touches the index, `clade` deletes a leftover `.index.lock` **after
+  acquiring the branch flock**. A dead process left it, by construction.
+- **Merge state file:** it is written atomically (temp file, fsync, rename), so
+  it is either absent or complete.
+- **Stale merge state check:** after acquiring a branch lock, if a merge state
+  file exists and the branch head's parents are exactly `[base, fromCommit]`,
+  the merge was already committed, so the file is deleted. If the head is
+  neither `base` nor that merge commit, the state can't be trusted: the
+  command fails with `INTERNAL` and `verify` reports `stale_merge_state`.
+- **Ref database:** with reftable, a crash during a ref update leaves either
+  the old or the new table list, never a mix. A leftover `tables.list.lock`
+  older than 10 minutes is reported by `verify` as `stale_ref_lock`. Phase 1
+  doesn't delete it automatically.
+- **Durability:** `core.fsync=committed`, so a commit that was reported
+  survives power loss.
+
+## 7. Performance targets (checked by benchmarks)
+
+All times are wall-clock for the whole `clade` process, including startup.
+
+- `commit` of a 300-file project with 5 changed files: **p95 < 150 ms** on a
+  local SSD.
+- 64 `clade commit` processes on different branches at once: throughput grows
+  roughly linearly up to the CPU count, and none fails with `LOCKED`.
+- A clean `merge` of two branches of a 300-file project: **p95 < 300 ms**.
+- The ref database stays fast up to **10,000 projects × 5 branches**. This is
+  the reason for reftable.

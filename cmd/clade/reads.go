@@ -1,0 +1,251 @@
+package main
+
+import (
+	"context"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Sahil-Jain-s/GitClade/internal/engine"
+	"github.com/Sahil-Jain-s/GitClade/internal/git"
+)
+
+func logActor(c git.Commit) string {
+	if c.Actor != "" {
+		return c.Actor
+	}
+	return c.Author
+}
+
+func logOp(c git.Commit) string {
+	if c.Op == "" {
+		return "-"
+	}
+	return c.Op
+}
+
+func shortOrigin(value string) string {
+	parts := strings.Split(value, "@")
+	if len(parts) == 3 && len(parts[2]) >= 12 {
+		return parts[0] + "@" + parts[2][:12]
+	}
+	return value
+}
+
+func printFullCommit(out output, c git.Commit) {
+	out.Result("commit %s\n", c.SHA)
+	if len(c.Parents) > 0 {
+		parents := make([]string, len(c.Parents))
+		for i, sha := range c.Parents {
+			parents[i] = sha[:12]
+		}
+		out.Result("parents: %s\n", strings.Join(parents, " "))
+	}
+	out.Result("op: %s", logOp(c))
+	if c.Op == "fork" && c.ForkedFrom != "" {
+		out.Result("   forked from: %s", shortOrigin(c.ForkedFrom))
+	}
+	if c.Op == "restore" && len(c.RestoredFrom) >= 12 {
+		out.Result("   restored from: %s", c.RestoredFrom[:12])
+	}
+	out.Result("\nactor: %s", logActor(c))
+	if c.Session != "" {
+		out.Result("   session: %s", c.Session)
+	}
+	out.Result("\ndate: %s\n", c.Time.UTC().Format(time.RFC3339))
+	if len(c.Metadata) > 0 {
+		keys := make([]string, 0, len(c.Metadata))
+		for key := range c.Metadata {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		pairs := make([]string, len(keys))
+		for i, key := range keys {
+			pairs[i] = key + "=" + c.Metadata[key]
+		}
+		out.Result("meta: %s\n", strings.Join(pairs, " "))
+	}
+	out.Result("\n    %s\n", c.Subject)
+	if c.Body != "" {
+		for _, line := range strings.Split(c.Body, "\n") {
+			out.Result("    %s\n", line)
+		}
+	}
+}
+
+func runLog(ctx context.Context, inv invocation) error {
+	v := inv.flags
+	page, err := inv.store.Log(ctx, inv.args[0], engine.LogOptions{
+		Revision: v.rev, Path: v.path, Cursor: v.cursor, Limit: v.limit, Stat: v.stat,
+	})
+	if err != nil {
+		return err
+	}
+	actorWidth, opWidth := 0, 0
+	for _, entry := range page.Entries {
+		if n := utf8.RuneCountInString(logActor(entry.Commit)); n > actorWidth {
+			actorWidth = n
+		}
+		if n := utf8.RuneCountInString(logOp(entry.Commit)); n > opWidth {
+			opWidth = n
+		}
+	}
+	for i, entry := range page.Entries {
+		c := entry.Commit
+		if v.full {
+			if i > 0 {
+				inv.output.Result("\n")
+			}
+			printFullCommit(inv.output, c)
+		} else {
+			inv.output.Result("%s  %s  %-*s  %-*s  %s\n", c.SHA[:12], c.Time.UTC().Format(time.RFC3339), actorWidth, logActor(c), opWidth, logOp(c), c.Subject)
+		}
+		if v.stat {
+			if len(entry.Summary.Changes) == 0 {
+				inv.output.Result("no changes\n")
+			} else {
+				inv.output.Result("%s\n", formatTotals(entry.Summary))
+			}
+			printChanges(inv.output, entry.Summary, len(entry.Summary.Changes), "")
+		}
+	}
+	if page.NextCursor != "" {
+		next := "clade log " + inv.args[0] + " --cursor " + page.NextCursor
+		if v.revSet {
+			next += " --rev " + shellArgument(v.rev)
+		}
+		if v.pathSet {
+			next += " --path " + shellArgument(v.path)
+		}
+		if v.limitSet {
+			next += " --limit " + strconv.Itoa(v.limit)
+		}
+		if v.full {
+			next += " --full"
+		}
+		if v.stat {
+			next += " --stat"
+		}
+		inv.output.Note("more commits; next page: %s", next)
+	}
+	return nil
+}
+
+func runDiff(ctx context.Context, inv invocation) error {
+	v := inv.flags
+	result, err := inv.store.Diff(ctx, inv.options, inv.args[0], engine.DiffOptions{
+		From: v.from, To: v.to, Paths: v.paths, Patch: v.patch, Context: v.context, MaxBytes: v.maxBytes,
+	})
+	if err != nil {
+		return err
+	}
+	to := result.To
+	if to != "WORKSPACE" {
+		to = to[:12]
+	}
+	inv.output.Result("from: %s\nto: %s\n", result.From[:12], to)
+	if len(result.Summary.Changes) == 0 {
+		inv.output.Result("no changes\n")
+	} else {
+		inv.output.Result("%s\n", formatTotals(result.Summary))
+		printChanges(inv.output, result.Summary, len(result.Summary.Changes), "")
+	}
+	if v.patch {
+		inv.output.Result("\n%s", result.Patch)
+	}
+	if len(result.Omitted) > 0 {
+		paths := result.Omitted
+		if len(paths) > 20 {
+			paths = paths[:20]
+		}
+		omitted := strings.Join(paths, " ")
+		if len(result.Omitted) > 20 {
+			omitted += " and " + strconv.Itoa(len(result.Omitted)-20) + " more"
+		}
+		inv.output.Note("patch truncated; omitted: %s; rerun with --path to see them", omitted)
+	}
+	return nil
+}
+
+func runCat(ctx context.Context, inv invocation) error {
+	v := inv.flags
+	result, err := inv.store.Cat(ctx, inv.args[0], inv.args[1], engine.CatOptions{
+		Revision: v.rev, Offset: v.offset, MaxBytes: v.maxBytes, Binary: v.binary,
+	})
+	if err != nil {
+		return err
+	}
+	if result.BinaryNotice {
+		inv.output.Result("binary file, %d bytes; use --binary to print it\n", result.Size)
+		return nil
+	}
+	if _, err := inv.output.stdout.Write(result.Data); err != nil {
+		return err
+	}
+	if result.Truncated {
+		inv.output.Note("truncated at %d of %d bytes; continue with --offset %d", result.End, result.Size, result.End)
+	}
+	return nil
+}
+
+func entrySize(entry git.TreeEntry) string {
+	if entry.Type == "tree" {
+		return "-"
+	}
+	return strconv.FormatInt(entry.Size, 10)
+}
+
+func runLS(ctx context.Context, inv invocation) error {
+	v := inv.flags
+	path := ""
+	if len(inv.args) > 1 {
+		path = inv.args[1]
+	}
+	page, err := inv.store.LS(ctx, inv.args[0], engine.LSOptions{Revision: v.rev, Path: path, Cursor: v.cursor, Recursive: v.recursive, Limit: v.limit})
+	if err != nil {
+		return err
+	}
+	width := 1
+	for _, entry := range page.Entries {
+		if n := len(entrySize(entry)); n > width {
+			width = n
+		}
+	}
+	for _, entry := range page.Entries {
+		if v.long {
+			executable := "-"
+			if entry.Mode == "100755" {
+				executable = "x"
+			}
+			inv.output.Result("%*s  %s  %s\n", width, entrySize(entry), executable, entry.Path)
+		} else {
+			inv.output.Result("%s\n", entry.Path)
+		}
+	}
+	if page.NextCursor != "" {
+		next := "clade ls " + inv.args[0]
+		if len(inv.args) > 1 && !strings.HasPrefix(path, "-") {
+			next += " " + shellArgument(path)
+		}
+		next += " --cursor " + page.NextCursor
+		if v.revSet {
+			next += " --rev " + shellArgument(v.rev)
+		}
+		if v.recursive {
+			next += " -r"
+		}
+		if v.long {
+			next += " -l"
+		}
+		if v.limitSet {
+			next += " --limit " + strconv.Itoa(v.limit)
+		}
+		if strings.HasPrefix(path, "-") {
+			next += " -- " + shellArgument(path)
+		}
+		inv.output.Note("more entries; next page: %s", next)
+	}
+	return nil
+}

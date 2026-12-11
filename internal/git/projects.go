@@ -1,0 +1,95 @@
+package git
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+)
+
+type ProjectRef struct {
+	Project string
+	Head    string
+	Updated time.Time
+}
+
+func (e *Executor) ProjectRefs(ctx context.Context) ([]ProjectRef, error) {
+	out, err := e.Run(ctx, []string{"for-each-ref", "--format=%(refname)%00%(objectname)%00%(committerdate:iso-strict)", "refs/heads/projects/"}, RunOptions{ReadOnly: true})
+	if err != nil {
+		return nil, Failure(err)
+	}
+	var projects []ProjectRef
+	for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.Split(line, "\x00")
+		if len(fields) != 3 {
+			return nil, fmt.Errorf("invalid project ref record")
+		}
+		project, branch, found := strings.Cut(strings.TrimPrefix(fields[0], "refs/heads/projects/"), "/_b/")
+		if !found || branch != "main" {
+			continue
+		}
+		if err := validate.ProjectID(project); err != nil {
+			return nil, fmt.Errorf("invalid stored project ID: %w", err)
+		}
+		updated, err := time.Parse(time.RFC3339, fields[2])
+		if err != nil {
+			return nil, fmt.Errorf("invalid project commit date: %w", err)
+		}
+		projects = append(projects, ProjectRef{Project: project, Head: fields[1], Updated: updated.UTC()})
+	}
+	sort.Slice(projects, func(i, j int) bool { return projects[i].Project < projects[j].Project })
+	return projects, nil
+}
+
+// ProjectHead accepts a validated ID and never consults the bare repo's HEAD.
+func (e *Executor) ProjectHead(ctx context.Context, project string) (string, error) {
+	if err := validate.ProjectID(project); err != nil {
+		return "", err
+	}
+	out, err := e.Run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/projects/" + project + "/_b/main"}, RunOptions{ReadOnly: true, AllowedExitCodes: []int{1}})
+	if err != nil {
+		return "", Failure(err)
+	}
+	if len(out) == 0 {
+		return "", &clierr.Error{Code: clierr.ProjectNotFound, Message: "project " + project + " does not exist", Hints: []string{"clade list"}}
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// UpdateRef always supplies an expected old value. Empty old means creation.
+func (e *Executor) UpdateRef(ctx context.Context, ref, new, old, op, actor string) error {
+	if old == "" {
+		format, err := e.Run(ctx, []string{"rev-parse", "--show-object-format"}, RunOptions{ReadOnly: true})
+		if err != nil {
+			return Failure(err)
+		}
+		length := 40
+		if strings.TrimSpace(string(format)) == "sha256" {
+			length = 64
+		}
+		old = strings.Repeat("0", length)
+	}
+	// Reftable serializes only its brief tables.list update. Git's 100 ms
+	// default can expire under parallel commits to unrelated projects (with
+	// fsync enabled); let Git wait up to 30 s, still cancellable via ctx.
+	_, err := e.Run(ctx, []string{"update-ref", "-m", "clade " + op + " " + actor, ref, new, old}, RunOptions{
+		ConfigOverrides: []string{"reftable.lockTimeout=30000"},
+	})
+	if err == nil {
+		return nil
+	}
+	// Classify CAS failures by the actual ref value rather than localized stderr.
+	out, lookupErr := e.Run(ctx, []string{"rev-parse", "--verify", "--quiet", ref}, RunOptions{ReadOnly: true, AllowedExitCodes: []int{1}})
+	current := strings.TrimSpace(string(out))
+	if lookupErr == nil && ((current == "" && strings.Trim(old, "0") != "") || (current != "" && current != old)) {
+		return &clierr.Error{Code: clierr.HeadMoved, Message: "project head moved during " + op, Retryable: true, Hints: []string{"Review the current head with clade info, then retry."}, Cause: err}
+	}
+	return Failure(err)
+}

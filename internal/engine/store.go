@@ -1,0 +1,130 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"syscall"
+
+	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/Sahil-Jain-s/GitClade/internal/git"
+	"github.com/Sahil-Jain-s/GitClade/internal/lock"
+)
+
+const storeFormat = 1
+
+type storeMetadata struct {
+	Format    int    `json:"format"`
+	CreatedAt string `json:"createdAt"`
+}
+
+// Store derives paths from a cleaned absolute root. Methods taking a project
+// require a validated project ID; validation belongs to the command layer.
+type Store struct {
+	Root        string
+	GitDir      string
+	IgnoreFile  string
+	PatternFile string
+	// The staging-limit hook is set before use in engine tests.
+	stagingLimits *stageLimits
+	// Set before use in tests; nil uses Git's default loose-object threshold.
+	autoMaintainThreshold *int
+	// Called only when a failed git add triggers the diagnostic walk. Set
+	// before use in tests; production leaves it nil.
+	nestedWalkHook func()
+	// Failure-injection boundaries; tests still execute real git operations.
+	beforeDeleteRefs       func()
+	beforeRestoreWorkspace func()
+}
+
+func storeAt(root string) *Store {
+	return &Store{
+		Root: root, GitDir: filepath.Join(root, ".store", "repo.git"),
+		IgnoreFile: filepath.Join(root, ".store", "ignore"), PatternFile: filepath.Join(root, ".cladeprojects"),
+	}
+}
+
+func resolveRoot(root string) (string, error) {
+	if root == "" {
+		return "", &clierr.Error{
+			Code: clierr.StoreNotFound, Message: "no store root is set",
+			Hints: []string{"Set CLADE_ROOT=/path/to/store or pass --root /path/to/store, then run clade init."},
+		}
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return "", storeIOError("resolve root", root, err)
+	}
+	return filepath.Clean(abs), nil
+}
+
+// OpenStore reads the format marker before checking git. It neither creates
+// directories nor parses project patterns, so existing projects can still be
+// opened after their eligibility rules change.
+func OpenStore(ctx context.Context, opts Options) (*Store, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	root, err := resolveRoot(opts.Root)
+	if err != nil {
+		return nil, err
+	}
+	store := storeAt(root)
+	marker := filepath.Join(root, ".store", "clade.json")
+	data, err := os.ReadFile(marker)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return nil, &clierr.Error{
+				Code: clierr.StoreNotFound, Message: root + " is not a clade store",
+				Hints: []string{"Run clade init with --root pointing to an absent or empty directory."}, Cause: err,
+			}
+		}
+		return nil, storeIOError("read store metadata", marker, err)
+	}
+	var metadata storeMetadata
+	if err := json.Unmarshal(data, &metadata); err != nil {
+		return nil, &clierr.Error{Code: clierr.UnsupportedFormat, Message: "invalid store metadata in " + marker, Cause: err}
+	}
+	if metadata.Format != storeFormat {
+		return nil, &clierr.Error{Code: clierr.UnsupportedFormat, Message: fmt.Sprintf("unsupported store format %d in %s", metadata.Format, marker)}
+	}
+	if err := store.Executor().CheckVersionCached(ctx); err != nil {
+		return nil, err
+	}
+	return store, nil
+}
+
+func (s *Store) WorkspacePath(project string) string {
+	return filepath.Join(s.Root, filepath.FromSlash(project))
+}
+
+// StoreRoot supplies the trusted root to project eligibility evaluation.
+func (s *Store) StoreRoot() string { return s.Root }
+
+func (s *Store) IndexPath(project string) string {
+	return filepath.Join(s.Root, ".store", "indexes", filepath.FromSlash(project), "_b", "main.index")
+}
+
+func (s *Store) MainRef(project string) string {
+	return "refs/heads/projects/" + project + "/_b/main"
+}
+
+func (s *Store) CreationLockPath() string              { return lock.CreationPath(s.Root) }
+func (s *Store) ProjectLockPath(project string) string { return lock.ProjectPath(s.Root, project) }
+func (s *Store) BranchLockPath(project string) string  { return lock.BranchPath(s.Root, project) }
+
+func (s *Store) Executor() *git.Executor {
+	return git.New(git.Config{Root: s.Root, GitDir: s.GitDir})
+}
+
+// WorkspaceExecutor selects main's workspace and index without creating them.
+func (s *Store) WorkspaceExecutor(project string) *git.Executor {
+	return git.New(git.Config{Root: s.Root, GitDir: s.GitDir, WorkTree: s.WorkspacePath(project), IndexFile: s.IndexPath(project)})
+}
+
+func storeIOError(operation, path string, err error) error {
+	return &clierr.Error{Code: clierr.Internal, Message: "could not " + operation + " at " + path, Cause: err}
+}

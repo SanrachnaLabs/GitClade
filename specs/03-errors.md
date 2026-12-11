@@ -1,0 +1,112 @@
+# 03 — Errors
+
+Errors are written for agents. Every error tells the caller **what went
+wrong, whether retrying can help, and what to do next.**
+
+## Format
+
+Printed to stderr (05 §2):
+
+```text
+error: <CODE>: <message>
+  <detail line>              # optional, at most 50, then "  … and N more"
+hint: <next step>            # one or more lines
+```
+
+- `CODE` values are stable and part of the CLI contract. Scripts may match on
+  them. The wording of messages and hints may change between versions.
+- The message is one sentence naming the specific project, branch, path or
+  rev involved.
+- Hints are concrete commands wherever possible, with the caller's own
+  arguments filled in.
+- The exit code is **3** for retryable codes (marked below) and **1** for all
+  others (05 §3).
+- Raw git stderr is never printed, except for `GIT_FAILED`, where it is shown
+  as detail lines, cut to 2 KiB.
+- A merge that hits conflicts is **not** an error. It exits with code 4 and
+  prints the conflicts to stdout (02, `clade merge`).
+
+## Codes
+
+### Input
+
+| Code | When | Hint (example) |
+|---|---|---|
+| `INVALID_ARGUMENT` | A flag value fails validation | "`-m` needs a non-empty subject line of at most 200 characters." |
+| `ACTOR_REQUIRED` | A write without `--actor` or `CLADE_ACTOR` | "`export CLADE_ACTOR=agent:<your-id>`, or pass `--actor agent:<your-id>`." |
+| `INVALID_PROJECT_ID` | Project path fails the grammar (01 §4) | "Use 1–8 `/`-separated segments of lowercase letters, digits or hyphens, for example `apps/sales-dash`." |
+| `INVALID_BRANCH_NAME` | Branch fails the grammar | "Use lowercase letters, digits or hyphens, for example `draft-42`." |
+| `INVALID_PATH` | Path fails the rules, or a workspace file name contains a newline or tab | "Use a relative path such as `src/app.tsx` with no `..` segments." |
+| `INVALID_REVISION` | Rev doesn't match the grammar | "Use `HEAD`, `HEAD~N`, `@<branch>`, or a SHA from `clade log <project>`." |
+| `CONFIRMATION_REQUIRED` | `--confirm` missing or wrong | "Add `--confirm apps/sales-dash` to delete it." |
+
+### Project layout
+
+| Code | When | Hint |
+|---|---|---|
+| `PROJECT_PATH_NOT_ALLOWED` | Path isn't eligible under `.cladeprojects` | Names the deciding rule and line, or says none matched, then: "Use a path matching one of: `apps/*/`, `teams/*/apps/*/`, or edit `.cladeprojects`." If a marker rule could select this folder: "Add the marker file (for example `<path>/index.json`), then run `clade create <path> --adopt`." |
+| `PROJECT_NESTED` | Path is inside, or contains, an existing project | "`<path>` is inside the project `<project>`. Choose a path outside it." |
+| `OUTER_MARKER` | An ancestor folder contains a marker, so the outermost marker wins | "`<ancestor>` contains the marker `<file>`, so `<ancestor>` is the project here. Create that instead: `clade create <ancestor> --adopt`, or remove `<ancestor>/<file>`." |
+| `INVALID_PATTERN_FILE` | `.cladeprojects` is unreadable or invalid | "Fix line `<n>` of `<root>/.cladeprojects`." |
+
+### Not found and conflicts
+
+| Code | Retry | When | Hint |
+|---|---|---|---|
+| `PROJECT_NOT_FOUND` | | No main ref for the path | "`clade list` shows existing projects." |
+| `PROJECT_EXISTS` | | `create` or `fork` onto an existing path | "Choose another path, or use the existing project: `clade info <project>`." |
+| `BRANCH_NOT_FOUND` | | No such branch | "`clade branch list <project>` shows its branches." |
+| `BRANCH_EXISTS` | | `branch create` on an existing name, or on `main` | "Choose another name, or use the existing branch." |
+| `TOO_MANY_BRANCHES` | | A project would exceed 100 branches | "Delete merged branches first: `clade branch list <project>`." |
+| `CANNOT_DELETE_MAIN` | | `branch delete` on `main` | "To delete the whole project: `clade delete <project> --confirm <project>`." |
+| `WORKSPACE_EXISTS` | | The main workspace folder exists without a ref | "To track it: `clade create <project> --adopt`. Otherwise remove the folder." |
+| `WORKSPACE_MISSING` | | Ref exists but the workspace folder is gone | "Recreate it: `clade restore <project> -b <branch> --rev HEAD --discard`." |
+| `REVISION_NOT_FOUND` | | Rev doesn't resolve, or isn't reachable from this project's branches | "`clade log <project> -b <branch>` lists commits." |
+| `AMBIGUOUS_REVISION` | | An abbreviated SHA matches more than one commit | Lists the candidates, then: "Use more characters of the SHA." |
+| `PATH_NOT_FOUND` | | Path not in the given commit | "`clade ls <project> --rev <rev>` lists its files." |
+| `NOT_A_FILE` | | `cat` on a directory | "`clade ls <project> <dir>` lists the directory." |
+| `HEAD_MOVED` | **yes** | `--expected-head` doesn't match the current head | "Someone committed first. Review: `clade diff <project> --from <expected> --to <head>`, then retry with `--expected-head <head>`." |
+| `DIRTY_WORKSPACE` | | `restore` or `merge` with uncommitted changes (`restore` also: a merge in progress) | Lists the files, then: "Keep them: `clade commit …`. Drop them: `clade restore … --discard`." |
+
+### Merging
+
+| Code | When | Hint |
+|---|---|---|
+| `MERGE_IN_PROGRESS` | `merge` into a branch with an unfinished merge | "Resolve the conflicts and `clade commit`, or abort: `clade restore <project> -b <into> --rev HEAD --discard`." |
+| `UNRESOLVED_CONFLICTS` | `commit` while conflicted files still contain markers | Lists the files, then: "Remove the `<<<<<<<`/`=======`/`>>>>>>>` markers, then commit again." |
+
+### Workspace content
+
+| Code | When | Hint |
+|---|---|---|
+| `NESTED_REPOSITORY` | A folder in the workspace contains a `.git` | "Delete `<path>/.git`. Projects can't contain git repositories." |
+| `SYMLINK_NOT_ALLOWED` | A symlink in the workspace | "Replace symlinks with regular files, or add them to `.gitignore`." |
+| `FILE_TOO_LARGE` | A file over `MaxFileBytes` (default 10 MiB) | "Add large or generated files to `.gitignore`." |
+| `TOO_MANY_FILES` | More than `MaxFiles` files (default 20,000) | "A dependency or build folder is probably not ignored. Add it to `.gitignore`." |
+
+For content errors, the detail lines list the offending paths.
+
+### Concurrency
+
+| Code | Retry | When | Hint |
+|---|---|---|---|
+| `LOCKED` | **yes** | A lock wasn't acquired within `--lock-timeout` | "Another clade command is running on `<project>@<branch>`. Retry in a few seconds." |
+| `CANCELLED` | | Interrupted by `SIGINT` or `SIGTERM` | "Interrupted before completing. Nothing was committed." |
+
+### Store and environment
+
+| Code | When |
+|---|---|
+| `STORE_NOT_FOUND` | The root isn't a store (no `.store/clade.json`), or no root is set |
+| `STORE_EXISTS` | `init` on a non-empty directory |
+| `UNSUPPORTED_FORMAT` | `clade.json` has an unknown format version |
+| `GIT_UNSUPPORTED` | git is missing or older than 2.45 |
+| `GIT_FAILED` | git exited with an unexpected error. The detail lines show git's stderr. |
+| `INTERNAL` | An invariant was broken. This is a bug and should be reported. |
+
+## Atomicity guarantee for errors
+
+If any write command fails, **every ref is unchanged**. Workspaces are also
+unchanged, except for one documented case: an interrupted workspace update in
+`restore` or `merge`. The recovery for that is `restore --rev HEAD --discard`.
+Callers never have to check whether a failed commit "half happened".

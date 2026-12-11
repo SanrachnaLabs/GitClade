@@ -1,0 +1,34 @@
+commit 911688c2411862af651687b4ccb0477d66d183e0
+parents: 77172b15ebfa
+op: commit
+actor: agent:builder-7
+date: 2026-12-10T16:02:11Z
+meta: A=first z=last
+
+    Tabs	and 日本語
+    A body line
+    Another body line
+2 files changed (+3 -1)
+  M src/App.tsx (+2 -1)
+  A src/new.ts (+1 -0)
+
+commit 77172b15ebfa96b32f9096123163cf0a4f69c92c
+parents: b6c4e24f5a2e
+op: fork   forked from: templates/react@b6c4e24f5a2e
+actor: agent:builder-7   session: sess_123
+date: 2026-12-10T16:02:11Z
+
+    Fork from templates/react@b6c4e24f5a2e
+no changes
+
+commit b6c4e24f5a2e5adeb2f3a069d8f7af3fcbef1a53
+op: create
+actor: agent:builder-7   session: sess_123
+date: 2026-12-10T16:02:11Z
+
+    Template root
+4 files changed (+5 -0)
+  A bin/run (+2 -0)
+  A binary (binary)
+  A doc (+1 -0)
+  A src/App.tsx (+2 -0)

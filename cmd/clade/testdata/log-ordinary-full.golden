@@ -1,0 +1,23 @@
+commit aec51d2ba87d7fe0b95e220775b37d433c76a1ea
+parents: 9a775c860890
+op: restore   restored from: 9757a65a6a81
+actor: user:sahil
+date: 1970-01-01T00:01:40Z
+
+    Restore snapshot
+
+commit 9a775c86089080a409a8c084d18454f9da8a6b39
+parents: 9757a65a6a81
+op: -
+actor: Git Author
+date: 1970-01-01T00:01:40Z
+
+    Ordinary	日本語
+    Unrelated: ordinary body
+
+commit 9757a65a6a81ff057e9475d1959f8ededcbe10ac
+op: create
+actor: agent:builder-7   session: sess_123
+date: 2026-12-10T16:02:11Z
+
+    Create project

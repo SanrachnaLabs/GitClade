@@ -1,0 +1,2 @@
+error: PATH_NOT_FOUND: path "missing" not found in project apps/read at HEAD
+hint: clade ls apps/read --rev HEAD

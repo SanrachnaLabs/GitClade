@@ -1,0 +1,227 @@
+// Package git is the only boundary through which GitClade invokes git.
+package git
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/Sahil-Jain-s/GitClade/internal/lock"
+)
+
+const maxStderrBytes = 2 * 1024
+
+// Config names trusted store paths. GitDir may be empty for init and version;
+// WorkTree and IndexFile are set only when the operation needs them.
+type Config struct {
+	Root      string
+	GitDir    string
+	WorkTree  string
+	IndexFile string
+}
+
+type Executor struct{ config Config }
+
+func New(config Config) *Executor { return &Executor{config: config} }
+
+type RunOptions struct {
+	// Stdin should be finite or implement io.Closer. On cancellation a closer
+	// is closed to unblock stdin copying (for example, an io.PipeReader).
+	Stdin            io.Reader
+	ReadOnly         bool
+	AllowedExitCodes []int
+	// ConfigOverrides are trusted per-call key=value settings. They follow the
+	// hardened defaults, so a private matcher can select its own excludes file.
+	// Never pass unvalidated caller-supplied config keys or values here.
+	ConfigOverrides []string
+	// Identity is the only additional environment accepted by the executor.
+	// It sets exactly the six author/committer variables, never arbitrary env.
+	Identity *CommitIdentity
+}
+
+type CommitIdentity struct {
+	AuthorName, AuthorEmail, CommitterName, CommitterEmail string
+	Time                                                   time.Time
+}
+
+// CommandError retains bounded git diagnostics without exposing them in Error.
+// A caller can classify expected failures with errors.As, or opt into specific
+// exit codes with RunOptions. Diagnostics belong only in a GIT_FAILED detail.
+type CommandError struct {
+	ExitCode int
+	Stderr   string
+	Cause    error
+}
+
+func (e *CommandError) Error() string { return fmt.Sprintf("git exited with code %d", e.ExitCode) }
+func (e *CommandError) Unwrap() error { return e.Cause }
+
+// Failure converts an unexpected git exit into the user-facing error contract.
+func Failure(err error) error {
+	var commandErr *CommandError
+	if !errors.As(err, &commandErr) {
+		return err
+	}
+	result := &clierr.Error{Code: clierr.GitFailed, Message: commandErr.Error(), Cause: err}
+	if detail := strings.TrimRight(commandErr.Stderr, "\r\n"); detail != "" {
+		result.Details = strings.Split(detail, "\n")
+	}
+	return result
+}
+
+// Run passes argv directly to git. Callers must validate user-derived refs and
+// revisions, and put user-derived paths after --. No shell is involved.
+func (e *Executor) Run(ctx context.Context, args []string, opts RunOptions) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if observe, ok := ctx.Value(invocationObserverKey{}).(func([]string)); ok {
+		observe(append([]string(nil), args...))
+	}
+	argv := e.configArgs()
+	for _, setting := range opts.ConfigOverrides {
+		argv = append(argv, "-c", setting)
+	}
+	cmd := exec.CommandContext(ctx, "git", append(argv, args...)...)
+	// Retain the caller's flocks if clade is SIGKILLed while git is still
+	// writing. The next writer can safely remove index.lock only after git exits.
+	cmd.ExtraFiles = lock.InheritedFiles(ctx)
+	cmd.Env = e.environment(opts.ReadOnly)
+	if identity := opts.Identity; identity != nil {
+		date := identity.Time.UTC().Format(time.RFC3339)
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME="+identity.AuthorName,
+			"GIT_AUTHOR_EMAIL="+identity.AuthorEmail, "GIT_AUTHOR_DATE="+date,
+			"GIT_COMMITTER_NAME="+identity.CommitterName,
+			"GIT_COMMITTER_EMAIL="+identity.CommitterEmail, "GIT_COMMITTER_DATE="+date)
+	}
+	if e.config.WorkTree != "" {
+		cmd.Dir = e.config.WorkTree
+	}
+	cmd.Stdin = opts.Stdin
+	var stdout bytes.Buffer
+	stderr := &limitedBuffer{limit: maxStderrBytes}
+	cmd.Stdout, cmd.Stderr = &stdout, stderr
+	// Git's helpers inherit its process group. Kill the whole group so a helper
+	// cannot outlive an interrupted operation or keep its output pipes open.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if stdin, ok := opts.Stdin.(io.Closer); ok {
+			_ = stdin.Close()
+		}
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	// A git process that exited 0 finished its work, even if an interrupt
+	// arrived meanwhile. Reporting that as a failure would make callers roll
+	// back state (a workspace, a trash rename) that the committed ref needs.
+	if err == nil {
+		return stdout.Bytes(), nil
+	}
+	if ctx.Err() != nil {
+		return stdout.Bytes(), ctx.Err()
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		code := exitErr.ExitCode()
+		for _, allowed := range opts.AllowedExitCodes {
+			if code == allowed {
+				return stdout.Bytes(), nil
+			}
+		}
+		return stdout.Bytes(), &CommandError{ExitCode: code, Stderr: stderr.String(), Cause: err}
+	}
+	var executableErr *exec.Error
+	if errors.As(err, &executableErr) {
+		return stdout.Bytes(), &clierr.Error{
+			Code: clierr.GitUnsupported, Message: "git is unavailable",
+			Hints: []string{"Install git 2.45 or newer and put it on PATH."}, Cause: err,
+		}
+	}
+	return stdout.Bytes(), &clierr.Error{Code: clierr.GitFailed, Message: "could not run git", Cause: err}
+}
+
+type invocationObserverKey struct{}
+
+// WithInvocationObserver instruments real executor calls in tests without
+// substituting git. The observer must be safe for concurrent use of ctx.
+func WithInvocationObserver(ctx context.Context, observe func([]string)) context.Context {
+	return context.WithValue(ctx, invocationObserverKey{}, observe)
+}
+
+func (e *Executor) environment(readOnly bool) []string {
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_ATTR_NOSYSTEM=1",
+		"GIT_TERMINAL_PROMPT=0",
+		"LC_ALL=C",
+		"HOME=" + filepath.Join(e.config.Root, ".store", "tmp"),
+	}
+	if e.config.GitDir != "" {
+		env = append(env, "GIT_DIR="+e.config.GitDir)
+	}
+	if e.config.WorkTree != "" {
+		env = append(env, "GIT_WORK_TREE="+e.config.WorkTree)
+	}
+	if e.config.IndexFile != "" {
+		env = append(env, "GIT_INDEX_FILE="+e.config.IndexFile)
+	}
+	if readOnly {
+		env = append(env, "GIT_OPTIONAL_LOCKS=0")
+	}
+	return env
+}
+
+func (e *Executor) configArgs() []string {
+	settings := []string{
+		"core.hooksPath=/dev/null",
+		"core.fsmonitor=false",
+		"core.autocrlf=false",
+		"core.safecrlf=false",
+		"core.quotePath=false",
+		"core.excludesFile=" + filepath.Join(e.config.Root, ".store", "ignore"),
+		"gc.auto=0",
+		"maintenance.auto=false",
+		"advice.detachedHead=false",
+	}
+	args := make([]string, 0, 2*len(settings))
+	for _, setting := range settings {
+		args = append(args, "-c", setting)
+	}
+	return args
+}
+
+// limitedBuffer drains stderr while retaining at most limit bytes. Do not embed
+// bytes.Buffer: its promoted ReadFrom method would let io.Copy bypass Write.
+type limitedBuffer struct {
+	buffer bytes.Buffer
+	limit  int
+}
+
+func (b *limitedBuffer) String() string { return b.buffer.String() }
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	if remaining := b.limit - b.buffer.Len(); remaining > 0 {
+		if len(p) > remaining {
+			p = p[:remaining]
+		}
+		_, _ = b.buffer.Write(p)
+	}
+	return n, nil
+}

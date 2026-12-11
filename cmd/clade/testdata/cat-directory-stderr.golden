@@ -1,0 +1,2 @@
+error: NOT_A_FILE: path "src" is a directory
+hint: clade ls apps/read src --rev HEAD

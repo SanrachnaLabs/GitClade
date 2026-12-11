@@ -1,0 +1,4 @@
+dry run: restore apps/sales-dash to c6d4c1984ede would make a new commit
+2 files changed (+2 -6)
+  M src/App.tsx (+2 -4)
+  D src/chart.tsx (+0 -2)

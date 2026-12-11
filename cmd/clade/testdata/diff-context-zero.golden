@@ -1,0 +1,14 @@
+from: 77172b15ebfa
+to: WORKSPACE
+1 file changed (+2 -1)
+  M src/App.tsx (+2 -1)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 438999b..a52de40 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1 +1 @@
+-old
++new
+@@ -2,0 +3 @@ keep
++extra

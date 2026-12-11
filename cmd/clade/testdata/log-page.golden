@@ -1,0 +1,13 @@
+commit 911688c2411862af651687b4ccb0477d66d183e0
+parents: 77172b15ebfa
+op: commit
+actor: agent:builder-7
+date: 2026-12-10T16:02:11Z
+meta: A=first z=last
+
+    Tabs	and 日本語
+    A body line
+    Another body line
+2 files changed (+3 -1)
+  M src/App.tsx (+2 -1)
+  A src/new.ts (+1 -0)

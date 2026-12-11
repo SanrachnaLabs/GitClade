@@ -1,0 +1,31 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/Sahil-Jain-s/GitClade/internal/git"
+)
+
+func runMaintain(ctx context.Context, inv invocation) error {
+	result, err := inv.store.Maintain(ctx, inv.flags.full)
+	if err != nil {
+		return err
+	}
+	mode := "default"
+	if result.Full {
+		mode = "full"
+	}
+	inv.output.Result("maintained store (%s)\nobjects: %s -> %s\ntrash removed: %d\ntmp removed: %d\ntook: %s\n",
+		mode, formatObjectStats(result.Before), formatObjectStats(result.After), result.TrashRemoved, result.TmpRemoved, result.Duration.Round(100*time.Millisecond))
+	return nil
+}
+
+func formatObjectStats(stats git.ObjectStats) string {
+	noun := "packs"
+	if stats.Packs == 1 {
+		noun = "pack"
+	}
+	return fmt.Sprintf("%d loose, %d %s, %.1f MiB", stats.Loose, stats.Packs, noun, float64(stats.Bytes)/(1024*1024))
+}

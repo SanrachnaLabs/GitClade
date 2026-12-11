@@ -1,0 +1,1 @@
+error: INVALID_REVISION: WORKSPACE is only allowed for --to; --from must be a committed revision

@@ -10,8 +10,9 @@ It's built for app workbenches where people and AI agents create lots of
 small apps (internal tools, dashboards, prototypes, generated mini-apps),
 either from scratch or by forking a template.
 
-> **Status: early design, not yet implemented.** This README describes the
-> planned tool. The full design is in [`specs/`](specs/).
+> **Status: early version.** The core commands below work and are tested
+> against real Git, but there is no release yet: build it from source. Branches
+> inside an app and merging are planned, not built.
 
 ## Why
 
@@ -29,11 +30,11 @@ GitClade keeps one repo but gives every app its own branch:
 - **Parallel commits.** Apps never share a branch, a working folder or a
   staging area, so saving one app never waits for another.
 - **Shared storage.** Git stores identical files once and compresses similar
-  files against each other, so apps that look alike cost little extra. For
-  example, 1,000 apps forked from one template cost little more than the
-  template.
-- **Separate histories.** `clade log` on an app shows that app's commits and
-  nothing else.
+  files against each other. In our tests, 100 apps forked from 16 Vite
+  templates took 5.7 MB as files and 0.26 MB in the store (see
+  [Measured results](#measured-results)).
+- **Separate histories.** `clade log` on an app shows that app's commits, plus
+  the template history it was forked from, and never another app's work.
 - **Plain folders.** Every app is an ordinary folder. Editors, build tools, dev
   servers and agents work on it directly, and `clade` records versions when
   asked.
@@ -58,28 +59,42 @@ GitClade keeps one repo but gives every app its own branch:
 - **Each app has its own folder and its own git index**, so git never has to
   switch branches or check anything out. `clade` points git at the right
   folder for each command.
-- **A commit snapshots the whole folder.** `.gitignore` files are respected,
-  and common build and dependency folders (`node_modules/`, `dist/`, `.env`)
-  are ignored by default.
+- **A commit snapshots the whole folder.** `.gitignore` files are respected.
+  Dependency and build folders, logs and secret files (`node_modules/`,
+  `dist/`, `build/`, `.next/`, `*.log`, `.env`, `.env.*`) are ignored by
+  default; an app's own `.gitignore` can bring them back with `!dist/`.
 - **Updates can't overwrite each other.** Every branch update is checked
   against the value it is replacing, so two writers can never silently
   overwrite each other's work.
+- **Storage stays compact by itself.** Once enough new objects pile up, a
+  write command repacks the store after it finishes (`clade maintain` does the
+  same on demand).
 - **It's ordinary git underneath.** No custom format. If `clade` disappeared,
   the repo would still be a normal git repository.
+
+## Install
+
+```bash
+git clone https://github.com/Sahil-Jain-s/GitClade
+cd GitClade
+go build -o clade ./cmd/clade
+```
+
+Needs Go 1.21+ to build and Git 2.45+ at run time. No other dependencies.
 
 ## Example
 
 ```bash
 export CLADE_ROOT=/srv/clade CLADE_ACTOR=agent:builder-7
 
-clade init                                     # create a new store
+clade init --pattern 'apps/*/' --pattern 'templates/*/'   # create a store
 clade create apps/sales-dash                   # new, empty app
 #   or: clade fork templates/react apps/sales-dash   (start from a template)
 # ... edit files in apps/sales-dash with any tool ...
 clade status apps/sales-dash                   # what changed?
 clade diff apps/sales-dash --patch             # review it
 clade commit apps/sales-dash -m "Add revenue chart"
-clade log apps/sales-dash                      # history of this app only
+clade log apps/sales-dash                      # history of this app
 clade restore apps/sales-dash --rev HEAD~1     # undo, as a new commit
 ```
 
@@ -88,25 +103,34 @@ Sample output:
 ```text
 $ clade status apps/sales-dash
 project: apps/sales-dash
-branch: main
-head: 5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e
-state: dirty, 3 files changed (+42 -7)
-  M src/App.tsx (+30 -5)
-  A src/chart.tsx (+12 -0)
+head: 8b84790bf4b6a4af664b8bed7f1c189bbd2b431a
+state: dirty, 3 files changed (+5 -3)
+  M src/App.tsx (+2 -1)
+  A src/chart.tsx (+3 -0)
+  D src/old.ts (+0 -2)
+
+$ clade commit apps/sales-dash -m "Add revenue chart"
+committed 9b386d0bf38be467962a990f1ee1b499ed659d95 on apps/sales-dash
+previous: 8b84790bf4b6a4af664b8bed7f1c189bbd2b431a
+3 files changed (+5 -3)
+  M src/App.tsx (+2 -1)
+  A src/chart.tsx (+3 -0)
   D src/old.ts (+0 -2)
 
 $ clade log apps/sales-dash
-5d0e7b19c2aa  2026-12-11T08:02:40Z  agent:builder-7  commit  Add revenue chart
-9c41e07ab2d3  2026-12-10T10:00:00Z  user:sahil       create  Create project
+9b386d0bf38b  2026-12-11T18:21:29Z  agent:builder-7  commit  Add revenue chart
+8b84790bf4b6  2026-12-11T18:21:29Z  agent:builder-7  fork    Fork from templates/react@d216f15aa7b5
+d216f15aa7b5  2026-12-11T18:21:28Z  agent:builder-7  commit  Add starter app
+fd0861550781  2026-12-11T18:21:28Z  agent:builder-7  create  Create React template
 ```
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `clade init` | Create a new store. |
+| `clade init` | Create a new store. `--pattern` sets which folders are apps (default `apps/*/`). |
 | `clade create <app>` | Start a new, empty app, or start tracking an existing folder with `--adopt`. |
-| `clade fork <source> <app>` | Optionally, start an app from a template or any other app. History is shared, not copied. |
+| `clade fork <source> <app>` | Start an app from a template or any other app. History is shared, not copied. |
 | `clade list` / `clade info <app>` | List apps / show one app. |
 | `clade status <app>` | Show uncommitted changes. |
 | `clade diff <app>` | Show changes between commits, or against the working folder. |
@@ -115,8 +139,9 @@ $ clade log apps/sales-dash
 | `clade cat <app> <file>` / `clade ls <app>` | Read a file or list files at any commit. |
 | `clade restore <app> --rev <commit>` | Go back to an earlier version, recorded as a new commit. |
 | `clade delete <app> --confirm <app>` | Delete an app. This is a soft delete, so the history is kept. |
+| `clade maintain` | Repack and compress the store now (`--full` for maximum compression). Also runs automatically. |
 
-Every command has `--help` with examples.
+`clade help <command>` (or `--help`) shows every flag with examples.
 
 ## Choosing which folders are apps
 
@@ -133,7 +158,8 @@ teams/*/apps/*/
 ```
 
 An app's name is its path, for example `apps/sales-dash` or
-`teams/finance/apps/budget`. Apps can't be nested inside each other.
+`teams/finance/apps/budget`. Names use lowercase letters, digits and hyphens.
+Apps can't be nested inside each other.
 
 ## Built for AI agents
 
@@ -141,35 +167,78 @@ Agents use `clade` the same way people do, from a shell. The tool is designed
 so they get it right on the first try:
 
 - **Plain, stable text output.** No colours or progress bars, and the same
-  format every time.
+  format every time. Results go to stdout; errors, hints and notes to stderr.
 - **Errors say what to run next:**
 
   ```text
-  error: DIRTY_WORKSPACE: branch main of apps/sales-dash has 3 uncommitted changes
+  error: DIRTY_WORKSPACE: project apps/sales-dash has 3 uncommitted changes
+    M src/App.tsx (+2 -1)
+    A src/chart.tsx (+3 -0)
+    D src/old.ts (+0 -2)
   hint: keep them:  clade commit apps/sales-dash -m "<message>"
   hint: drop them:  clade restore apps/sales-dash --rev HEAD~1 --discard
   ```
 
 - **Exit codes that mean something:** 0 success, 1 error, 2 wrong usage,
-  3 "try again later".
+  3 "try again" (a lock is busy, or someone else committed first),
+  130 interrupted.
 - **Safe to retry.** Committing twice doesn't create two commits. The second
   run prints `nothing to commit`.
-- **Bounded output.** Long diffs, logs and files are cut off with a note that
-  gives the command to see the rest, instead of flooding the agent's context.
+- **Bounded output.** Long diffs, logs, listings and files are cut off with a
+  note that gives the command to see the rest, instead of flooding the
+  agent's context.
 - **Every change records who made it.** The actor (`agent:builder-7`,
-  `user:sahil`) and an optional session ID are stored in each commit.
+  `user:sahil`), an optional session ID and optional `--meta key=value` notes
+  are stored in each commit.
 
 ## Safety
 
 - **History is never rewritten.** `restore` adds a new commit; it doesn't erase
   anything.
 - **Uncommitted work is never thrown away silently.** Dropping changes needs
-  `--discard`.
-- **Deletes are soft.** A deleted app's history is kept, and deleting needs
-  `--confirm <name>`.
+  `--discard`, and the dropped files stay recoverable for two weeks (`restore`
+  prints the command to get them back).
+- **Deletes are soft.** A deleted app's history, including its uncommitted
+  changes at the time, is kept, and deleting needs `--confirm <name>`.
 - **Concurrent writers are safe.** Commands on different apps run in parallel.
   Commands on the same app take turns, and `--expected-head` stops an agent
   from building on a commit it hasn't seen.
+- **Hardened git calls.** `clade` ignores your personal and system git config,
+  never runs hooks, and rejects symlinks, nested git repos, files over 10 MB
+  and apps with more than 20,000 files.
+
+## Measured results
+
+Tested on an 8-core Apple Silicon laptop (macOS, Git 2.50) with real
+open-source example apps. Every app imported, every command worked, and
+`git fsck --strict` passed on every store, across about 540 imported apps, 200
+forks and over 1,500 commits, with no failed or lost commit.
+
+**Storage.** "Folders" is the size of the app files themselves (dependency
+folders excluded); "store" is after `clade maintain`.
+
+| Dataset | Apps | Folders | Store |
+|---|---:|---:|---:|
+| [Vite](https://github.com/vitejs/vite) templates + 100 forks | 116 | 5.7 MB | **0.26 MB** |
+| [Astro](https://github.com/withastro/astro) templates + 100 forks | 125 | 20.3 MB | 3.9 MB |
+| [TodoMVC](https://github.com/tastejs/todomvc) | 45 | 17.0 MB | 3.5 MB |
+| [vercel/examples](https://github.com/vercel/examples) | 45 | 14.5 MB | 7.7 MB |
+| [next.js examples](https://github.com/vercel/next.js/tree/canary/examples) | 202 | 21.1 MB | 13.8 MB |
+
+Apps forked from shared templates compress best. Unrelated apps (next.js,
+vercel) shrink only 1.5–2×, mostly because their images and lockfiles differ.
+
+**Speed.**
+
+| Scenario | Result |
+|---|---|
+| One commit, nothing else running | 0.2–0.3 s |
+| Importing an existing app (`create --adopt`) | 0.5–1.1 s per app |
+| 45 agents committing to 45 different apps, 5 commits each | 225 commits in 13–19 s |
+| 10 agents committing to the same app, 5 commits each | 50 commits in about 13 s; a typical commit waits 0.25–1 s, the slowest 5% wait 7–10 s |
+
+Each commit runs 7 short git processes, so with dozens of agents at once the
+limit is CPU, not locking.
 
 ## FAQ
 
@@ -182,22 +251,33 @@ no checkout at all.
 **Why not a regular monorepo?**
 In a monorepo every app shares one history and one main branch. Here every
 app has its own history and its own branch, so apps never block each other,
-and an app's log only shows that app.
+and an app's log never shows another app's work.
 
 **Can I use plain git on the store?**
 Yes, for reading and for backups (for example `git push --mirror`). Changes
 should go through `clade`, so its safety checks apply.
+
+## Known limitations
+
+- **Commits to one busy app can wait unevenly.** Waiting commands retry a lock
+  rather than queue, so under heavy load on a single app an unlucky commit can
+  wait several seconds.
+- **Example env files are ignored.** The default `.env.*` rule also skips files
+  like `.env.local.example`; only `.env.example` is let through. Add
+  `!.env.local.example` to the app's `.gitignore` to keep one.
+- **Tested on macOS only so far.** Linux should work; Windows is not supported.
 
 ## Planned for later
 
 - Branches inside an app, with merging back.
 - Pulling template updates into apps that were forked from it.
 - Undelete, backup and restore commands.
+- Store-wide `stats` and `verify` commands.
 
-## Requirements (planned)
+## Requirements
 
 - Git 2.45 or newer
-- Linux or macOS, with the store on a local disk
+- macOS or Linux, with the store on a local disk
 - Go 1.21 or newer to build
 
 ## License

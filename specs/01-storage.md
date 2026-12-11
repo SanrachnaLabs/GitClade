@@ -1,0 +1,447 @@
+# 01 — Storage
+
+## 1. On-disk layout
+
+Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
+`f1/**/index.json`:
+
+```text
+<root>/
+├── .cladeprojects                      # project pattern file (§2)
+├── .store/
+│   ├── clade.json                      # store format version, created by `clade init`, never rewritten
+│   ├── repo.git/                       # bare repository (reftable ref format)
+│   ├── ignore                          # store-wide file ignore rules (core.excludesFile, §8)
+│   ├── branches/<project>/_b/<branch>/ # workspaces of non-main branches
+│   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache, §7)
+│   ├── merges/<project>/_b/<branch>.json     # merge-in-progress state (02, `clade merge`)
+│   ├── locks/_create.lock              # project creation/deletion lock
+│   ├── locks/_maintenance.lock
+│   ├── locks/<project>/_p.lock         # project lock
+│   ├── locks/<project>/_b/<branch>.lock      # branch lock
+│   ├── tmp/                            # scratch space for in-flight operations
+│   └── trash/                          # soft-deleted workspaces
+├── apps/
+│   ├── sales-dash/                     # project "apps/sales-dash", main workspace
+│   └── hr-portal/
+├── teams/finance/apps/budget/          # project "teams/finance/apps/budget"
+└── f1/
+    ├── unique1/index.json              # marker → project "f1/unique1"
+    └── f2/unique1/index.json           # marker → project "f1/f2/unique1"
+```
+
+- The **main workspace** of project `<p>` is always `<root>/<p>`.
+- The workspace of any other branch `<b>` is
+  `<root>/.store/branches/<p>/_b/<b>`. It lives outside the project area, so a
+  branch folder can never match a pattern and look like a new project.
+- Everything internal sits under `.store/` with keys of the form
+  `<project>/_b/<branch>`. The `_b` segment can never appear in a project path
+  (§4), so these keys are unambiguous and never collide as files and folders.
+
+`clade.json`:
+
+```json
+{ "format": 1, "createdAt": "2026-12-10T09:00:00Z" }
+```
+
+Every command MUST refuse a store whose `format` is unknown (`UNSUPPORTED_FORMAT`).
+
+**There is no project registry file.** The set of projects and branches is
+exactly the set of refs under `refs/heads/projects/` (§3). Workspace paths are
+always derived from IDs.
+
+## 2. Project pattern file: `.cladeprojects`
+
+A plain-text file at the store root, using **gitignore syntax**. It answers
+one question: *which folders may be projects?* There are two kinds of
+pattern, told apart the same way gitignore does, by a trailing `/`:
+
+| Kind | Looks like | Meaning |
+|---|---|---|
+| **Folder pattern** | ends with `/`: `apps/*/` | A matching folder may be a project. |
+| **File (marker) pattern** | no trailing `/`: `f1/**/index.json` | A folder that **directly contains** a matching file may be a project. That file is the folder's *marker*. |
+
+```gitignore
+# Which folders may be projects. gitignore syntax:
+#   one pattern per line, last match wins, `!` excludes,
+#   `*` = one level, `**` = any depth, leading `/` anchors to the root.
+#   Trailing `/`  → folder pattern: the folder itself may be a project.
+#   No trailing / → marker pattern: the folder containing the file may be a project.
+apps/*/
+teams/*/apps/*/
+f1/**/index.json
+!f1/shared/
+!**/_archive/
+```
+
+The marker file can have any name the user chooses. A name that means only
+"this is a project", such as `clade-app.json`, avoids accidental matches, but
+nothing requires it.
+
+### Syntax
+
+The syntax is exactly gitignore's:
+
+- Blank lines and `#` comments are skipped. `\#` and `\!` escape.
+- A leading `!` negates the pattern.
+- A pattern containing `/` (other than at the end) is anchored to the root.
+  A pattern without one matches a name at any depth.
+- `*`, `?` and `[...]` don't match `/`. `**/`, `/**` and `/**/` behave as in
+  gitignore.
+
+The one deliberate difference is that in gitignore a pattern without a
+trailing `/` matches folders as well as files. Here it **only** matches
+files, so that each line is unambiguously one kind.
+
+### Evaluation
+
+The file is split by kind, **keeping line order**:
+
+- the **folder rules**: every line ending in `/`, including `!` lines.
+- the **marker rules**: every other line, including `!` lines.
+
+Each candidate is evaluated against its own kind's rules, and the **last
+matching rule wins**. It ends up in one of three states: `include`, `exclude`
+or `none` (no rule matched).
+
+Folder `P` is **eligible** to be a project if and only if:
+
+1. **It is selected**, either:
+   - **by folder:** `P/` has state `include` under the folder rules, or
+   - **by marker:** `P` directly contains a file `P/<name>` whose state is
+     `include` under the marker rules. That file is `P`'s marker.
+2. **No ancestor of `P` is excluded.** No ancestor `A` of `P` (`P` itself
+   included) has state `exclude` under the folder rules. This is gitignore's
+   rule that a child can't be re-included once its parent folder is excluded,
+   and it applies to both kinds. For example, `!f1/shared/` rules out
+   everything below `f1/shared`, including markers.
+3. **`P` satisfies the project ID grammar** (§4).
+4. **No nesting.** `P` is not inside an existing project, and doesn't contain
+   one.
+5. **Outermost marker wins.** No proper ancestor of `P` contains a marker,
+   that is, no ancestor is itself selected by marker. If markers exist at
+   several levels, only the topmost folder is eligible, and deeper markers are
+   ordinary files of that project.
+
+Rules 4 and 5 are checked at creation (02, `clade create`). Rule 5 only looks
+at markers. Folder patterns such as `f1/**/` may still make both `f1/a` and
+`f1/a/b` eligible, and then rule 4 decides whichever is created first.
+
+### Markers matter only at creation
+
+Eligibility is checked only when a project is **created** (`create`, `fork`)
+and when `verify` reports on the layout. After that, a project exists because
+its ref exists (§3), so:
+
+- Removing, moving or re-adding a marker changes nothing about an existing
+  project. `verify` reports a removed marker as `marker_missing`, for
+  information only.
+- A marker inside an existing project is a plain file. It doesn't make that
+  inner folder a project, even if the outer project's marker is removed later,
+  because the no-nesting rule applies to existing projects.
+- To turn an inner folder into its own project, delete the outer project
+  first (soft delete). The inner folder then shows up as a candidate in
+  `verify`, and `create --adopt` tracks it.
+- `clade` never creates, splits or removes a project on its own.
+
+Every `create` and `fork` commit records the rule that made the folder
+eligible, in a `Clade-Eligible-By` trailer (§5). `verify` uses it to tell a
+removed marker apart from a pattern change.
+
+### Discovery (`verify`)
+
+`verify` walks the root top-down to list candidates:
+
+- It never descends into `.store/`, into existing project workspaces, or into
+  any folder whose name fails the project ID segment grammar. This rules out
+  `node_modules`, dot-folders and `_`-folders, and keeps the walk cheap.
+- It stops descending at the first eligible folder on each path, so only the
+  **outermost** candidates are listed.
+- Markers inside existing projects are found from the committed trees
+  (`ls-tree`) of their `main` heads, not by walking the workspaces.
+
+### Implementation
+
+Matching MUST behave exactly like git's. The reference implementation writes
+the folder rules and the marker rules to two temporary excludes files. It
+then runs `git check-ignore --no-index --non-matching --verbose --stdin`
+against each: folder candidates are passed with a trailing `/`, and marker
+candidates (the files directly inside a folder) without one. Rules 2, 4 and 5
+are applied in Go. A Go matcher MAY replace this if it passes the same
+conformance tests (06 §3).
+
+### Lifecycle
+
+- `clade init` writes this default:
+
+  ```gitignore
+  # Which folders may be projects (gitignore syntax; `!` excludes).
+  # Trailing `/` = folder pattern; no trailing `/` = marker file pattern.
+  apps/*/
+  ```
+
+- The file is read by every command that checks eligibility (`create`,
+  `fork`, `verify`), so edits take effect immediately.
+- **Changing the file never affects existing projects.** A project that a new
+  rule excludes keeps working, and `verify` reports it as `project_excluded`.
+  Only creating new projects is gated.
+- An unreadable or syntactically invalid file fails eligibility checks with
+  `INVALID_PATTERN_FILE`, giving the line number. Other commands keep working.
+
+## 3. Refs
+
+| Ref | Purpose |
+|---|---|
+| `refs/heads/projects/<project>/_b/<branch>` | A branch head. |
+| `refs/clade/deleted/<project>/_b/<branch>/<unixNano>` | A soft-deleted branch's tombstone commit. |
+
+- **A project exists exactly when `.../<project>/_b/main` exists.**
+- Projects and branches are listed by enumerating `refs/heads/projects/` and
+  splitting each name at the `/_b/` segment.
+- The repository's own `HEAD` points at `refs/heads/clade-unused`, which never
+  exists and is never read.
+- Every ref update passes `-m "clade <op> <kind>:<id>"` and the
+  repo sets `core.logAllRefUpdates=always`. Ref-only operations, such as
+  creating a branch or a fast-forward merge, are therefore audited in the
+  reflog.
+
+## 4. Identifier and input validation
+
+### ProjectID (= project path)
+
+- 1 to 8 segments joined by `/`, at most 255 bytes in total.
+- Each segment matches `^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`: lowercase
+  letters, digits and hyphens, 1–63 characters, not starting or ending with a
+  hyphen.
+- This rules out dot-folders (`.store`, `.git`), `_`-prefixed names (`_b`),
+  `node_modules`, uppercase letters (which could collide on case-insensitive
+  macOS filesystems) and anything unsafe in a ref or file name.
+- Invalid input returns `INVALID_PROJECT_ID`.
+
+### BranchName
+
+- One segment with the same grammar as a project ID segment. Slashes are not
+  allowed in Phase 1.
+- `main` always exists. It can't be created or deleted with `clade branch` commands.
+- Invalid input returns `INVALID_BRANCH_NAME`.
+
+### Paths (inside a workspace)
+
+- Relative POSIX paths with `/` separators. No leading `/` or `./`, and no
+  trailing `/`, except that the empty string means "workspace root" where a
+  path prefix is allowed.
+- No `.` or `..` segments, no empty segments, no NUL bytes, no backslashes.
+- No segment may equal `.git`, compared case-insensitively.
+- At most 4096 bytes in total and 255 bytes per segment.
+- Invalid input returns `INVALID_PATH`. A path is never "cleaned" silently.
+
+### Revisions
+
+The grammar is deliberately small. A rev is never passed to git unvalidated.
+
+| Form | Meaning |
+|---|---|
+| `HEAD` | Head of the branch given with `-b` (default `main`). |
+| `HEAD~N` | N first-parent steps back from that head, 1 ≤ N ≤ 10000. |
+| `@<branch>` | Head of another branch of the same project, for example `@main`. |
+| `@<branch>~N` | N first-parent steps back from that branch's head. |
+| 7–64 lowercase hex characters | A commit, possibly abbreviated. It must be unambiguous. |
+| `WORKSPACE` | The current contents of that branch's workspace. Only allowed where the spec says so (`diff --to`). |
+
+**Reachability rule:** a resolved commit MUST be reachable from at least one
+live branch head of the **same project**. Otherwise the result is
+`REVISION_NOT_FOUND`, even if the object exists in the shared store. This
+stops one project from reading another project's content by SHA. A fork can
+read its inherited history, which is reachable by construction.
+
+### Commit messages and metadata
+
+- `message`: 1 to 16 KiB of UTF-8, no NUL. The first line is the subject,
+  which must be non-empty and at most 200 characters. Trailing whitespace is
+  trimmed.
+- `metadata` keys match `^[A-Za-z][A-Za-z0-9-]{0,63}$`. Values are single-line
+  UTF-8, at most 1 KiB each. There are at most 32 entries.
+
+## 5. How commits are encoded
+
+| Git field | Value |
+|---|---|
+| author name | `<kind>:<id>`, for example `agent:builder-7` |
+| author email | `<id>@<kind>.clade.invalid` |
+| committer | `clade <clade@system.clade.invalid>` |
+| dates | Wall-clock UTC at commit time |
+| message | The `-m` message, a blank line, then the trailers |
+
+Trailers, in this order:
+
+```text
+Clade-Actor: agent:builder-7
+Clade-Session: sess_123                   # if --session or CLADE_SESSION is set
+Clade-Op: commit                          # create | fork | commit | restore | merge | delete
+Clade-Branch: draft-42                    # branch the commit was made on
+Clade-Restored-From: <sha>                # restore only
+Clade-Forked-From: <project>@<branch>@<sha>   # fork only
+Clade-Eligible-By: line 3 "f1/**/index.json" marker index.json   # create and fork only
+Clade-Merged-From: <branch>@<sha>         # merge only
+Clade-Meta-<key>: <value>                 # one per metadata entry, keys sorted
+```
+
+`clade log` parses these trailers back into readable fields. A trailer named
+`Clade-*` in the caller's own message is rejected with `INVALID_ARGUMENT`, so
+callers can't spoof audit fields.
+
+## 6. Merge state file
+
+`.store/merges/<project>/_b/<branch>.json` exists only while a merge is in
+progress on that branch:
+
+```json
+{
+  "from": "draft-42",
+  "fromCommit": "<sha>",
+  "base": "<sha of the target branch head when the merge started>",
+  "conflicts": [ { "path": "src/App.tsx", "kind": "content" } ],
+  "startedAt": "2026-12-10T09:00:00Z",
+  "actor": { "kind": "agent", "id": "builder-7" }
+}
+```
+
+This file is GitClade's equivalent of git's `MERGE_HEAD`. It is written with
+write-to-temp, `fsync`, then `rename`. It is only read or written while
+holding the branch lock.
+
+## 7. Per-branch index
+
+Each branch has a permanent index at
+`.store/indexes/<project>/_b/<branch>.index`. It is **purely a cache** of
+"workspace as last staged". It lets git skip re-hashing files whose size and
+modification time haven't changed.
+
+- It is never exposed as a staging area. A commit is always a snapshot of the
+  whole workspace.
+- If it is missing or corrupt, rebuild it with `read-tree <head>`. That is
+  slower once, but loses no data.
+- It is only read or written while holding the branch lock.
+
+### Staging algorithm, shared by `status`, `commit`, `diff --to WORKSPACE`, `restore`, `merge` and the delete commands
+
+1. `git add -A -- .` with the branch's `GIT_WORK_TREE` and `GIT_INDEX_FILE`.
+2. Reject any gitlink entries in the index (mode `160000`). These mean a nested
+   repository, for example an agent ran `git init` in a subfolder. Error:
+   `NESTED_REPOSITORY`, listing the paths.
+3. Reject symlinks (mode `120000`) with `SYMLINK_NOT_ALLOWED`, listing the
+   paths.
+   Reject any path containing a newline or a tab with `INVALID_PATH`, so that
+   line-based CLI output stays unambiguous (05 §2).
+4. Check limits against newly staged blobs and fail before writing a tree:
+   - `FILE_TOO_LARGE`: any blob larger than `MaxFileBytes`, default 10 MiB.
+   - `TOO_MANY_FILES`: more index entries than `MaxFiles`, default 20,000.
+5. `git write-tree` produces the workspace tree `W`.
+6. Compare `W` with the head's tree `H`. `W == H` means clean.
+
+Blobs written by staging but never committed are garbage, cleaned up by
+maintenance after the prune grace period.
+
+The no-nesting rule (§2) guarantees that a project workspace never contains
+another project, so staging never sweeps up a neighbour's files.
+
+## 8. File ignore rules
+
+These decide **which files inside a workspace** are versioned. They are a
+separate mechanism from the project pattern file. These sources apply, in
+git's normal order of precedence:
+
+1. The project's own `.gitignore` files in its workspace. These are versioned
+   with the project.
+2. The store-wide `.store/ignore`, set as `core.excludesFile`. `clade init` writes
+   these defaults:
+
+   ```gitignore
+   node_modules/
+   .pnpm-store/
+   dist/
+   build/
+   .next/
+   .nuxt/
+   .svelte-kit/
+   .turbo/
+   .cache/
+   .vercel/
+   coverage/
+   *.log
+   .DS_Store
+   .env
+   .env.*
+   !.env.example
+   ```
+
+3. `repo.git/info/exclude`, which is internal and fixed. It contains only
+   `.clade-pending`, the file left by an interrupted create or fork
+   (02, `clade create`).
+
+Nothing else applies. System and global git config are disabled (§9).
+
+Ignored files stay in the workspace untouched by every operation, including
+`restore` and `merge`.
+
+## 9. Invoking git
+
+All git access goes through one internal executor (`internal/git`). Rules:
+
+- **Arguments are an array, never a shell string.** User-derived values are
+  only ever passed after `--` or as validated revs and refs.
+- **Use machine-readable output**: `-z`, `--porcelain`, and `--format=` with
+  explicit fields.
+- **Hardened environment** for every invocation:
+
+  ```text
+  GIT_DIR=<root>/.store/repo.git
+  GIT_WORK_TREE=<branch workspace>            # only for workspace operations
+  GIT_INDEX_FILE=<root>/.store/indexes/<project>/_b/<branch>.index
+  GIT_CONFIG_NOSYSTEM=1
+  GIT_CONFIG_GLOBAL=/dev/null
+  GIT_ATTR_NOSYSTEM=1
+  GIT_TERMINAL_PROMPT=0
+  GIT_OPTIONAL_LOCKS=0                        # read-only operations
+  LC_ALL=C
+  HOME=<root>/.store/tmp
+  ```
+
+- **Always-on config flags** (`-c`):
+
+  ```text
+  core.hooksPath=/dev/null
+  core.fsmonitor=false
+  core.autocrlf=false
+  core.safecrlf=false
+  core.quotePath=false
+  core.excludesFile=<root>/.store/ignore
+  gc.auto=0
+  maintenance.auto=false
+  advice.detachedHead=false
+  ```
+
+- Filter, diff and merge drivers are configured nowhere. A `.gitattributes`
+  file in a workspace that names a driver has no effect and can't run code.
+- On `SIGINT` or `SIGTERM`, `clade` kills its running git process group,
+  releases its locks and exits with `CANCELLED`. Because the ref update is
+  always the last step, an interrupted write leaves the ref unchanged.
+
+## 10. Repository settings written by `clade init`
+
+```text
+git init --bare --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
+gc.pruneExpire=2.weeks.ago
+core.logAllRefUpdates=always
+core.fsync=committed
+core.fsyncMethod=fsync
+pack.window=250
+pack.depth=50
+repack.writeBitmaps=false
+merge.conflictStyle=diff3
+```
+
+- `pack.window=250` deliberately trades repack CPU for better compression
+  between similar files in different projects.
+- `merge.conflictStyle=diff3` adds the common ancestor's text to each
+  conflict, which helps agents resolve it correctly.

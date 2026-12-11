@@ -1,0 +1,5 @@
+workspace reset to 5166d34ffeea (no new commit)
+1 file changed (+2 -1)
+  M src/App.tsx (+2 -1)
+discarded uncommitted changes: tree d42081863cc227a5a7e16840e428161bcf0c9be6
+recover with: git --git-dir=<ROOT>/.store/repo.git archive d42081863cc227a5a7e16840e428161bcf0c9be6 | tar -x -C <dir>

@@ -1,0 +1,299 @@
+# 06 — Testing and Acceptance
+
+All tests run against **real git** (≥ 2.45) in `t.TempDir()` stores. Git itself
+is never mocked, because a fake would hide exactly the behaviour this project
+depends on.
+
+## 1. Layout
+
+```text
+internal/git/*_test.go       executor env and flags, output parsers, rev grammar
+internal/patterns/*_test.go  .cladeprojects conformance (§3)
+internal/engine/*_test.go    behaviour of each command, called in-process
+cmd/clade/*_test.go          CLI: argument parsing, golden output, exit codes, help text
+integration/                 tests that run the built binary: multi-process, crash, concurrency (build tag: integration)
+benchmarks/                  storage and latency benchmarks
+```
+
+CI runs `go test -race ./...` and `go test -race -tags integration ./integration/...`
+on Linux with git 2.45 and the latest git release.
+
+## 2. Behaviour tests (required)
+
+Every command needs a happy-path test and a test for **each error code it can
+return**.
+
+**`create`**
+- An empty project.
+- `--adopt` of an existing folder.
+- `PROJECT_EXISTS`.
+- `WORKSPACE_EXISTS` when the folder exists without a ref.
+
+**`fork`**
+- The new tree equals the source rev's tree.
+- `log` continues into the source history.
+- Uncommitted source changes are **not** carried over.
+
+**`commit`**
+- "nothing to commit" with exit 0 on a clean workspace.
+- Ignored files are never committed (`node_modules/`, `.env`).
+- Executable-bit changes and deletions are detected.
+- `--expected-head` mismatch gives `HEAD_MOVED` with exit 3.
+- `--meta` and the actor round-trip through `log --full`.
+- A message containing a `Clade-Actor:` trailer is rejected.
+- A missing actor gives `ACTOR_REQUIRED`.
+
+**`status`**
+- `A`, `M` and `D` are classified correctly, and `--limit` truncation adds a
+  note.
+- A nested `.git` gives `NESTED_REPOSITORY`.
+- A file name containing a newline gives `INVALID_PATH`.
+
+**`diff`**
+- Summary numbers match `git diff --numstat`.
+- `--patch` truncation happens only at file boundaries, and the omitted files
+  are listed in a note.
+- Binary files are flagged.
+- `--from WORKSPACE` is rejected.
+- Diffs across branches work (`--from @main`).
+
+**`cat`**
+- `--offset` and `--max-bytes` windows don't split a UTF-8 character.
+- Binary files aren't printed without `--binary`.
+- `NOT_A_FILE` and `PATH_NOT_FOUND`.
+
+**`ls`**
+- `-r`, `-l` and cursor paging.
+
+**`restore`**
+- `DIRTY_WORKSPACE` without `--discard`.
+- `--discard` prints a discarded tree that the printed recovery command really
+  recovers.
+- `--dry-run` changes nothing.
+- `--rev HEAD --discard` makes no commit.
+- Ignored files survive.
+- Files added after the target commit are removed.
+
+**`delete`**
+- `CONFIRMATION_REQUIRED`.
+- Tombstones capture uncommitted changes on every branch.
+- The deleted refs exist, and the path can be reused immediately.
+- Deleted objects survive `maintain`.
+
+**`list` / `info`**
+- Sorting, `--prefix` and cursor paging across more than one page.
+
+**Nested paths**
+- `f1/unique1` and `f1/f2/unique1` coexist, each with independent history.
+
+**Patterns**
+- A path outside every pattern gives `PROJECT_PATH_NOT_ALLOWED`, and the
+  message names the deciding pattern and line.
+- An excluded ancestor (`!f1/shared/`) blocks `f1/shared/x` even though
+  `f1/**/` matches it, and also blocks a marker at `f1/shared/x/index.json`.
+- `PROJECT_NESTED` both ways: creating inside an existing project, and around
+  one.
+- Edits to `.cladeprojects` apply to the next command.
+- A project excluded after creation keeps working, and `verify` reports
+  `project_excluded`.
+- An invalid pattern file gives `INVALID_PATTERN_FILE` with the line number.
+- A pattern without a trailing `/` matches only files: `apps/foo` doesn't make
+  the folder `apps/foo` eligible.
+
+**Marker patterns** (rule `f1/**/index.json`)
+- A folder containing `index.json` is eligible. `create` without `--adopt`
+  gives `WORKSPACE_EXISTS`, and with `--adopt` it succeeds and records
+  `Clade-Eligible-By`.
+- A folder without the marker gives `PROJECT_PATH_NOT_ALLOWED`, with a hint
+  naming the marker file.
+- A negated marker rule (`!f1/tmp/**/index.json`) rules out those markers.
+- **Outermost wins:** with `f1/a/index.json` and `f1/a/b/index.json`,
+  creating `f1/a/b` gives `OUTER_MARKER`, `f1/a` succeeds, and
+  `f1/a/b/index.json` is then committed as an ordinary file of `f1/a`.
+- **Markers only matter at creation:**
+  - Deleting `f1/a/index.json` after creation leaves `f1/a` fully working, and
+    `verify` reports `marker_missing`.
+  - `f1/a/b` still can't be created (`PROJECT_NESTED`).
+  - After `delete f1/a`, `verify` lists `f1/a/b` as a candidate and
+    `create f1/a/b --adopt` succeeds.
+- **Inner project first:** `f1/a/b` is created first, then `f1/a/index.json`
+  is added. `verify` reports `blocked_candidate` for `f1/a`, and creating it
+  gives `PROJECT_NESTED`.
+- `verify` lists only the outermost candidates, never descends into
+  `node_modules`, dot-folders or existing workspaces, and reports
+  `inner_marker` for markers found in committed trees.
+- `fork` onto a marker path is eligible when the source tree has the marker
+  at its root, and not otherwise.
+
+**`branch create` / `branch list` / `branch delete`**
+- The workspace is under `.store/branches/` and matches `--from`.
+- `BRANCH_EXISTS`, including for `main`.
+- `TOO_MANY_BRANCHES` at 101.
+- The reflog records the actor.
+- Ahead and behind counts are correct, and `merging` is shown.
+- `CANNOT_DELETE_MAIN`.
+- The merged / NOT merged label is correct.
+- A dirty or merging workspace produces a tombstone.
+
+**`merge`**
+- Already up to date.
+- Fast-forward, and a merge commit instead with `--no-ff`.
+- A clean three-way merge has parents `[into, from]`.
+- `DIRTY_WORKSPACE` on a dirty target.
+- Uncommitted source changes are not merged.
+- `--dry-run` changes nothing.
+- `MERGE_IN_PROGRESS`.
+- Updating a draft from main (`merge p main --into draft`).
+
+**Conflict flow**
+- Exit code 4, with conflict kinds listed correctly for `content`, `add_add`
+  and `modify_delete`.
+- The workspace contains diff3 markers.
+- `status` shows `merging` and the unresolved files.
+- `commit` fails with `UNRESOLVED_CONFLICTS` until the markers are removed,
+  then writes parents `[base, fromCommit]` and removes the state file.
+- `--allow-conflict-markers` overrides the marker check.
+- `restore --rev HEAD --discard` aborts the merge, with no commit.
+
+**Revs**
+- `HEAD~N`, `@main`, `@draft~2` and abbreviated SHAs resolve.
+- `AMBIGUOUS_REVISION`.
+- `@missing` gives `REVISION_NOT_FOUND`.
+
+## 3. Pattern conformance
+
+The `.cladeprojects` matcher MUST agree with git. A table of at least 200
+cases, covering:
+
+- `*`, `**/`, `/**`, `/**/`, `?`, `[a-z]` and `[!a]`
+- anchored and unanchored patterns
+- trailing `/` (folder rules) versus no trailing `/` (marker rules), each
+  evaluated only against its own kind
+- `!` negation and last-match-wins, kept in line order within each kind
+- `\#` and `\!` escapes
+
+Each case is checked against `git check-ignore --no-index` and against the Go
+matcher, if one is used. The parent-exclusion rule has its own cases.
+
+## 4. CLI tests (required)
+
+- **Golden output:** every output example in 02 and 05 exists as a golden
+  file, and the real output must match it byte for byte. SHAs and times are
+  made deterministic with `GIT_AUTHOR_DATE`, `GIT_COMMITTER_DATE` and fixed
+  content. Any output change shows up as a golden diff in review.
+- **Exit codes:**
+  - 0 for "nothing to commit" and "up to date"
+  - 1 for every non-retryable error
+  - 2 for an unknown flag or a missing argument
+  - 3 for `LOCKED` and `HEAD_MOVED`
+  - 4 for a merge conflict
+- **Streams:** errors, hints and notes go only to stderr, and results go only
+  to stdout. `-q` suppresses notes but not errors or hints.
+- **Hints are runnable:** for every error with a command in its hint, a test
+  runs that exact command and checks it does what the hint says.
+- **Help:** every command has `--help` with usage, a description, every flag
+  and at least two examples, and each example runs successfully in a fixture
+  store.
+- **No terminal differences:** output is identical with and without a TTY.
+
+## 5. Security tests (required)
+
+| Attack | Expected |
+|---|---|
+| `cat` path `../other/secret`, `/etc/passwd`, `a/../../b`, `a\\b`, `.git/config` | `INVALID_PATH` |
+| `cat` / `log` / `fork --rev` with a SHA from another project's history | `REVISION_NOT_FOUND` |
+| A rev of `--output=/tmp/x`, `HEAD^{tree}`, `@{-1}`, `main` | `INVALID_REVISION` |
+| A project path of `../x`, `A`, `-x`, `a//b`, `a/_b/c`, `.store/x`, `node_modules/x`, a 64-character segment, 9 segments | `INVALID_PROJECT_ID` |
+| A branch name of `main/x`, `-x`, `HEAD`, `a..b` | `INVALID_BRANCH_NAME` |
+| A workspace `.gitattributes` naming a filter or merge driver | `commit` and `merge` succeed, and no driver runs |
+| A workspace containing `sub/.git/hooks/pre-commit` | `NESTED_REPOSITORY`, and the hook never runs |
+| A symlink in the workspace pointing outside it | `SYMLINK_NOT_ALLOWED` |
+| `$HOME/.gitconfig` with `core.hooksPath` or an alias set | Ignored, so behaviour is unchanged |
+| A commit message containing a `Clade-Op:` trailer | `INVALID_ARGUMENT` |
+
+## 6. Concurrency tests (integration, separate `clade` processes)
+
+1. **Parallel projects:** 50 projects × 20 commits, with 50 processes at once.
+   Every project ends with exactly 21 commits in linear order, and no
+   `LOCKED` errors occur.
+2. **Same branch, many writers:** 10 processes each change a different file
+   and commit, 10 times each. History is linear, no commit is lost, and every
+   file's final content is at head.
+3. **`--expected-head` race:** two processes read the same head and both
+   commit with `--expected-head`. Exactly one succeeds, and the other exits 3
+   with `HEAD_MOVED`.
+4. **Maintenance during writes:** `maintain --full` loops while test 1 runs.
+   All commits succeed, and `verify --full` is clean afterwards.
+5. **Lock timeout:** while a test helper holds a branch flock, `commit`
+   with `--lock-timeout 100ms` exits 3 with `LOCKED`.
+6. **Branches in parallel:** one project with 10 branches, each committed 20
+   times by its own process. There are no `LOCKED` errors, and each branch has
+   exactly its own commits.
+7. **Merges while committing:** processes commit to `draft-n` and repeatedly
+   merge into `main`, while another commits to `main`. Every merge is
+   consistent, and `main` contains every merged commit.
+8. **Creation race:** many processes create `f1/f2` and `f1/f2/unique1` at
+   once. Exactly one of each nested pair succeeds, and the others get
+   `PROJECT_NESTED`.
+9. **Delete vs branch write:** `delete` runs while `branch create` and `commit`
+   run on the same project. Either the writes finish first and end up in
+   tombstones, or they fail with `PROJECT_NOT_FOUND` or `BRANCH_NOT_FOUND`. No
+   branch is ever left behind without a `main`.
+
+## 7. Crash tests (integration)
+
+The binary is built with the `faultinject` tag. An environment variable names
+an injection point, and the process `SIGKILL`s itself there. After each kill,
+check:
+
+- Every ref is either its old value or its new value, never anything else.
+- `verify` reports only the issue kinds that 04 §6 predicts for that step.
+- The documented recovery command brings the project back to clean.
+- A leftover `.index.lock` doesn't block the next command.
+
+Cover every row of the table in 04 §6. Also cover `SIGINT` during each write:
+the command exits `CANCELLED`, every ref is unchanged, and no lock is left
+held.
+
+## 8. Benchmarks
+
+Each benchmark uses a fixture **template**: a realistic small React/Vite app
+of about 40 source files and about 300 KB, excluding `node_modules`. All
+timings are for the whole `clade` process.
+
+| Benchmark | Setup | Report |
+|---|---|---|
+| commit, small change | 1 project, change 1–5 files | p50 and p95 |
+| parallel commits | N ∈ {1, 8, 64} branches at once | commits/s |
+| status, clean | 300-file workspace, nothing changed | p50 (shows the index cache working) |
+| log / diff summary | 500-commit history | p50 |
+| fork | fork the template | time, and bytes added to the store |
+| branch create | branch a 300-file project | p50 |
+| merge, clean | 300-file project, 5 files changed on each side | p50 and p95 |
+| pattern check | 50-line `.cladeprojects`, 1,000 candidates | time |
+| storage, identical | 1,000 forks with no edits | store bytes vs 1,000 separate repos |
+| storage, similar | 1,000 forks × 20 commits of small random edits, after `maintain --full` | store bytes vs separate repos |
+| scale | 10,000 projects × 5 branches, nested up to 4 levels | `list` page, `info`, `branch list` |
+
+Results are written to `benchmarks/RESULTS.md` with the machine, OS and git
+version.
+
+## 9. Phase 1 acceptance criteria
+
+Phase 1 is done when all of these hold:
+
+- [ ] All 20 commands work as specified in 02, with the output formats and
+      exit codes of 05.
+- [ ] Every error code in 03 is produced by at least one test.
+- [ ] Every test in §2–§7 passes under `-race` on Linux, and §2–§6 also pass
+      on macOS.
+- [ ] The 04 §7 performance targets are met on the reference machine
+      (documented in `RESULTS.md`).
+- [ ] Storage: 1,000 similar forks take **at least 10× less** space than
+      1,000 separate repos with the same history.
+- [ ] Code coverage of `internal/...` and `cmd/clade` is at least 80%.
+- [ ] An agent smoke test passes. A scripted, LLM-free agent drives only
+      `clade` commands and follows `hint:` lines, without special-case code:
+      fork → branch create → edit → status → diff → commit → merge (clean) →
+      second branch with a conflicting edit → merge (exit 4) → resolve →
+      commit → bad edit → log → restore.

@@ -1,0 +1,5 @@
+error: HEAD_MOVED: project head moved for apps/sales-dash
+  expected: b3c8769b806e7c76f4201e2fa93310fb1e1fb72b
+  head: 4f3e8273f8c3a6d55483d30f38014bb4276568a9
+hint: clade diff apps/sales-dash --from b3c8769b806e7c76f4201e2fa93310fb1e1fb72b --to 4f3e8273f8c3a6d55483d30f38014bb4276568a9
+hint: Retry with --expected-head 4f3e8273f8c3a6d55483d30f38014bb4276568a9.

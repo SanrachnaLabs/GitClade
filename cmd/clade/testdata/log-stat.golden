@@ -1,0 +1,12 @@
+911688c24118  2026-12-10T16:02:11Z  agent:builder-7  commit  Tabs	and 日本語
+2 files changed (+3 -1)
+  M src/App.tsx (+2 -1)
+  A src/new.ts (+1 -0)
+77172b15ebfa  2026-12-10T16:02:11Z  agent:builder-7  fork    Fork from templates/react@b6c4e24f5a2e
+no changes
+b6c4e24f5a2e  2026-12-10T16:02:11Z  agent:builder-7  create  Template root
+4 files changed (+5 -0)
+  A bin/run (+2 -0)
+  A binary (binary)
+  A doc (+1 -0)
+  A src/App.tsx (+2 -0)
