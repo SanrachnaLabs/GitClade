@@ -15,6 +15,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── branches/<project>/_b/<branch>/ # workspaces of non-main branches
 │   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache, §7)
 │   ├── merges/<project>/_b/<branch>.json     # merge-in-progress state (02, `clade merge`)
+│   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why (§6)
 │   ├── locks/_create.lock              # project creation/deletion lock
 │   ├── locks/_maintenance.lock
 │   ├── locks/<project>/_p.lock         # project lock
@@ -303,7 +304,7 @@ Clade-Meta-<key>: <value>                 # one per metadata entry, keys sorted
 `Clade-*` in the caller's own message is rejected with `INVALID_ARGUMENT`, so
 callers can't spoof audit fields.
 
-## 6. Merge state file
+## 6. Merge state file and branch creation record
 
 `.store/merges/<project>/_b/<branch>.json` exists only while a merge is in
 progress on that branch:
@@ -322,6 +323,29 @@ progress on that branch:
 This file is GitClade's equivalent of git's `MERGE_HEAD`. It is written with
 write-to-temp, `fsync`, then `rename`. It is only read or written while
 holding the branch lock.
+
+**Branch creation record.** `.store/branch-created/<project>/_b/<branch>.json`
+says who created a branch and why, so the name doesn't have to:
+
+```json
+{
+  "createdAt": "2026-12-11T08:50:10Z",
+  "actor": "agent:builder-7",
+  "session": "sess_123",
+  "from": "@main",
+  "fromCommit": "5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e",
+  "meta": [{ "key": "ticket", "value": "WB-12" }]
+}
+```
+
+`branch create` writes it (temp, `fsync`, rename) before creating the ref,
+and removes it if the create fails. `branch delete` and `delete` remove it
+after the ref transaction. A record left without a ref (a crash in between)
+is replaced by the next create of that name. `main` has none: the project's
+first commit records its creation. It is not in git, because no commit is
+written when a branch is created, and git's reflog expires. `branch list`
+reads it without a lock; a missing or unreadable record only blanks the
+creator.
 
 ## 7. Per-branch index
 

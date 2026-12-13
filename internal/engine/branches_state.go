@@ -184,34 +184,71 @@ func (s *Store) loadMergeState(ctx context.Context, project, branch, head string
 
 // writeMergeState is atomic: temp file, fsync, rename.
 func (s *Store) writeMergeState(project, branch string, state MergeState) error {
-	path := s.MergeStatePath(project, branch)
+	return writeJSONFile(s.MergeStatePath(project, branch), state, "merge state")
+}
+
+// writeJSONFile replaces path atomically: temp file, fsync, rename.
+func writeJSONFile(path string, value any, label string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return storeIOError("create merge state directory", path, err)
+		return storeIOError("create "+label+" directory", path, err)
 	}
-	data, err := json.MarshalIndent(state, "", "  ")
+	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".merge-*")
+	file, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
-		return storeIOError("write merge state", path, err)
+		return storeIOError("write "+label, path, err)
 	}
 	defer os.Remove(file.Name())
 	if _, err := file.Write(append(data, '\n')); err != nil {
 		file.Close()
-		return storeIOError("write merge state", path, err)
+		return storeIOError("write "+label, path, err)
 	}
 	if err := file.Sync(); err != nil {
 		file.Close()
-		return storeIOError("sync merge state", path, err)
+		return storeIOError("sync "+label, path, err)
 	}
 	if err := file.Close(); err != nil {
-		return storeIOError("write merge state", path, err)
+		return storeIOError("write "+label, path, err)
 	}
 	if err := os.Rename(file.Name(), path); err != nil {
-		return storeIOError("install merge state", path, err)
+		return storeIOError("install "+label, path, err)
 	}
 	return nil
+}
+
+// BranchCreation records who created a branch, from what, and why
+// (--meta). It lives beside the ref, so names stay free of such details.
+type BranchCreation struct {
+	CreatedAt  time.Time    `json:"createdAt"`
+	Actor      string       `json:"actor"`
+	Session    string       `json:"session,omitempty"`
+	From       string       `json:"from"`
+	FromCommit string       `json:"fromCommit"`
+	Meta       []BranchMeta `json:"meta,omitempty"`
+}
+
+type BranchMeta struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// readBranchCreation returns nil when there is no record (main, or a branch
+// created before records existed).
+func (s *Store) readBranchCreation(project, branch string) (*BranchCreation, error) {
+	data, err := os.ReadFile(s.BranchCreationPath(project, branch))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var record BranchCreation
+	if err := json.Unmarshal(data, &record); err != nil {
+		return nil, err
+	}
+	return &record, nil
 }
 
 func (s *Store) removeMergeState(project, branch string) error {

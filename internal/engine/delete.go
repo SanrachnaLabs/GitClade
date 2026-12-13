@@ -155,6 +155,7 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 	for _, dir := range []string{
 		filepath.Join(s.Root, ".store", "indexes", filepath.FromSlash(project), "_b"),
 		filepath.Join(s.Root, ".store", "merges", filepath.FromSlash(project), "_b"),
+		filepath.Join(s.Root, ".store", "branch-created", filepath.FromSlash(project), "_b"),
 		filepath.Join(s.Root, ".store", "branches", filepath.FromSlash(project), "_b"),
 	} {
 		if err := os.RemoveAll(dir); err != nil {

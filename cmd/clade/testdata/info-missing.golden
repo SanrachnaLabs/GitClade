@@ -5,5 +5,5 @@ updated: 2026-12-10T16:02:11Z
 forked from: templates/react@ae850d2742c2
 workspace state: missing
 branches:
-  BRANCH  HEAD          UPDATED               AHEAD  BEHIND  MERGING
-  main    72e2a60650bc  2026-12-10T16:02:11Z  -      -       -
+  BRANCH  HEAD          UPDATED               AHEAD  BEHIND  MERGING  CREATED_BY  WORKSPACE
+  main    72e2a60650bc  2026-12-10T16:02:11Z  -      -       -        -           <ROOT>/apps/sales-dash

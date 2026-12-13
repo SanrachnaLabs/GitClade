@@ -13,7 +13,11 @@ import (
 )
 
 func runBranchCreate(ctx context.Context, inv invocation) error {
-	result, err := inv.store.CreateBranch(ctx, inv.options, inv.args[0], inv.args[1], engine.BranchCreateOptions{From: inv.flags.from})
+	metadata, err := validate.ParseMetadata(inv.flags.metadata)
+	if err != nil {
+		return err
+	}
+	result, err := inv.store.CreateBranch(ctx, inv.options, inv.args[0], inv.args[1], engine.BranchCreateOptions{From: inv.flags.from, Metadata: metadata})
 	if err != nil {
 		return err
 	}
@@ -28,16 +32,18 @@ func countLabel(n int) string {
 	return strconv.Itoa(n)
 }
 
-// printBranchTable prints one row per branch. No value contains whitespace:
-// "-" marks an empty cell (main's counts, no merge in progress).
+// printBranchTable prints one row per branch. "-" marks an empty cell
+// (main's counts and creator, no merge in progress). Only WORKSPACE, the last
+// column, may contain spaces.
 func printBranchTable(out output, branches []engine.BranchInfo, indent string) {
-	width := len("BRANCH")
+	nameWidth, mergingWidth, creatorWidth := len("BRANCH"), len("MERGING"), len("CREATED_BY")
 	for _, b := range branches {
-		if len(b.Name) > width {
-			width = len(b.Name)
-		}
+		nameWidth = max(nameWidth, len(b.Name))
+		mergingWidth = max(mergingWidth, len(b.Merging))
+		creatorWidth = max(creatorWidth, len(branchCreator(b)))
 	}
-	out.Result("%s%-*s  %-12s  %-20s  %-5s  %-6s  %s\n", indent, width, "BRANCH", "HEAD", "UPDATED", "AHEAD", "BEHIND", "MERGING")
+	row := "%s%-*s  %-12s  %-20s  %-5s  %-6s  %-*s  %-*s  %s\n"
+	out.Result(row, indent, nameWidth, "BRANCH", "HEAD", "UPDATED", "AHEAD", "BEHIND", mergingWidth, "MERGING", creatorWidth, "CREATED_BY", "WORKSPACE")
 	for _, b := range branches {
 		ahead, behind, merging := "-", "-", "-"
 		if b.Name != engine.MainBranch {
@@ -46,7 +52,42 @@ func printBranchTable(out output, branches []engine.BranchInfo, indent string) {
 		if b.Merging != "" {
 			merging = b.Merging
 		}
-		out.Result("%s%-*s  %-12s  %-20s  %-5s  %-6s  %s\n", indent, width, b.Name, shortSHA(b.Head), b.Updated.UTC().Format(time.RFC3339), ahead, behind, merging)
+		out.Result(row, indent, nameWidth, b.Name, shortSHA(b.Head), b.Updated.UTC().Format(time.RFC3339), ahead, behind,
+			mergingWidth, merging, creatorWidth, branchCreator(b), b.Workspace)
+	}
+}
+
+func branchCreator(b engine.BranchInfo) string {
+	if b.Created == nil || b.Created.Actor == "" {
+		return "-"
+	}
+	return b.Created.Actor
+}
+
+// printBranchBlocks is branch list --full: everything known about each
+// branch, one "key: value" line each, blocks separated by a blank line.
+func printBranchBlocks(out output, branches []engine.BranchInfo) {
+	for i, b := range branches {
+		if i > 0 {
+			out.Result("\n")
+		}
+		out.Result("branch: %s\nhead: %s\nworkspace: %s\nupdated: %s\n", b.Name, b.Head, b.Workspace, b.Updated.UTC().Format(time.RFC3339))
+		if b.Name != engine.MainBranch {
+			out.Result("ahead: %s   behind: %s\n", countLabel(b.Ahead), countLabel(b.Behind))
+		}
+		if b.Merging != "" {
+			out.Result("merging: %s\n", b.Merging)
+		}
+		if c := b.Created; c != nil {
+			out.Result("created: %s by %s", c.CreatedAt.UTC().Format(time.RFC3339), c.Actor)
+			if c.Session != "" {
+				out.Result("   session: %s", c.Session)
+			}
+			out.Result("\nfrom: %s (%s)\n", c.From, shortSHA(c.FromCommit))
+			for _, m := range c.Meta {
+				out.Result("meta: %s=%s\n", m.Key, m.Value)
+			}
+		}
 	}
 }
 
@@ -55,7 +96,11 @@ func runBranchList(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
-	printBranchTable(inv.output, branches, "")
+	if inv.flags.full {
+		printBranchBlocks(inv.output, branches)
+	} else {
+		printBranchTable(inv.output, branches, "")
+	}
 	return nil
 }
 

@@ -263,10 +263,10 @@ head: 5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e
 updated: 2026-12-11T09:14:52Z
 forked from: templates/react@9c41e07ab2d3
 branches:
-  BRANCH         HEAD          UPDATED               AHEAD  BEHIND  MERGING
-  main           5d0e7b19c2aa  2026-12-11T09:14:52Z  -      -       -
-  agent/run-12   12fe9a0b4c51  2026-12-11T09:01:27Z  1      0       -
-  region-filter  77ab01c3d9e0  2026-12-11T08:50:10Z  3      1       -
+  BRANCH         HEAD          UPDATED               AHEAD  BEHIND  MERGING  CREATED_BY       WORKSPACE
+  main           5d0e7b19c2aa  2026-12-11T09:14:52Z  -      -       -        -                /srv/clade/apps/sales-dash
+  agent/run-12   12fe9a0b4c51  2026-12-11T09:01:27Z  1      0       -        agent:runner-3   /srv/clade/.store/branches/apps/sales-dash/_b/agent/run-12
+  region-filter  77ab01c3d9e0  2026-12-11T08:50:10Z  3      1       -        agent:builder-7  /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
 ```
 
 ### `clade delete`
@@ -311,7 +311,7 @@ trash: /srv/clade/.store/trash/apps%2Fsales-dash-1765443292000000000
 ### `clade branch create`
 
 ```text
-clade branch create <project> <branch> [--from <rev>]
+clade branch create <project> <branch> [--from <rev>] [--meta <key=value>]...
 ```
 
 1. Validate the name (01 §4). `main` gives `BRANCH_EXISTS`.
@@ -332,10 +332,13 @@ clade branch create <project> <branch> [--from <rev>]
    shared project lock already keeps the project from being deleted, and
    commits to main may go on meanwhile.
 
-No commit is written. The branch head equals `--from`, and creation is
-recorded in the reflog. There is no limit on the number of branches: each
-one costs a workspace folder on disk and a line in `branch list`, and
-stale ones are found by their `UPDATED` time and deleted.
+No commit is written. The branch head equals `--from`. Who created it (actor,
+session), when, from which revision, and any `--meta` notes on why are kept in
+the branch creation record (01 §6), written before step 6 and shown by `branch
+list`. `--meta` follows the commit metadata rules (01 §4). There is no limit
+on the number of branches: each one costs a workspace folder on disk and a
+line in `branch list`, and stale ones are found by their `UPDATED` time and
+deleted.
 
 Output:
 
@@ -347,17 +350,38 @@ workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
 
 ### `clade branch list <project>`
 
+```text
+clade branch list <project> [--full]
+```
+
 Takes no lock. `main` comes first, then the other branches sorted by name.
 Ahead and behind counts are measured against `main` and capped at 1000
 (printed as `1000+`). `MERGING` names the branch being merged in while a
-merge is in progress. `-` marks an empty cell, so no value contains spaces.
-`clade info <project> -b <branch>` gives a branch's workspace path.
+merge is in progress. `CREATED_BY` is the actor from the branch creation
+record. `WORKSPACE` is the folder to edit; it is the last column because the
+store root may contain spaces. Every other cell has no spaces, and `-` marks
+an empty one.
 
 ```text
-BRANCH         HEAD          UPDATED               AHEAD  BEHIND  MERGING
-main           5d0e7b19c2aa  2026-12-11T09:14:52Z  -      -       agent/run-12
-agent/run-12   12fe9a0b4c51  2026-12-11T09:01:27Z  1      0       -
-region-filter  77ab01c3d9e0  2026-12-11T08:50:10Z  3      1       -
+BRANCH         HEAD          UPDATED               AHEAD  BEHIND  MERGING       CREATED_BY       WORKSPACE
+main           5d0e7b19c2aa  2026-12-11T09:14:52Z  -      -       agent/run-12  -                /srv/clade/apps/sales-dash
+agent/run-12   12fe9a0b4c51  2026-12-11T09:01:27Z  1      0       -             agent:runner-3   /srv/clade/.store/branches/apps/sales-dash/_b/agent/run-12
+region-filter  77ab01c3d9e0  2026-12-11T08:50:10Z  3      1       -             agent:builder-7  /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
+```
+
+`--full` prints a block per branch, separated by blank lines, adding the
+creation time, session, starting revision and `--meta` notes:
+
+```text
+branch: region-filter
+head: 77ab01c3d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4
+workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
+updated: 2026-12-11T08:50:10Z
+ahead: 3   behind: 1
+created: 2026-12-11T08:12:03Z by agent:builder-7   session: sess_123
+from: @main (5d0e7b19c2aa)
+meta: ticket=WB-12
+meta: reason=region filter for sales
 ```
 
 ### `clade branch delete`

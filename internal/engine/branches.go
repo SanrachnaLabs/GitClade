@@ -27,6 +27,8 @@ type BranchInfo struct {
 	Ahead, Behind int
 	// Merging names the branch being merged in, while a merge is in progress.
 	Merging string
+	// Created is nil for main and for a branch without a readable record.
+	Created *BranchCreation
 }
 
 // Branches lists a project's branches, main first. It takes no lock: every
@@ -51,16 +53,26 @@ func (s *Store) Branches(ctx context.Context, project string) ([]BranchInfo, err
 				return nil, err
 			}
 		}
-		// Unlocked read: a corrupt or racing file only hides the marker.
+		// Unlocked reads: a corrupt or racing file only hides the value.
 		if state, err := s.readMergeState(project, ref.Name); err == nil && state != nil {
 			info.Merging = state.From
+		}
+		if ref.Name != MainBranch {
+			if record, err := s.readBranchCreation(project, ref.Name); err == nil {
+				info.Created = record
+			}
 		}
 		result = append(result, info)
 	}
 	return result, nil
 }
 
-type BranchCreateOptions struct{ From string }
+type BranchCreateOptions struct {
+	From string
+	// Metadata says why the branch exists (--meta key=value), recorded with
+	// the actor and session; see BranchCreation.
+	Metadata []validate.MetadataEntry
+}
 
 type BranchResult struct {
 	Project, Branch, Head, Workspace string
@@ -80,6 +92,12 @@ func (s *Store) CreateBranch(ctx context.Context, opts Options, project, branch 
 			Hints: []string{"Choose another name for the new branch."}}
 	}
 	if err := opts.RequireActor(); err != nil {
+		return BranchResult{}, err
+	}
+	if err := ValidateSession(opts.Session); err != nil {
+		return BranchResult{}, err
+	}
+	if err := validate.Metadata(input.Metadata); err != nil {
 		return BranchResult{}, err
 	}
 	if input.From == "" {
@@ -155,6 +173,7 @@ func (s *Store) CreateBranch(ctx context.Context, opts Options, project, branch 
 		if !installed {
 			_ = os.RemoveAll(workspace)
 			_ = os.Remove(indexPath)
+			_ = os.Remove(s.BranchCreationPath(project, branch))
 			s.removeEmptyParents(workspace, filepath.Join(s.Root, ".store", "branches"))
 		}
 	}()
@@ -168,6 +187,19 @@ func (s *Store) CreateBranch(ctx context.Context, opts Options, project, branch 
 		return BranchResult{}, storeIOError("install branch index", indexPath, err)
 	}
 	if err := s.removeMergeState(project, branch); err != nil {
+		return BranchResult{}, err
+	}
+	now := time.Now()
+	if opts.Now != nil {
+		now = opts.Now()
+	}
+	record := BranchCreation{CreatedAt: now.UTC(), Actor: opts.Actor.String(), Session: opts.Session, From: input.From, FromCommit: from}
+	for _, entry := range input.Metadata {
+		record.Meta = append(record.Meta, BranchMeta{Key: entry.Key, Value: entry.Value})
+	}
+	// Written before the ref, so a live branch always has its record; a
+	// leftover record without a ref is replaced by the next create.
+	if err := writeJSONFile(s.BranchCreationPath(project, branch), record, "branch record"); err != nil {
 		return BranchResult{}, err
 	}
 	if err := s.Executor().CreateBranchRef(ctx, s.BranchRef(project, branch), from, opts.Actor.String()); err != nil {
@@ -298,10 +330,15 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 		return BranchDeleteResult{}, err
 	}
 	// The ref transaction has committed: cleanup problems are only notes.
-	for _, path := range []string{s.BranchIndexPath(project, branch), s.MergeStatePath(project, branch)} {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			result.Notes = append(result.Notes, "branch deleted; could not remove "+path)
+	for _, file := range []struct{ path, dir string }{
+		{s.BranchIndexPath(project, branch), "indexes"},
+		{s.MergeStatePath(project, branch), "merges"},
+		{s.BranchCreationPath(project, branch), "branch-created"},
+	} {
+		if err := os.Remove(file.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			result.Notes = append(result.Notes, "branch deleted; could not remove "+file.path)
 		}
+		s.removeEmptyParents(file.path, filepath.Join(s.Root, ".store", file.dir))
 	}
 	s.removeEmptyParents(workspace, filepath.Join(s.Root, ".store", "branches"))
 	return result, nil

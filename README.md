@@ -156,7 +156,9 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 - **Bring a branch up to date** by merging the other way:
   `clade merge apps/sales-dash main --into region-filter`.
 - `clade branch list apps/sales-dash` shows every branch with how far it is
-  ahead of and behind `main`, and which one is in the middle of a merge.
+  ahead of and behind `main`, which one is in the middle of a merge, who
+  created it, and its workspace folder. Say why a branch exists with
+  `branch create … --meta ticket=WB-12`; `branch list --full` shows it.
 
 ## Commands
 
@@ -173,8 +175,8 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade cat <app> <file>` / `clade ls <app>` | Read a file or list files at any commit. |
 | `clade restore <app> --rev <commit>` | Go back to an earlier version, recorded as a new commit. |
 | `clade delete <app> --confirm <app>` | Delete an app and all its branches. This is a soft delete, so the history is kept. |
-| `clade branch create <app> <name>` | Start a branch with its own folder (`--from <rev>`, default `@main`). |
-| `clade branch list <app>` | List branches, ahead/behind `main`. |
+| `clade branch create <app> <name>` | Start a branch with its own folder (`--from <rev>`, default `@main`; `--meta key=value` notes). |
+| `clade branch list <app>` | List branches: ahead/behind `main`, creator, workspace folder (`--full` for creation details). |
 | `clade branch delete <app> <name> --confirm <name>` | Soft-delete a branch; uncommitted work is kept in a tombstone commit. |
 | `clade merge <app> <branch>` | Merge a branch into `main` (or `--into <branch>`): fast-forward, merge commit, or conflicts to resolve. |
 | `clade maintain` | Repack and compress the store now (`--full` for maximum compression). Also runs automatically. |

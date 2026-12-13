@@ -244,7 +244,7 @@ recover by running restore --rev HEAD --discard again. WORKSPACE is not accepted
 		},
 		{
 			name: "branch create", summary: "Create a branch with its own workspace.",
-			usage: "clade branch create <project> <branch> [--from <rev>]", minArgs: 2, maxArgs: 2, write: true,
+			usage: "clade branch create <project> <branch> [--from <rev>] [--meta <key=value>]...", minArgs: 2, maxArgs: 2, write: true,
 			description: `Create a branch of a project at a committed revision (default @main), with
 its own workspace and index under .store/branches. No commit is written. The
 output gives the workspace path: edit files there, then commit with -b.
@@ -252,17 +252,23 @@ output gives the workspace path: edit files there, then commit with -b.
 Name branches however you like: 1–4 /-separated segments of lowercase letters,
 digits or hyphens (for example region-filter or agent/run-12). Only main is
 reserved. A name can't be both a branch and a group (agent and agent/x).
-There is no limit on the number of branches. An actor is required.`,
-			examples: []string{"clade branch create apps/sales-dash region-filter", "clade branch create apps/sales-dash agent/run-12 --from HEAD~1"},
+There is no limit on the number of branches.
+
+Who created the branch and why live beside the name, not in it: the actor
+(required), the session and any --meta notes are recorded and shown by branch
+list (--full for notes).`,
+			examples: []string{"clade branch create apps/sales-dash region-filter", "clade branch create apps/sales-dash agent/run-12 --from HEAD~1 --meta ticket=WB-12 --meta reason='region filter for sales'"},
 		},
 		{
 			name: "branch list", summary: "List a project's branches against main.",
-			usage: "clade branch list <project>", minArgs: 1, maxArgs: 1,
+			usage: "clade branch list <project> [--full]", minArgs: 1, maxArgs: 1,
 			description: `List branches with main first, then by name: head, last update, commits
-ahead of and behind main (capped at 1000, shown as 1000+), and the branch
-being merged in while a merge is in progress. Takes no lock. Use info -b
-<branch> for a branch's workspace path.`,
-			examples: []string{"clade branch list apps/sales-dash"},
+ahead of and behind main (capped at 1000, shown as 1000+), the branch being
+merged in while a merge is in progress, who created it, and its workspace
+path (the last column, which may contain spaces). "-" marks an empty cell.
+--full prints a block per branch that adds the creation time, session,
+starting revision and --meta notes. Takes no lock.`,
+			examples: []string{"clade branch list apps/sales-dash", "clade branch list apps/sales-dash --full"},
 		},
 		{
 			name: "branch delete", summary: "Soft-delete a branch while preserving its work.",
@@ -439,6 +445,9 @@ func registerFlags(cmd *command) {
 		f.BoolVar(&v.dryRun, "dry-run", false, "Preview changed files without modifying workspace or refs.")
 	case "branch create":
 		f.StringVar(&v.from, "from", "@main", "Committed revision the branch starts at.")
+		f.Var(&v.metadata, "meta", "Repeatable key=value note on why the branch exists; max 32 entries, keys 1–64 characters, values at most 1 KiB.")
+	case "branch list":
+		f.BoolVar(&v.full, "full", false, "Print a block per branch, with creation details and --meta notes.")
 	case "branch delete":
 		f.StringVar(&v.confirm, "confirm", "", "Required confirmation: must exactly match the branch name.")
 		f.StringVar(&v.message, "m", "", "Tombstone commit message (default: Delete branch <branch>); normal message limits apply.")

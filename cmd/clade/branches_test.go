@@ -29,13 +29,14 @@ func TestBranchWorkflowCLI(t *testing.T) {
 		}
 		return out, stderr
 	}
-	check("branch-create", 0, "branch", "create", p, "region-filter")
+	check("branch-create", 0, "branch", "create", p, "region-filter", "--meta", "ticket=WB-12", "--meta", "reason=region filter for sales")
 	branchDir := filepath.Join(".store", "branches", p, "_b", "region-filter")
 	cliFile(t, root, branchDir+"/src/App.tsx", "one\nREGION\nthree\n")
 	check("branch-status", 0, "status", p, "-b", "region-filter")
 	check("branch-commit", 0, "commit", p, "-b", "region-filter", "-m", "Add region filter")
 	check("branch-diff", 0, "diff", p, "-b", "region-filter", "--from", "@main", "--to", "HEAD")
 	check("branch-list", 0, "branch", "list", p)
+	check("branch-list-full", 0, "branch", "list", p, "--full")
 	check("merge-dry-run", 0, "merge", p, "region-filter", "--dry-run")
 	check("merge-fast-forward", 0, "merge", p, "region-filter")
 	check("merge-up-to-date", 0, "merge", p, "region-filter")

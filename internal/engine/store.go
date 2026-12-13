@@ -127,6 +127,12 @@ func (s *Store) BranchIndexPath(project, branch string) string {
 }
 
 // MergeStatePath is GitClade's MERGE_HEAD for one branch (01 §6).
+// BranchCreationPath records who created a branch and why. main has none:
+// the project's first commit records its creation.
+func (s *Store) BranchCreationPath(project, branch string) string {
+	return filepath.Join(s.Root, ".store", "branch-created", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+".json")
+}
+
 func (s *Store) MergeStatePath(project, branch string) string {
 	return filepath.Join(s.Root, ".store", "merges", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+".json")
 }

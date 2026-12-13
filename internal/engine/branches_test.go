@@ -7,12 +7,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 func commitOn(t *testing.T, s *Store, project, branch, message string) CommitResult {
@@ -729,5 +732,65 @@ func TestLongBranchNamesKeepFullDefaultMessages(t *testing.T) {
 	putFile(t, filepath.Join(b.Workspace, "wip.txt"), "wip\n")
 	if _, err := s.DeleteBranch(ctx, projectOptions(), p.Project, long, BranchDeleteOptions{Confirm: long}); err != nil {
 		t.Fatalf("delete long branch: %v", err)
+	}
+}
+
+func TestBranchCreationRecord(t *testing.T) {
+	s := projectStore(t)
+	ctx := context.Background()
+	p := createProject(t, s, "apps/record", map[string]string{"a.txt": "a\n"})
+	opts := projectOptions()
+	meta := []validate.MetadataEntry{{Key: "ticket", Value: "WB-12"}, {Key: "reason", Value: "region filter for sales"}}
+	if _, err := s.CreateBranch(ctx, opts, p.Project, "agent/run-1", BranchCreateOptions{From: "HEAD", Metadata: meta}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.CreateBranch(ctx, opts, p.Project, "bad-meta", BranchCreateOptions{Metadata: []validate.MetadataEntry{{Key: "bad key", Value: "x"}}})
+	wantCode(t, err, clierr.InvalidArgument)
+	if _, err := os.Stat(s.BranchWorkspace(p.Project, "bad-meta")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("rejected create left a workspace")
+	}
+
+	branches, err := s.Branches(ctx, p.Project)
+	if err != nil || len(branches) != 2 || branches[0].Created != nil {
+		t.Fatalf("branches = %+v, %v", branches, err)
+	}
+	got := branches[1].Created
+	want := &BranchCreation{CreatedAt: opts.Now().UTC(), Actor: "agent:builder-7", Session: "sess_123", From: "HEAD", FromCommit: p.Head,
+		Meta: []BranchMeta{{"ticket", "WB-12"}, {"reason", "region filter for sales"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("record = %+v, want %+v", got, want)
+	}
+	// A record that can't be read hides the details; listing still works.
+	putFile(t, s.BranchCreationPath(p.Project, "agent/run-1"), "{not json")
+	if branches, err := s.Branches(ctx, p.Project); err != nil || branches[1].Created != nil {
+		t.Fatalf("corrupt record = %+v, %v", branches, err)
+	}
+
+	// Deleting the branch removes its record and the now-empty group folders.
+	if _, err := s.DeleteBranch(ctx, opts, p.Project, "agent/run-1", BranchDeleteOptions{Confirm: "agent/run-1"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"branch-created", "indexes", "branches"} {
+		if _, err := os.Stat(filepath.Join(s.Root, ".store", dir, "apps", "record", "_b", "agent")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s/agent left behind: %v", dir, err)
+		}
+	}
+	// A new branch of the same name gets its own record.
+	again, err := s.CreateBranch(ctx, Options{Actor: opts.Actor, Now: opts.Now, LockTimeout: opts.LockTimeout}, p.Project, "agent/run-1", BranchCreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := s.readBranchCreation(p.Project, again.Branch)
+	if err != nil || record == nil || record.Session != "" || len(record.Meta) != 0 || record.From != "@main" {
+		t.Fatalf("recreated record = %+v, %v", record, err)
+	}
+	// The fixed test clock would reuse the branch delete's deleted-ref name.
+	later := opts
+	later.Now = func() time.Time { return opts.Now().Add(time.Second) }
+	if _, err := s.Delete(ctx, later, p.Project, DeleteOptions{Confirm: p.Project}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(s.Root, ".store", "branch-created", "apps", "record", "_b")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("project delete left branch records: %v", err)
 	}
 }
