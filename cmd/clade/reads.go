@@ -8,8 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
 func logActor(c git.Commit) string {

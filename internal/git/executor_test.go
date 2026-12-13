@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
 )
 
 func testExecutor(t *testing.T) *Executor {

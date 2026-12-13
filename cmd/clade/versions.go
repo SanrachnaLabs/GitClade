@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 func formatChange(change git.FileChange) string {

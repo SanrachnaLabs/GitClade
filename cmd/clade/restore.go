@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 func runRestore(ctx context.Context, inv invocation) error {

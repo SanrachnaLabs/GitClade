@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 )
 
 func objectCommit(t *testing.T, e *Executor, tree, parent, message string) string {

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 type DeleteOptions struct{ Confirm, Message string }

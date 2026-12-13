@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
 func cliFile(t *testing.T, root, path, content string) {

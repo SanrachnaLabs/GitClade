@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 )
 
 func takeLock(t *testing.T, path string, mode Mode) *Lock {

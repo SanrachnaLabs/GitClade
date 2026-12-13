@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 )
 
 // ExpectedHead accepts a complete SHA-1 ID; hexadecimal case is insignificant.

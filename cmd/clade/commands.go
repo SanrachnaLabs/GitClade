@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
 )
 
 type command struct {

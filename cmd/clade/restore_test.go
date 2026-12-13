@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
 )
 
 func TestRestoreDeleteGoldenOutputs(t *testing.T) {

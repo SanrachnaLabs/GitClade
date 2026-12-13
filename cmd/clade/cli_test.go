@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
 )
 
 func runCLI(ctx context.Context, args []string, env map[string]string) (int, string, string) {

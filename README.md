@@ -75,7 +75,7 @@ GitClade keeps one repo but gives every app its own branch:
 ## Install
 
 ```bash
-git clone https://github.com/Sahil-Jain-s/GitClade
+git clone https://github.com/SanrachnaLabs/GitClade
 cd GitClade
 go build -o clade ./cmd/clade
 ```

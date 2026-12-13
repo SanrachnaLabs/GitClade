@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 )
 
 // DeleteProjectRefs atomically preserves the tombstone and removes main with
