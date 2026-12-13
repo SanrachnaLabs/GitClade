@@ -19,6 +19,12 @@ type output struct {
 }
 
 func (o output) Result(format string, args ...any) { fmt.Fprintf(o.stdout, format, args...) }
+
+// Hint writes a next-step line to stderr; unlike notes, -q keeps it.
+func (o output) Hint(format string, args ...any) {
+	fmt.Fprintf(o.stderr, "hint: "+format+"\n", args...)
+}
+
 func (o output) Note(format string, args ...any) {
 	if !o.quiet {
 		fmt.Fprintf(o.stderr, "note: "+format+"\n", args...)
@@ -97,6 +103,16 @@ func (a *app) run(ctx context.Context, args []string) int {
 		return a.fail(ctx, clierr.Usage("a command is required"), nil)
 	}
 	cmd := findCommand(commands, remaining[0])
+	if remaining[0] == "branch" {
+		// Branch commands are two words: clade branch <create|list|delete>.
+		if len(remaining) > 1 {
+			cmd = findCommand(commands, "branch "+remaining[1])
+		}
+		if cmd == nil {
+			return a.fail(ctx, clierr.Usage("branch needs a subcommand: create, list or delete"), nil)
+		}
+		remaining = remaining[1:]
+	}
 	if cmd == nil {
 		return a.fail(ctx, clierr.Usage(fmt.Sprintf("unknown command %q", remaining[0])), nil)
 	}
@@ -122,6 +138,8 @@ func (a *app) run(ctx context.Context, args []string) int {
 			cmd.values.revSet = true
 		case "path":
 			cmd.values.pathSet = true
+		case "b", "branch":
+			cmd.values.branchSet = true
 		}
 	})
 	a.quiet = globals.quiet
@@ -140,9 +158,10 @@ func (a *app) run(ctx context.Context, args []string) int {
 			a.printHelp(a.stdout, commands)
 			return a.fail(ctx, nil, cmd)
 		}
-		target := findCommand(commands, positional[0])
+		name := strings.Join(positional, " ")
+		target := findCommand(commands, name)
 		if target == nil {
-			return a.fail(ctx, clierr.Usage(fmt.Sprintf("unknown command %q", positional[0])), cmd)
+			return a.fail(ctx, clierr.Usage(fmt.Sprintf("unknown command %q", name)), cmd)
 		}
 		a.printCommandHelp(a.stdout, target)
 		return a.fail(ctx, nil, cmd)

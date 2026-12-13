@@ -1,3 +1,4 @@
 project: apps/sales-dash
+branch: main
 head: b3c8769b806e7c76f4201e2fa93310fb1e1fb72b
 state: clean

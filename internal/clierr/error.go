@@ -17,6 +17,7 @@ const (
 	InvalidProjectID      Code = "INVALID_PROJECT_ID"
 	InvalidPath           Code = "INVALID_PATH"
 	InvalidRevision       Code = "INVALID_REVISION"
+	InvalidBranchName     Code = "INVALID_BRANCH_NAME"
 	ConfirmationRequired  Code = "CONFIRMATION_REQUIRED"
 	ProjectPathNotAllowed Code = "PROJECT_PATH_NOT_ALLOWED"
 	ProjectNested         Code = "PROJECT_NESTED"
@@ -24,25 +25,35 @@ const (
 	ProjectNotFound       Code = "PROJECT_NOT_FOUND"
 	ProjectExists         Code = "PROJECT_EXISTS"
 	WorkspaceExists       Code = "WORKSPACE_EXISTS"
-	WorkspaceMissing      Code = "WORKSPACE_MISSING"
-	RevisionNotFound      Code = "REVISION_NOT_FOUND"
-	AmbiguousRevision     Code = "AMBIGUOUS_REVISION"
-	PathNotFound          Code = "PATH_NOT_FOUND"
-	NotAFile              Code = "NOT_A_FILE"
-	HeadMoved             Code = "HEAD_MOVED"
-	DirtyWorkspace        Code = "DIRTY_WORKSPACE"
-	NestedRepository      Code = "NESTED_REPOSITORY"
-	SymlinkNotAllowed     Code = "SYMLINK_NOT_ALLOWED"
-	FileTooLarge          Code = "FILE_TOO_LARGE"
-	TooManyFiles          Code = "TOO_MANY_FILES"
-	Locked                Code = "LOCKED"
-	Interrupted           Code = "INTERRUPTED"
-	StoreNotFound         Code = "STORE_NOT_FOUND"
-	StoreExists           Code = "STORE_EXISTS"
-	UnsupportedFormat     Code = "UNSUPPORTED_FORMAT"
-	GitUnsupported        Code = "GIT_UNSUPPORTED"
-	GitFailed             Code = "GIT_FAILED"
-	Internal              Code = "INTERNAL"
+	BranchNotFound        Code = "BRANCH_NOT_FOUND"
+	BranchExists          Code = "BRANCH_EXISTS"
+	BranchNameConflict    Code = "BRANCH_NAME_CONFLICT"
+	CannotDeleteMain      Code = "CANNOT_DELETE_MAIN"
+	MergeInProgress       Code = "MERGE_IN_PROGRESS"
+	UnresolvedConflicts   Code = "UNRESOLVED_CONFLICTS"
+	IgnoredFilesInTheWay  Code = "IGNORED_FILES_IN_THE_WAY"
+	// MergeConflict is not a failure: merge stopped and left conflicts for the
+	// caller to resolve. It exits 4 and prints only its hints (05 §3).
+	MergeConflict     Code = "MERGE_CONFLICT"
+	WorkspaceMissing  Code = "WORKSPACE_MISSING"
+	RevisionNotFound  Code = "REVISION_NOT_FOUND"
+	AmbiguousRevision Code = "AMBIGUOUS_REVISION"
+	PathNotFound      Code = "PATH_NOT_FOUND"
+	NotAFile          Code = "NOT_A_FILE"
+	HeadMoved         Code = "HEAD_MOVED"
+	DirtyWorkspace    Code = "DIRTY_WORKSPACE"
+	NestedRepository  Code = "NESTED_REPOSITORY"
+	SymlinkNotAllowed Code = "SYMLINK_NOT_ALLOWED"
+	FileTooLarge      Code = "FILE_TOO_LARGE"
+	TooManyFiles      Code = "TOO_MANY_FILES"
+	Locked            Code = "LOCKED"
+	Interrupted       Code = "INTERRUPTED"
+	StoreNotFound     Code = "STORE_NOT_FOUND"
+	StoreExists       Code = "STORE_EXISTS"
+	UnsupportedFormat Code = "UNSUPPORTED_FORMAT"
+	GitUnsupported    Code = "GIT_UNSUPPORTED"
+	GitFailed         Code = "GIT_FAILED"
+	Internal          Code = "INTERNAL"
 )
 
 // Error is safe to print. Cause is retained for errors.Is/As, never printed.
@@ -97,6 +108,9 @@ func ExitCode(err error) int {
 	if e.Code == Interrupted {
 		return 130
 	}
+	if e.Code == MergeConflict {
+		return 4
+	}
 	if e.Retryable || e.Code == Locked || e.Code == HeadMoved {
 		return 3
 	}
@@ -109,7 +123,9 @@ func Print(w io.Writer, err error) {
 		return
 	}
 	e := From(err)
-	fmt.Fprintf(w, "error: %s: %s\n", e.Code, singleLine(e.Message))
+	if e.Code != MergeConflict {
+		fmt.Fprintf(w, "error: %s: %s\n", e.Code, singleLine(e.Message))
+	}
 	var details []string
 	for _, detail := range e.Details {
 		details = append(details, strings.Split(detail, "\n")...)

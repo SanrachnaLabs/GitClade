@@ -32,7 +32,7 @@ func (s *Store) treeEntry(ctx context.Context, project, sha, path, revision stri
 }
 
 type CatOptions struct {
-	Revision         string
+	Branch, Revision string
 	Offset, MaxBytes int64
 	Binary           bool
 }
@@ -54,7 +54,7 @@ func (s *Store) Cat(ctx context.Context, project, path string, input CatOptions)
 	if input.Offset < 0 || input.MaxBytes < 1 || input.MaxBytes > 10485760 {
 		return CatResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "cat offset must be non-negative and max-bytes in 1..10485760"}
 	}
-	sha, err := s.committedRevision(ctx, project, input.Revision)
+	sha, err := s.committedRevision(ctx, project, input.Branch, input.Revision)
 	if err != nil {
 		return CatResult{}, err
 	}
@@ -70,9 +70,9 @@ func (s *Store) Cat(ctx context.Context, project, path string, input CatOptions)
 		}) >= 0 {
 			quoted = "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
 		}
-		hint := "clade ls " + project + " " + quoted + " --rev " + input.Revision
+		hint := "clade ls " + project + " " + quoted + branchArgs(input.Branch) + " --rev " + input.Revision
 		if strings.HasPrefix(path, "-") {
-			hint = "clade ls " + project + " --rev " + input.Revision + " -- " + quoted
+			hint = "clade ls " + project + branchArgs(input.Branch) + " --rev " + input.Revision + " -- " + quoted
 		}
 		return CatResult{}, &clierr.Error{Code: clierr.NotAFile, Message: fmt.Sprintf("path %q is a directory", path), Hints: []string{hint}}
 	}
@@ -130,9 +130,9 @@ func binaryStart(data []byte) bool {
 }
 
 type LSOptions struct {
-	Revision, Path, Cursor string
-	Recursive              bool
-	Limit                  int
+	Branch, Revision, Path, Cursor string
+	Recursive                      bool
+	Limit                          int
 }
 
 type LSPage struct {
@@ -158,7 +158,7 @@ func (s *Store) LS(ctx context.Context, project string, input LSOptions) (LSPage
 			return LSPage{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "invalid ls cursor"}
 		}
 	}
-	sha, err := s.committedRevision(ctx, project, input.Revision)
+	sha, err := s.committedRevision(ctx, project, input.Branch, input.Revision)
 	if err != nil {
 		return LSPage{}, err
 	}

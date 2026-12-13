@@ -91,7 +91,7 @@ func TestAutomaticMaintenanceAfterWriteLocks(t *testing.T) {
 				held, err := lock.AcquireAll(context.Background(), 0,
 					lock.Request{Path: lock.CreationPath(root), Mode: lock.Exclusive},
 					lock.Request{Path: lock.ProjectPath(root, step.project), Mode: lock.Exclusive},
-					lock.Request{Path: lock.BranchPath(root, step.project), Mode: lock.Exclusive})
+					lock.Request{Path: lock.BranchPath(root, step.project, "main"), Mode: lock.Exclusive})
 				if err != nil {
 					t.Fatalf("automatic maintenance held command locks: %v", err)
 				}

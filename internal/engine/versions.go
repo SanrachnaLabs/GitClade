@@ -2,79 +2,66 @@ package engine
 
 import (
 	"context"
-	"errors"
-	"os"
-	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
-	"github.com/SanrachnaLabs/GitClade/internal/lock"
 	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 type StatusResult struct {
-	Project, Head string
-	Summary       ChangeSummary
+	Project, Branch, Head string
+	Summary               ChangeSummary
+	// Merge is set while a merge is in progress on the branch.
+	Merge      *MergeState
+	Unresolved []string
 }
 
 type CommitOptions struct {
-	Message, ExpectedHead string
-	Metadata              []validate.MetadataEntry
-	AllowEmpty            bool
+	Branch, Message, ExpectedHead string
+	Metadata                      []validate.MetadataEntry
+	AllowEmpty                    bool
+	AllowConflictMarkers          bool
 }
 
 type CommitResult struct {
-	Project, Head, Previous string
-	NothingToCommit         bool
-	Summary                 ChangeSummary
-}
-
-func (s *Store) workspaceLocks(ctx context.Context, opts Options, project string) (*lock.Group, error) {
-	return lock.AcquireAll(ctx, opts.LockTimeout,
-		lock.Request{Path: s.ProjectLockPath(project), Mode: lock.Shared},
-		lock.Request{Path: s.BranchLockPath(project), Mode: lock.Exclusive})
-}
-
-// requireWorkspace checks the path without following workspace or ancestor
-// symlinks, as create does. Never stage content outside the project's folder.
-func (s *Store) requireWorkspace(project string) error {
-	path := s.Root
-	for _, part := range strings.Split(project, "/") {
-		path = filepath.Join(path, part)
-		info, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || (err == nil && !info.IsDir() && info.Mode()&os.ModeSymlink == 0) {
-			return &clierr.Error{Code: clierr.WorkspaceMissing, Message: "workspace is missing for " + project,
-				Hints: []string{"clade restore " + project + " --rev HEAD --discard"}}
-		}
-		if err != nil {
-			return storeIOError("inspect workspace", path, err)
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return contentError(clierr.SymlinkNotAllowed, "workspace path contains a symlink", []string{path}, "Replace the symlink with a directory.")
-		}
-	}
-	return nil
+	Project, Branch, Head, Previous string
+	NothingToCommit                 bool
+	// MergedFrom is set when this commit finished a merge.
+	MergedFrom, MergedCommit string
+	Summary                  ChangeSummary
+	Notes                    []string
 }
 
 func (s *Store) Status(ctx context.Context, opts Options, project string) (StatusResult, error) {
+	return s.StatusBranch(ctx, opts, project, "")
+}
+
+func (s *Store) StatusBranch(ctx context.Context, opts Options, project, branch string) (StatusResult, error) {
 	if err := validate.ProjectID(project); err != nil {
 		return StatusResult{}, err
 	}
-	locks, err := s.workspaceLocks(ctx, opts, project)
+	branch, err := selectBranch(branch)
+	if err != nil {
+		return StatusResult{}, err
+	}
+	locks, err := s.workspaceLocks(ctx, opts, project, branch)
 	if err != nil {
 		return StatusResult{}, err
 	}
 	defer locks.Release()
 	ctx = locks.Context(ctx)
-	head, err := s.Executor().ProjectHead(ctx, project)
+	head, err := s.Executor().BranchHead(ctx, project, branch)
 	if err != nil {
 		return StatusResult{}, err
 	}
-	if err := s.requireWorkspace(project); err != nil {
+	state, err := s.loadMergeState(ctx, project, branch, head, false)
+	if err != nil {
 		return StatusResult{}, err
 	}
-	tree, err := s.stage(ctx, project, head)
+	if err := s.requireWorkspace(project, branch); err != nil {
+		return StatusResult{}, err
+	}
+	tree, err := s.stage(ctx, project, branch, head)
 	if err != nil {
 		return StatusResult{}, err
 	}
@@ -82,11 +69,22 @@ func (s *Store) Status(ctx context.Context, opts Options, project string) (Statu
 	if err != nil {
 		return StatusResult{}, err
 	}
-	return StatusResult{Project: project, Head: head, Summary: summary}, nil
+	result := StatusResult{Project: project, Branch: branch, Head: head, Summary: summary, Merge: state}
+	if state != nil {
+		result.Unresolved, err = s.unresolvedFiles(project, branch, state)
+		if err != nil {
+			return StatusResult{}, err
+		}
+	}
+	return result, nil
 }
 
 func (s *Store) Commit(ctx context.Context, opts Options, project string, input CommitOptions) (CommitResult, error) {
 	if err := validate.ProjectID(project); err != nil {
+		return CommitResult{}, err
+	}
+	branch, err := selectBranch(input.Branch)
+	if err != nil {
 		return CommitResult{}, err
 	}
 	if err := opts.RequireActor(); err != nil {
@@ -107,51 +105,84 @@ func (s *Store) Commit(ctx context.Context, opts Options, project string, input 
 			return CommitResult{}, err
 		}
 	}
-	locks, err := s.workspaceLocks(ctx, opts, project)
+	locks, err := s.workspaceLocks(ctx, opts, project, branch)
 	if err != nil {
 		return CommitResult{}, err
 	}
 	defer locks.Release()
 	ctx = locks.Context(ctx)
-	head, err := s.Executor().ProjectHead(ctx, project)
+	head, err := s.Executor().BranchHead(ctx, project, branch)
 	if err != nil {
 		return CommitResult{}, err
 	}
 	if input.ExpectedHead != "" && !strings.EqualFold(input.ExpectedHead, head) {
-		return CommitResult{}, headMoved(project, strings.ToLower(input.ExpectedHead), head)
+		return CommitResult{}, headMoved(project, branch, strings.ToLower(input.ExpectedHead), head)
 	}
-	if err := s.requireWorkspace(project); err != nil {
-		return CommitResult{}, err
-	}
-	tree, err := s.stage(ctx, project, head)
+	state, err := s.loadMergeState(ctx, project, branch, head, false)
 	if err != nil {
 		return CommitResult{}, err
 	}
-	result := CommitResult{Project: project, Head: head, Previous: head}
+	if err := s.requireWorkspace(project, branch); err != nil {
+		return CommitResult{}, err
+	}
+	if state != nil && !input.AllowConflictMarkers {
+		unresolved, err := s.unresolvedFiles(project, branch, state)
+		if err != nil {
+			return CommitResult{}, err
+		}
+		if len(unresolved) > 0 {
+			return CommitResult{}, &clierr.Error{Code: clierr.UnresolvedConflicts,
+				Message: "conflicted files of " + branchLabel(project, branch) + " still contain conflict markers", Details: unresolved,
+				Hints: []string{"Remove the <<<<<<< ||||||| ======= >>>>>>> markers, then commit again.",
+					"To abort the merge: clade restore " + project + branchArgs(branch) + " --rev HEAD --discard"}}
+		}
+	}
+	tree, err := s.stage(ctx, project, branch, head)
+	if err != nil {
+		return CommitResult{}, err
+	}
+	result := CommitResult{Project: project, Branch: branch, Head: head, Previous: head}
 	// Calculate the complete result before the CAS: a failed summary must not
 	// report an error after a commit has already advanced the ref.
 	result.Summary, err = s.CompareTrees(ctx, head, tree)
 	if err != nil {
 		return CommitResult{}, err
 	}
-	if len(result.Summary.Changes) == 0 && !input.AllowEmpty {
+	commit := commitInput{Tree: tree, Parent: head, Message: message, Op: "commit", Branch: branch, Metadata: input.Metadata}
+	if state != nil {
+		// A merge commit is written even when the tree is unchanged: the
+		// merge itself is what must be recorded.
+		commit.Op, commit.SecondParent, commit.MergedFrom = "merge", state.FromCommit, state.From+"@"+state.FromCommit
+		result.MergedFrom, result.MergedCommit = state.From, state.FromCommit
+	} else if len(result.Summary.Changes) == 0 && !input.AllowEmpty {
 		result.NothingToCommit = true
 		return result, nil
 	}
-	newHead, err := s.writeCommit(ctx, opts, commitInput{Tree: tree, Parent: head, Message: message, Op: "commit", Metadata: input.Metadata})
+	newHead, err := s.writeCommit(ctx, opts, commit)
 	if err != nil {
 		return CommitResult{}, err
 	}
-	if err := s.Executor().UpdateRef(ctx, s.MainRef(project), newHead, head, "commit", opts.Actor.String()); err != nil {
+	if err := s.Executor().UpdateRef(ctx, s.BranchRef(project, branch), newHead, head, commit.Op, opts.Actor.String()); err != nil {
 		return CommitResult{}, err
 	}
 	result.Head = newHead
+	if state != nil {
+		// The ref has moved; a leftover file is cleaned up by the next command's
+		// stale-state check, so report it only as a note.
+		if err := s.removeMergeState(project, branch); err != nil {
+			result.Notes = append(result.Notes, "merge committed; could not remove merge state file "+s.MergeStatePath(project, branch))
+		}
+	}
 	return result, nil
 }
 
-func headMoved(project, expected, head string) error {
-	return &clierr.Error{Code: clierr.HeadMoved, Message: "project head moved for " + project, Retryable: true,
+func headMoved(project, branch, expected, head string) error {
+	subject := "project head moved for " + project
+	if branch != MainBranch {
+		subject = "branch head moved for " + branchLabel(project, branch)
+	}
+	return &clierr.Error{Code: clierr.HeadMoved, Message: subject, Retryable: true,
 		Details: []string{"expected: " + expected, "head: " + head},
-		Hints: []string{"clade diff " + project + " --from " + expected + " --to " + head,
+		Hints: []string{"clade diff " + project + branchArgs(branch) + " --from " + expected + " --to " + head,
 			"Retry with --expected-head " + head + "."}}
 }

@@ -111,7 +111,7 @@ someone else's commit without noticing (fails with HEAD_MOVED, exit 3).
 
 examples:
   clade commit apps/sales-dash -m "Add revenue chart"
-  clade commit apps/sales-dash -b draft-42 -m "Fix layout" --meta ticket=WB-12
+  clade commit apps/sales-dash -b region-filter -m "Fix layout" --meta ticket=WB-12
 ```
 
 ## 6. Design checklist each command must meet

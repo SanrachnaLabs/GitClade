@@ -44,7 +44,7 @@ func TestVersionGoldenOutput(t *testing.T) {
 		t.Fatalf("clean status: %d, %s", code, stderr)
 	}
 	golden(t, "status-clean", out)
-	oldHead := strings.Split(out, "\n")[1][len("head: "):]
+	oldHead := strings.Split(out, "\n")[2][len("head: "):]
 	cliFile(t, root, p+"/src/App.tsx", numberedLines("new app", 30))
 	cliFile(t, root, p+"/src/chart.tsx", numberedLines("chart", 12))
 	if err := os.Remove(filepath.Join(root, p, "src/old.ts")); err != nil {

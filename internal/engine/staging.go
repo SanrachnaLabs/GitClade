@@ -24,20 +24,20 @@ type stageLimits struct {
 
 // stage snapshots the whole workspace. The caller must hold the branch flock;
 // only that holder may remove an abandoned index lock or rebuild the cache.
-func (s *Store) stage(ctx context.Context, project, head string) (string, error) {
-	return s.stageIndex(ctx, project, head, s.IndexPath(project))
+func (s *Store) stage(ctx context.Context, project, branch, head string) (string, error) {
+	return s.stageIndex(ctx, project, branch, head, s.BranchIndexPath(project, branch))
 }
 
 // stageIndex also permits a disposable index for restore previews. Objects are
 // shared, but the project's cache and workspace bytes are left untouched.
-func (s *Store) stageIndex(ctx context.Context, project, head, index string) (string, error) {
+func (s *Store) stageIndex(ctx context.Context, project, branch, head, index string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(index), 0755); err != nil {
 		return "", storeIOError("create index directory", index, err)
 	}
 	if err := os.Remove(index + ".lock"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", storeIOError("remove abandoned index lock", index+".lock", err)
 	}
-	executor := git.New(git.Config{Root: s.Root, GitDir: s.GitDir, WorkTree: s.WorkspacePath(project), IndexFile: index})
+	executor := git.New(git.Config{Root: s.Root, GitDir: s.GitDir, WorkTree: s.BranchWorkspace(project, branch), IndexFile: index})
 	if _, err := os.Stat(index); errors.Is(err, os.ErrNotExist) {
 		if err := rebuildIndex(ctx, executor, index, head); err != nil {
 			return "", err
@@ -45,37 +45,62 @@ func (s *Store) stageIndex(ctx context.Context, project, head, index string) (st
 	} else if err != nil {
 		return "", storeIOError("inspect index", index, err)
 	}
-	if _, err := executor.Run(ctx, []string{"add", "-A", "--", "."}, git.RunOptions{}); err != nil {
+	rules, err := s.storeIgnoreRules()
+	if err != nil {
+		return "", err
+	}
+	add := func(skip []string) error {
+		args := []string{"add", "-A", "--", "."}
+		for _, path := range skip {
+			args = append(args, ":(exclude,literal)"+strings.TrimSuffix(path, "/"))
+		}
+		_, err := executor.Run(ctx, args, git.RunOptions{})
+		return err
+	}
+	if err := add(nil); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		// Unborn nested repositories make git add fail before producing a
-		// gitlink. Diagnose only failures; never walk ignored dependency trees
-		// on the normal path. Other add failures may be a corrupt index cache.
-		if err := s.checkNestedRepositories(ctx, project); err != nil {
-			return "", err
+		// A folder the store ignores but an app .gitignore re-includes can
+		// hold what git add refuses, such as an unborn nested repository.
+		// Retry without everything the store ignores. That listing reads the
+		// index too, so with a corrupt index it fails: then fall through to
+		// the recovery below.
+		skip, err := executor.IgnoredUntracked(ctx, rules)
+		if err != nil {
+			skip = nil
 		}
-		if err := rebuildIndex(ctx, executor, index, head); err != nil {
-			return "", err
+		if len(skip) == 0 || add(skip) != nil {
+			// Unborn nested repositories make git add fail before producing a
+			// gitlink. Diagnose only failures; never walk ignored dependency
+			// trees on the normal path. Other add failures may be a corrupt
+			// index cache.
+			if err := s.checkNestedRepositories(ctx, project, branch, skip); err != nil {
+				return "", err
+			}
+			if err := rebuildIndex(ctx, executor, index, head); err != nil {
+				return "", err
+			}
+			if err := add(skip); err != nil {
+				return "", git.Failure(err)
+			}
 		}
-		if _, err := executor.Run(ctx, []string{"add", "-A", "--", "."}, git.RunOptions{}); err != nil {
-			return "", git.Failure(err)
-		}
+	}
+	// The store's rules win over the workspace's .gitignore files (01 §8):
+	// those travel with merges and forks, so they may add ignores but never
+	// re-include what the store ignores. git gives .gitignore precedence, so
+	// drop what the store's rules alone match. This also keeps the internal
+	// .clade-pending marker (info/exclude) out of every snapshot.
+	ignored, err := executor.IgnoredInIndex(ctx, rules)
+	if err != nil {
+		return "", err
+	}
+	if err := executor.RemoveFromIndex(ctx, ignored); err != nil {
+		return "", err
 	}
 	entries, err := executor.IndexEntries(ctx)
 	if err != nil {
 		return "", err
-	}
-	// A workspace .gitignore can override info/exclude. The internal pending
-	// marker must stay untracked even when explicitly re-included there.
-	for i, entry := range entries {
-		if entry.Path == ".clade-pending" {
-			if _, err := executor.Run(ctx, []string{"update-index", "--force-remove", "--", ".clade-pending"}, git.RunOptions{}); err != nil {
-				return "", git.Failure(err)
-			}
-			entries = append(entries[:i], entries[i+1:]...)
-			break
-		}
 	}
 	var nested, symlinks, invalid []string
 	for _, entry := range entries {
@@ -90,7 +115,7 @@ func (s *Store) stageIndex(ctx context.Context, project, head, index string) (st
 		}
 	}
 	if len(nested) > 0 {
-		return "", nestedRepositoryError(project, nested)
+		return "", nestedRepositoryError(s.workspaceRel(project, branch), nested)
 	}
 	if len(symlinks) > 0 {
 		return "", contentError(clierr.SymlinkNotAllowed, "workspace contains symlinks", symlinks, "Replace symlinks with regular files, or add them to .gitignore.")
@@ -153,11 +178,27 @@ func contentError(code clierr.Code, message string, paths []string, hint string)
 	return &clierr.Error{Code: code, Message: message, Details: paths, Hints: []string{hint}}
 }
 
-func (s *Store) checkNestedRepositories(ctx context.Context, project string) error {
+// storeIgnoreRules are the rule files that override every .gitignore: the
+// store-wide .store/ignore and the internal info/exclude. A missing file has
+// no rules.
+func (s *Store) storeIgnoreRules() ([]string, error) {
+	var files []string
+	for _, path := range []string{filepath.Join(s.Root, ".store", "ignore"), filepath.Join(s.GitDir, "info", "exclude")} {
+		if _, err := os.Stat(path); err == nil {
+			files = append(files, path)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, storeIOError("read ignore rules", path, err)
+		}
+	}
+	return files, nil
+}
+
+// checkNestedRepositories skips folders under skip, which the store ignores.
+func (s *Store) checkNestedRepositories(ctx context.Context, project, branch string, skip []string) error {
 	if s.nestedWalkHook != nil {
 		s.nestedWalkHook()
 	}
-	root := s.WorkspacePath(project)
+	root := s.BranchWorkspace(project, branch)
 	var paths []string
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -188,7 +229,7 @@ func (s *Store) checkNestedRepositories(ctx context.Context, project string) err
 	for i, path := range paths {
 		queries[i] = path + "/"
 	}
-	out, err := s.WorkspaceExecutor(project).Run(ctx, []string{"check-ignore", "--no-index", "--stdin", "-z"}, git.RunOptions{ReadOnly: true, Stdin: strings.NewReader(strings.Join(queries, "\x00") + "\x00"), AllowedExitCodes: []int{1}})
+	out, err := s.BranchExecutor(project, branch).Run(ctx, []string{"check-ignore", "--no-index", "--stdin", "-z"}, git.RunOptions{ReadOnly: true, Stdin: strings.NewReader(strings.Join(queries, "\x00") + "\x00"), AllowedExitCodes: []int{1}})
 	if err != nil {
 		return git.Failure(err)
 	}
@@ -198,16 +239,18 @@ func (s *Store) checkNestedRepositories(ctx context.Context, project string) err
 	}
 	var nested []string
 	for _, path := range paths {
-		if !ignored[path] {
+		if !ignored[path] && !underAny(path, skip) {
 			nested = append(nested, path)
 		}
 	}
 	if len(nested) > 0 {
-		return nestedRepositoryError(project, nested)
+		return nestedRepositoryError(s.workspaceRel(project, branch), nested)
 	}
 	return nil
 }
 
+// nestedRepositoryError names folders by their root-relative path, which for
+// main is the project ID itself.
 func nestedRepositoryError(project string, paths []string) error {
 	result := &clierr.Error{Code: clierr.NestedRepository, Message: "workspace of " + project + " contains nested repositories"}
 	for i, path := range paths {
@@ -227,4 +270,14 @@ func nestedRepositoryError(project string, paths []string) error {
 		result.Hints = append(result.Hints, fmt.Sprintf("Delete the .git paths in the other %d folders listed above, too.", len(paths)-3))
 	}
 	return result
+}
+
+func underAny(path string, folders []string) bool {
+	for _, folder := range folders {
+		folder = strings.TrimSuffix(folder, "/")
+		if path == folder || strings.HasPrefix(path, folder+"/") {
+			return true
+		}
+	}
+	return false
 }

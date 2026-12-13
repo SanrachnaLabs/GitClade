@@ -50,6 +50,16 @@ func printFullCommit(out output, c git.Commit) {
 	if c.Op == "restore" && len(c.RestoredFrom) >= 12 {
 		out.Result("   restored from: %s", c.RestoredFrom[:12])
 	}
+	if c.Branch != "" && c.Branch != engine.MainBranch {
+		out.Result("   branch: %s", c.Branch)
+	}
+	if c.Op == "merge" && c.MergedFrom != "" {
+		merged := c.MergedFrom
+		if at := strings.LastIndex(merged, "@"); at >= 0 && len(merged)-at-1 > 12 {
+			merged = merged[:at+13]
+		}
+		out.Result("   merged from: %s", merged)
+	}
 	out.Result("\nactor: %s", logActor(c))
 	if c.Session != "" {
 		out.Result("   session: %s", c.Session)
@@ -78,7 +88,7 @@ func printFullCommit(out output, c git.Commit) {
 func runLog(ctx context.Context, inv invocation) error {
 	v := inv.flags
 	page, err := inv.store.Log(ctx, inv.args[0], engine.LogOptions{
-		Revision: v.rev, Path: v.path, Cursor: v.cursor, Limit: v.limit, Stat: v.stat,
+		Branch: v.branch, Revision: v.rev, Path: v.path, Cursor: v.cursor, Limit: v.limit, Stat: v.stat,
 	})
 	if err != nil {
 		return err
@@ -100,7 +110,7 @@ func runLog(ctx context.Context, inv invocation) error {
 			}
 			printFullCommit(inv.output, c)
 		} else {
-			inv.output.Result("%s  %s  %-*s  %-*s  %s\n", c.SHA[:12], c.Time.UTC().Format(time.RFC3339), actorWidth, logActor(c), opWidth, logOp(c), c.Subject)
+			inv.output.Result("%s  %s  %-*s  %-*s  %s\n", c.SHA[:12], c.Time.UTC().Format(time.RFC3339), actorWidth, logActor(c), opWidth, logOp(c), shortSubject(c.Subject))
 		}
 		if v.stat {
 			if len(entry.Summary.Changes) == 0 {
@@ -112,7 +122,7 @@ func runLog(ctx context.Context, inv invocation) error {
 		}
 	}
 	if page.NextCursor != "" {
-		next := "clade log " + inv.args[0] + " --cursor " + page.NextCursor
+		next := "clade log " + inv.args[0] + branchArgs(v.branch) + " --cursor " + page.NextCursor
 		if v.revSet {
 			next += " --rev " + shellArgument(v.rev)
 		}
@@ -136,7 +146,7 @@ func runLog(ctx context.Context, inv invocation) error {
 func runDiff(ctx context.Context, inv invocation) error {
 	v := inv.flags
 	result, err := inv.store.Diff(ctx, inv.options, inv.args[0], engine.DiffOptions{
-		From: v.from, To: v.to, Paths: v.paths, Patch: v.patch, Context: v.context, MaxBytes: v.maxBytes,
+		Branch: v.branch, From: v.from, To: v.to, Paths: v.paths, Patch: v.patch, Context: v.context, MaxBytes: v.maxBytes,
 	})
 	if err != nil {
 		return err
@@ -172,7 +182,7 @@ func runDiff(ctx context.Context, inv invocation) error {
 func runCat(ctx context.Context, inv invocation) error {
 	v := inv.flags
 	result, err := inv.store.Cat(ctx, inv.args[0], inv.args[1], engine.CatOptions{
-		Revision: v.rev, Offset: v.offset, MaxBytes: v.maxBytes, Binary: v.binary,
+		Branch: v.branch, Revision: v.rev, Offset: v.offset, MaxBytes: v.maxBytes, Binary: v.binary,
 	})
 	if err != nil {
 		return err
@@ -203,7 +213,7 @@ func runLS(ctx context.Context, inv invocation) error {
 	if len(inv.args) > 1 {
 		path = inv.args[1]
 	}
-	page, err := inv.store.LS(ctx, inv.args[0], engine.LSOptions{Revision: v.rev, Path: path, Cursor: v.cursor, Recursive: v.recursive, Limit: v.limit})
+	page, err := inv.store.LS(ctx, inv.args[0], engine.LSOptions{Branch: v.branch, Revision: v.rev, Path: path, Cursor: v.cursor, Recursive: v.recursive, Limit: v.limit})
 	if err != nil {
 		return err
 	}
@@ -225,7 +235,7 @@ func runLS(ctx context.Context, inv invocation) error {
 		}
 	}
 	if page.NextCursor != "" {
-		next := "clade ls " + inv.args[0]
+		next := "clade ls " + inv.args[0] + branchArgs(v.branch)
 		if len(inv.args) > 1 && !strings.HasPrefix(path, "-") {
 			next += " " + shellArgument(path)
 		}
@@ -248,4 +258,16 @@ func runLS(ctx context.Context, inv invocation) error {
 		inv.output.Note("more entries; next page: %s", next)
 	}
 	return nil
+}
+
+// logSubjectWidth bounds the subject in the one-line log. Messages have no
+// subject limit; log --full prints the whole message.
+const logSubjectWidth = 100
+
+func shortSubject(subject string) string {
+	runes := []rune(subject)
+	if len(runes) <= logSubjectWidth {
+		return subject
+	}
+	return string(runes[:logSubjectWidth-1]) + "…"
 }

@@ -14,18 +14,24 @@ import (
 )
 
 type RestoreOptions struct {
-	Revision, Message, ExpectedHead string
-	Discard, DryRun                 bool
+	Branch, Revision, Message, ExpectedHead string
+	Discard, DryRun                         bool
 }
 
 type RestoreResult struct {
-	Project, Target, Head, DiscardedTree string
-	NewCommit, DryRun, AlreadyAt         bool
-	Summary                              ChangeSummary
+	Project, Branch, Target, Head, DiscardedTree string
+	NewCommit, DryRun, AlreadyAt                 bool
+	// MergeAborted names the branch whose merge was in progress and dropped.
+	MergeAborted string
+	Summary      ChangeSummary
 }
 
 func (s *Store) Restore(ctx context.Context, opts Options, project string, input RestoreOptions) (RestoreResult, error) {
 	if err := validate.ProjectID(project); err != nil {
+		return RestoreResult{}, err
+	}
+	branch, err := selectBranch(input.Branch)
+	if err != nil {
 		return RestoreResult{}, err
 	}
 	if err := opts.RequireActor(); err != nil {
@@ -50,20 +56,24 @@ func (s *Store) Restore(ctx context.Context, opts Options, project string, input
 			return RestoreResult{}, err
 		}
 	}
-	locks, err := s.workspaceLocks(ctx, opts, project)
+	locks, err := s.workspaceLocks(ctx, opts, project, branch)
 	if err != nil {
 		return RestoreResult{}, err
 	}
 	defer locks.Release()
 	ctx = locks.Context(ctx)
-	head, err := s.Executor().ProjectHead(ctx, project)
+	head, err := s.Executor().BranchHead(ctx, project, branch)
 	if err != nil {
 		return RestoreResult{}, err
 	}
 	if input.ExpectedHead != "" && !strings.EqualFold(input.ExpectedHead, head) {
-		return RestoreResult{}, headMoved(project, strings.ToLower(input.ExpectedHead), head)
+		return RestoreResult{}, headMoved(project, branch, strings.ToLower(input.ExpectedHead), head)
 	}
-	target, err := s.Executor().ResolveRevision(ctx, project, head, input.Revision)
+	merge, err := s.loadMergeState(ctx, project, branch, head, true)
+	if err != nil {
+		return RestoreResult{}, err
+	}
+	target, err := s.resolve(ctx, project, head, input.Revision)
 	if err != nil {
 		return RestoreResult{}, err
 	}
@@ -75,7 +85,7 @@ func (s *Store) Restore(ctx context.Context, opts Options, project string, input
 	if err != nil {
 		return RestoreResult{}, err
 	}
-	missing, err := s.workspaceMissing(project)
+	missing, err := s.workspaceMissing(project, branch)
 	if err != nil {
 		return RestoreResult{}, err
 	}
@@ -91,22 +101,31 @@ func (s *Store) Restore(ctx context.Context, opts Options, project string, input
 			return RestoreResult{}, storeIOError("create preview index directory", s.Root, err)
 		}
 		defer os.RemoveAll(scratch)
-		tree, err = s.stageIndex(ctx, project, head, filepath.Join(scratch, "index"))
+		tree, err = s.stageIndex(ctx, project, branch, head, filepath.Join(scratch, "index"))
 	} else {
-		tree, err = s.stage(ctx, project, head)
+		tree, err = s.stage(ctx, project, branch, head)
 	}
 	if err != nil {
 		return RestoreResult{}, err
 	}
 	dirty := tree != headTree
-	if (dirty || missing) && !input.Discard {
+	if (dirty || missing || merge != nil) && !input.Discard {
 		summary, err := s.CompareTrees(ctx, headTree, tree)
 		if err != nil {
 			return RestoreResult{}, err
 		}
-		return RestoreResult{}, dirtyWorkspace(project, input.Revision, summary)
+		failure := dirtyWorkspace(project, branch, input.Revision, summary)
+		if merge != nil {
+			failure.Message = "a merge of " + merge.From + " is in progress on " + branchLabel(project, branch)
+			failure.Hints = []string{"finish it:  clade commit " + project + branchArgs(branch) + " -m \"" + MergeSubject(merge.From, branch) + "\"",
+				"abort it:   clade restore " + project + branchArgs(branch) + " --rev " + input.Revision + " --discard"}
+		}
+		return RestoreResult{}, failure
 	}
-	result := RestoreResult{Project: project, Target: target, Head: head, NewCommit: targetTree != headTree, DryRun: input.DryRun}
+	result := RestoreResult{Project: project, Branch: branch, Target: target, Head: head, NewCommit: targetTree != headTree, DryRun: input.DryRun}
+	if merge != nil {
+		result.MergeAborted = merge.From
+	}
 	result.Summary, err = s.CompareTrees(ctx, tree, targetTree)
 	if err != nil {
 		return RestoreResult{}, err
@@ -114,71 +133,73 @@ func (s *Store) Restore(ctx context.Context, opts Options, project string, input
 	if dirty {
 		result.DiscardedTree = tree
 	}
-	result.AlreadyAt = !missing && !result.NewCommit && len(result.Summary.Changes) == 0
+	result.AlreadyAt = !missing && !result.NewCommit && len(result.Summary.Changes) == 0 && merge == nil
+	if !missing && !result.AlreadyAt {
+		if err := s.checkIgnoredObstructions(ctx, project, branch, tree, targetTree, "restore"); err != nil {
+			return RestoreResult{}, err
+		}
+	}
 	if input.DryRun || result.AlreadyAt {
 		return result, nil
+	}
+	// Delete the merge state before touching files: an interrupted restore
+	// then leaves a plain dirty workspace, never a half-aborted merge.
+	if merge != nil {
+		if err := s.removeMergeState(project, branch); err != nil {
+			return RestoreResult{}, err
+		}
 	}
 	if message == "" {
 		message = "Restore to " + target[:12]
 	}
+	workspace, index := s.BranchWorkspace(project, branch), s.BranchIndexPath(project, branch)
 	if missing {
-		if err := os.MkdirAll(s.WorkspacePath(project), 0755); err != nil {
-			return RestoreResult{}, restoreRecovery(project, storeIOError("recreate workspace", s.WorkspacePath(project), err))
+		if err := os.MkdirAll(workspace, 0755); err != nil {
+			return RestoreResult{}, restoreRecovery(project, branch, storeIOError("recreate workspace", workspace, err))
 		}
 		// Rebuild from the empty W, so read-tree writes every target file.
-		if err := os.MkdirAll(filepath.Dir(s.IndexPath(project)), 0755); err != nil {
-			return RestoreResult{}, restoreRecovery(project, storeIOError("create index directory", s.IndexPath(project), err))
+		if err := os.MkdirAll(filepath.Dir(index), 0755); err != nil {
+			return RestoreResult{}, restoreRecovery(project, branch, storeIOError("create index directory", index, err))
 		}
-		if err := os.Remove(s.IndexPath(project) + ".lock"); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return RestoreResult{}, restoreRecovery(project, storeIOError("remove abandoned index lock", s.IndexPath(project), err))
+		if err := os.Remove(index + ".lock"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return RestoreResult{}, restoreRecovery(project, branch, storeIOError("remove abandoned index lock", index, err))
 		}
-		if err := rebuildIndex(ctx, s.WorkspaceExecutor(project), s.IndexPath(project), tree); err != nil {
-			return RestoreResult{}, restoreRecovery(project, err)
+		if err := rebuildIndex(ctx, s.BranchExecutor(project, branch), index, tree); err != nil {
+			return RestoreResult{}, restoreRecovery(project, branch, err)
 		}
 	}
 	if s.beforeRestoreWorkspace != nil {
 		s.beforeRestoreWorkspace()
 	}
-	if _, err := s.WorkspaceExecutor(project).Run(ctx, []string{"read-tree", "--reset", "-u", targetTree}, git.RunOptions{}); err != nil {
-		return RestoreResult{}, restoreRecovery(project, git.Failure(err))
+	if _, err := s.BranchExecutor(project, branch).Run(ctx, []string{"read-tree", "--reset", "-u", targetTree}, git.RunOptions{}); err != nil {
+		return RestoreResult{}, restoreRecovery(project, branch, git.Failure(err))
 	}
 	if result.NewCommit {
-		newHead, err := s.writeCommit(ctx, opts, commitInput{Tree: targetTree, Parent: head, Message: message, Op: "restore", RestoredFrom: target})
+		newHead, err := s.writeCommit(ctx, opts, commitInput{Tree: targetTree, Parent: head, Message: message, Op: "restore", Branch: branch, RestoredFrom: target})
 		if err != nil {
-			return RestoreResult{}, restoreRecovery(project, err)
+			return RestoreResult{}, restoreRecovery(project, branch, err)
 		}
-		if err := s.Executor().UpdateRef(ctx, s.MainRef(project), newHead, head, "restore", opts.Actor.String()); err != nil {
-			return RestoreResult{}, restoreRecovery(project, err)
+		if err := s.Executor().UpdateRef(ctx, s.BranchRef(project, branch), newHead, head, "restore", opts.Actor.String()); err != nil {
+			return RestoreResult{}, restoreRecovery(project, branch, err)
 		}
 		result.Head = newHead
 	}
 	return result, nil
 }
 
-// workspaceMissing only accepts absent directories. Existing non-directories
-// and symlinks retain requireWorkspace's error rather than being overwritten.
-func (s *Store) workspaceMissing(project string) (bool, error) {
-	err := s.requireWorkspace(project)
-	if err == nil {
-		return false, nil
-	}
-	if clierr.From(err).Code == clierr.WorkspaceMissing {
-		if _, statErr := os.Lstat(s.WorkspacePath(project)); errors.Is(statErr, os.ErrNotExist) {
-			return true, nil
-		}
-	}
-	return false, err
-}
-
-func dirtyWorkspace(project, revision string, summary ChangeSummary) error {
+func dirtyWorkspace(project, branch, revision string, summary ChangeSummary) *clierr.Error {
 	noun := "changes"
 	if len(summary.Changes) == 1 {
 		noun = "change"
 	}
+	subject := "project " + project
+	if branch != MainBranch {
+		subject = "branch " + branch + " of " + project
+	}
 	result := &clierr.Error{Code: clierr.DirtyWorkspace,
-		Message: fmt.Sprintf("project %s has %d uncommitted %s", project, len(summary.Changes), noun),
-		Hints: []string{"keep them:  clade commit " + project + " -m \"<message>\"",
-			"drop them:  clade restore " + project + " --rev " + revision + " --discard"}}
+		Message: fmt.Sprintf("%s has %d uncommitted %s", subject, len(summary.Changes), noun),
+		Hints: []string{"keep them:  clade commit " + project + branchArgs(branch) + " -m \"<message>\"",
+			"drop them:  clade restore " + project + branchArgs(branch) + " --rev " + revision + " --discard"}}
 	for _, change := range summary.Changes {
 		line := fmt.Sprintf("%s %s (+%d -%d)", change.Status, change.Path, change.Additions, change.Deletions)
 		if change.Binary {
@@ -189,8 +210,8 @@ func dirtyWorkspace(project, revision string, summary ChangeSummary) error {
 	return result
 }
 
-func restoreRecovery(project string, err error) error {
+func restoreRecovery(project, branch string, err error) error {
 	result := *clierr.From(err)
-	result.Hints = append(append([]string(nil), result.Hints...), "clade restore "+project+" --rev HEAD --discard")
+	result.Hints = append(append([]string(nil), result.Hints...), "clade restore "+project+branchArgs(branch)+" --rev HEAD --discard")
 	return &result
 }

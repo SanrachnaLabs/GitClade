@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 type RevisionKind int
@@ -16,13 +17,17 @@ const (
 	RevisionAncestor
 	RevisionHex
 	RevisionWorkspace
+	// RevisionBranch is @<branch> or @<branch>~N: another branch of the same
+	// project, optionally N first-parent steps back.
+	RevisionBranch
 )
 
 // Revision is syntax only; resolution must later enforce project reachability.
 type Revision struct {
-	Kind RevisionKind
-	N    int
-	Hex  string
+	Kind   RevisionKind
+	N      int
+	Hex    string
+	Branch string
 }
 
 var revisionHex = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
@@ -44,9 +49,24 @@ func ParseRevision(value string, allowWorkspace bool) (Revision, error) {
 		}
 	case revisionHex.MatchString(value):
 		return Revision{Kind: RevisionHex, Hex: value}, nil
+	case strings.HasPrefix(value, "@"):
+		// Branch names never contain ~, so the first ~ ends the name.
+		name, count, hasCount := strings.Cut(strings.TrimPrefix(value, "@"), "~")
+		if validate.BranchName(name) != nil {
+			break
+		}
+		if !hasCount {
+			return Revision{Kind: RevisionBranch, Branch: name}, nil
+		}
+		if ancestorCount.MatchString(count) {
+			n, _ := strconv.Atoi(count)
+			if n <= 10000 {
+				return Revision{Kind: RevisionBranch, Branch: name, N: n}, nil
+			}
+		}
 	}
-	reason := "must be HEAD, HEAD~N (1–10000, no leading zeros), or 7–64 lowercase hex characters"
-	hint := "Use HEAD, HEAD~N, or a SHA from clade log <project>."
+	reason := "must be HEAD, HEAD~N (1–10000, no leading zeros), @<branch>, @<branch>~N, or 7–64 lowercase hex characters"
+	hint := "Use HEAD, HEAD~N, @<branch>, or a SHA from clade log <project>."
 	if allowWorkspace {
 		reason += ", or WORKSPACE"
 		hint += " WORKSPACE is also allowed here."

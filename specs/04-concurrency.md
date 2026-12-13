@@ -45,9 +45,10 @@ All locks are **`flock(2)` advisory locks** on files under `.store/locks/`.
 | Creation | `_create.lock` | exclusive | `create`, `fork` and `delete`, only across the nesting check and the ref creation or deletion |
 | Project | `<project>/_p.lock` | shared / exclusive | Shared: every branch-level write. Exclusive: `create`, `fork`, `delete`. |
 | Branch | `<project>/_b/<branch>.lock` | exclusive | Every workspace command on that branch |
+| Branch name | `<project>/_n/<first-segment>.lock` | exclusive | `branch create` and `branch delete`, so `agent` and `agent/x` can't be created or removed at the same time |
 | Maintenance | `_maintenance.lock` | exclusive, no waiting | `maintain` |
 
-**Lock order is always creation → project → branch.** `delete` takes all
+**Lock order is always creation → project → branch name → branch.** `delete` takes all
 branch locks in sorted order. No command takes locks in any other order, so
 **deadlock is impossible**.
 
@@ -71,7 +72,7 @@ Every ref write states the value it expects to replace:
 | Command | Ref update |
 |---|---|
 | `create` / `fork` | `update-ref <main> <new> 0000000…` (must not exist) |
-| `branch create` | transaction: `verify <main> <mainHead>`, then `create <branch> <from>` |
+| `branch create` | `create <branch> <from>` (main is not verified; the shared project lock rules out a concurrent delete) |
 | `commit` / `restore` / `merge` | `update-ref <branch> <new> <P>` |
 | `branch delete` | transaction: `create <deleted-ref> <head or tombstone>`, then `delete <branch> <P>` |
 | `delete` | one transaction covering every branch: create the deleted ref and delete the head |

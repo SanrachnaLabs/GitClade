@@ -66,7 +66,7 @@ func TestDeleteTombstoneTrashAndReuse(t *testing.T) {
 	}
 	_, err = s.Info(ctx, p.Project)
 	wantCode(t, err, clierr.ProjectNotFound)
-	_, err = s.committedRevision(ctx, p.Project, p.Head)
+	_, err = s.committedRevision(ctx, p.Project, "", p.Head)
 	wantCode(t, err, clierr.ProjectNotFound)
 	created, err := s.Create(ctx, projectOptions(), p.Project, CreateOptions{Message: "Reuse ID"})
 	if err != nil || created.Project != p.Project {

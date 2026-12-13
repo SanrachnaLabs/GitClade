@@ -305,7 +305,7 @@ func TestCancelledBeforeStart(t *testing.T) {
 
 func TestGitRetainsLocksUntilChildExits(t *testing.T) {
 	executor := testExecutor(t)
-	path := lock.BranchPath(executor.config.Root, "apps/retained")
+	path := lock.BranchPath(executor.config.Root, "apps/retained", "main")
 	group, err := lock.AcquireAll(context.Background(), 0, lock.Request{Path: path, Mode: lock.Exclusive})
 	if err != nil {
 		t.Fatal(err)

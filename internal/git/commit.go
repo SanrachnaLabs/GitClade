@@ -16,6 +16,7 @@ type Commit struct {
 	Author                   string
 	Time                     time.Time
 	RestoredFrom, ForkedFrom string
+	Branch, MergedFrom       string
 	Metadata                 map[string]string
 }
 
@@ -95,6 +96,10 @@ func ParseCommits(data []byte) ([]Commit, error) {
 						c.RestoredFrom = value
 					case "Clade-Forked-From":
 						c.ForkedFrom = value
+					case "Clade-Branch":
+						c.Branch = value
+					case "Clade-Merged-From":
+						c.MergedFrom = value
 					default:
 						if strings.HasPrefix(key, "Clade-Meta-") {
 							c.Metadata[strings.TrimPrefix(key, "Clade-Meta-")] = value

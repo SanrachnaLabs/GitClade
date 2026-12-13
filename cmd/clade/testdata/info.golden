@@ -3,3 +3,6 @@ workspace: <ROOT>/apps/sales-dash
 head: 72e2a60650bc4f584d7050fb45a763dd6fb944b3
 updated: 2026-12-10T16:02:11Z
 forked from: templates/react@ae850d2742c2
+branches:
+  BRANCH  HEAD          UPDATED               AHEAD  BEHIND  MERGING
+  main    72e2a60650bc  2026-12-10T16:02:11Z  -      -       -

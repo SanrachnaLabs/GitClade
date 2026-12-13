@@ -50,6 +50,20 @@ func TestProjectID(t *testing.T) {
 	}
 }
 
+func TestBranchName(t *testing.T) {
+	for _, valid := range []string{"main", "region-filter", "a", "agent/run-12", "a/b/c/d", "x1/" + strings.Repeat("a", 63)} {
+		if err := BranchName(valid); err != nil {
+			t.Errorf("%q rejected: %v", valid, err)
+		}
+	}
+	for _, invalid := range []string{"", "Main", "a/b/c/d/e", "/a", "a/", "a//b", "-a", "a-", "_b", "a.b", "a b", "a~1", "a@b", "..", strings.Repeat("a", 64), strings.Repeat("abcd/", 40) + "a"} {
+		err := BranchName(invalid)
+		if err == nil || clierr.From(err).Code != clierr.InvalidBranchName {
+			t.Errorf("%q: %v", invalid, err)
+		}
+	}
+}
+
 func TestWorkspacePath(t *testing.T) {
 	longPath := strings.Repeat(strings.Repeat("a", 255)+"/", 15) + strings.Repeat("a", 254) + "/a"
 	if len(longPath) != 4096 {
@@ -87,8 +101,7 @@ func TestCommitMessage(t *testing.T) {
 		valid             bool
 	}{
 		{"one byte", "a", "a", true}, {"trim", "  subject\n\nbody \t\n\u2003", "  subject\n\nbody", true},
-		{"subject 200", strings.Repeat("é", 200), strings.Repeat("é", 200), true},
-		{"subject 201", strings.Repeat("é", 201), "", false},
+		{"long subject", strings.Repeat("é", 5000), strings.Repeat("é", 5000), true},
 		{"16 KiB", "s\n" + strings.Repeat("a", 16382), "s\n" + strings.Repeat("a", 16382), true},
 		{"over 16 KiB", "s\n" + strings.Repeat("a", 16383), "", false},
 		{"oversize before trim", "s" + strings.Repeat(" ", 16384), "", false},

@@ -1,0 +1,4 @@
+error: MERGE_IN_PROGRESS: a merge of agent/run-1 is already in progress on apps/sales-dash
+  started: 2026-12-10T16:02:11Z by agent:builder-7
+hint: Resolve the conflicts and commit: clade commit apps/sales-dash -m "Merge agent/run-1 into main"
+hint: Or abort it: clade restore apps/sales-dash --rev HEAD --discard

@@ -41,7 +41,7 @@ func TestLockModes(t *testing.T) {
 		{"shared vs shared", Shared, Shared, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			path := BranchPath(t.TempDir(), "apps/demo")
+			path := BranchPath(t.TempDir(), "apps/demo", "main")
 			first := takeLock(t, path, test.first)
 			second, err := Acquire(context.Background(), path, test.second, 0)
 			if test.conflict {
@@ -144,7 +144,7 @@ func TestAcquireAll(t *testing.T) {
 	requests := []Request{
 		{CreationPath(root), Exclusive},
 		{ProjectPath(root, "apps/demo"), Shared},
-		{BranchPath(root, "apps/demo"), Exclusive},
+		{BranchPath(root, "apps/demo", "main"), Exclusive},
 	}
 	group, err := AcquireAll(context.Background(), 0, requests...)
 	if err != nil {
@@ -179,7 +179,7 @@ func TestAcquireAllSharesDeadline(t *testing.T) {
 	requests := []Request{
 		{CreationPath(root), Exclusive},
 		{ProjectPath(root, "apps/demo"), Shared},
-		{BranchPath(root, "apps/demo"), Exclusive},
+		{BranchPath(root, "apps/demo", "main"), Exclusive},
 	}
 	first := takeLock(t, requests[0].Path, Exclusive)
 	second := takeLock(t, requests[1].Path, Exclusive)
@@ -206,7 +206,7 @@ func TestAcquireAllSharesDeadline(t *testing.T) {
 }
 
 func TestKilledProcessReleasesLock(t *testing.T) {
-	path := BranchPath(t.TempDir(), "apps/demo")
+	path := BranchPath(t.TempDir(), "apps/demo", "main")
 	child := exec.Command(os.Args[0], "-test.run=^TestLockHelperProcess$")
 	child.Env = append(os.Environ(), "CLADE_LOCK_HELPER=1", "CLADE_LOCK_HELPER_PATH="+path)
 	stdout, err := child.StdoutPipe()

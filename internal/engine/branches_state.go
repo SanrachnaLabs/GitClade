@@ -1,0 +1,274 @@
+package engine
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
+)
+
+// selectBranch validates -b, where "" means main.
+// MergeSubject is the default message of a merge commit.
+func MergeSubject(from, into string) string {
+	return "Merge " + from + " into " + into
+}
+
+func selectBranch(branch string) (string, error) {
+	if branch == "" {
+		return MainBranch, nil
+	}
+	if err := validate.BranchName(branch); err != nil {
+		return "", err
+	}
+	return branch, nil
+}
+
+// branchArgs renders "-b <branch>" for hints, or nothing for main, so hints
+// stay exactly copy-pasteable.
+func branchArgs(branch string) string {
+	if branch == "" || branch == MainBranch {
+		return ""
+	}
+	return " -b " + branch
+}
+
+// branchLabel names a project branch in messages: the project alone for main.
+func branchLabel(project, branch string) string {
+	if branch == MainBranch {
+		return project
+	}
+	return project + "@" + branch
+}
+
+func (s *Store) workspaceLocks(ctx context.Context, opts Options, project, branch string) (*lock.Group, error) {
+	return lock.AcquireAll(ctx, opts.LockTimeout,
+		lock.Request{Path: s.ProjectLockPath(project), Mode: lock.Shared},
+		lock.Request{Path: s.branchLockPath(project, branch), Mode: lock.Exclusive})
+}
+
+// heads snapshots every live branch head of a project, for revision lookups.
+func (s *Store) heads(ctx context.Context, project, current string) (git.Heads, error) {
+	branches, err := s.Executor().ProjectBranches(ctx, project)
+	if err != nil {
+		return git.Heads{}, err
+	}
+	heads := git.Heads{Current: current, Branches: map[string]string{}}
+	for _, branch := range branches {
+		heads.Branches[branch.Name] = branch.Head
+	}
+	return heads, nil
+}
+
+func (s *Store) resolve(ctx context.Context, project, head, revision string) (string, error) {
+	heads, err := s.heads(ctx, project, head)
+	if err != nil {
+		return "", err
+	}
+	return s.Executor().ResolveRevision(ctx, project, heads, revision)
+}
+
+// requireWorkspace checks the path without following workspace or ancestor
+// symlinks, as create does. Never stage content outside the project's folder.
+func (s *Store) requireWorkspace(project, branch string) error {
+	path := s.Root
+	for _, part := range strings.Split(s.workspaceRel(project, branch), "/") {
+		path = filepath.Join(path, part)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || (err == nil && !info.IsDir() && info.Mode()&os.ModeSymlink == 0) {
+			return &clierr.Error{Code: clierr.WorkspaceMissing, Message: "workspace is missing for " + branchLabel(project, branch),
+				Hints: []string{"clade restore " + project + branchArgs(branch) + " --rev HEAD --discard"}}
+		}
+		if err != nil {
+			return storeIOError("inspect workspace", path, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return contentError(clierr.SymlinkNotAllowed, "workspace path contains a symlink", []string{path}, "Replace the symlink with a directory.")
+		}
+	}
+	return nil
+}
+
+// workspaceMissing only accepts absent directories. Existing non-directories
+// and symlinks retain requireWorkspace's error rather than being overwritten.
+func (s *Store) workspaceMissing(project, branch string) (bool, error) {
+	err := s.requireWorkspace(project, branch)
+	if err == nil {
+		return false, nil
+	}
+	if clierr.From(err).Code == clierr.WorkspaceMissing {
+		if _, statErr := os.Lstat(s.BranchWorkspace(project, branch)); errors.Is(statErr, os.ErrNotExist) {
+			return true, nil
+		}
+	}
+	return false, err
+}
+
+// MergeState is the merge-in-progress file (01 §6).
+type MergeState struct {
+	From       string          `json:"from"`
+	FromCommit string          `json:"fromCommit"`
+	Base       string          `json:"base"`
+	Conflicts  []MergeConflict `json:"conflicts"`
+	StartedAt  string          `json:"startedAt"`
+	Actor      struct {
+		Kind string `json:"kind"`
+		ID   string `json:"id"`
+	} `json:"actor"`
+}
+
+type MergeConflict struct {
+	Path string `json:"path"`
+	Kind string `json:"kind"`
+}
+
+func (s *Store) readMergeState(project, branch string) (*MergeState, error) {
+	path := s.MergeStatePath(project, branch)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, storeIOError("read merge state", path, err)
+	}
+	var state MergeState
+	if err := json.Unmarshal(data, &state); err != nil || state.From == "" || state.FromCommit == "" || state.Base == "" {
+		return nil, &clierr.Error{Code: clierr.Internal, Message: "merge state file is corrupt: " + path,
+			Hints: []string{"Abort the merge: clade restore " + project + branchArgs(branch) + " --rev HEAD --discard"}, Cause: err}
+	}
+	return &state, nil
+}
+
+// loadMergeState runs after taking the branch lock (04 §6). A state file whose
+// merge was already committed (head parents are exactly [base, fromCommit])
+// is removed. Any other mismatch can't be trusted: strict callers fail with
+// INTERNAL, while restore (lenient) still returns it so it can be discarded.
+func (s *Store) loadMergeState(ctx context.Context, project, branch, head string, lenient bool) (*MergeState, error) {
+	state, err := s.readMergeState(project, branch)
+	if err != nil {
+		if lenient && clierr.From(err).Code == clierr.Internal {
+			return &MergeState{From: "(unknown)"}, nil
+		}
+		return nil, err
+	}
+	if state == nil || state.Base == head {
+		return state, nil
+	}
+	commit, err := s.Executor().ReadCommit(ctx, head)
+	if err != nil {
+		return nil, err
+	}
+	if len(commit.Parents) == 2 && commit.Parents[0] == state.Base && commit.Parents[1] == state.FromCommit {
+		if err := s.removeMergeState(project, branch); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if lenient {
+		return state, nil
+	}
+	return nil, &clierr.Error{Code: clierr.Internal, Message: "merge state for " + branchLabel(project, branch) + " does not match its head",
+		Details: []string{"merge base: " + state.Base, "head: " + head},
+		Hints:   []string{"Abort the merge: clade restore " + project + branchArgs(branch) + " --rev HEAD --discard"}}
+}
+
+// writeMergeState is atomic: temp file, fsync, rename.
+func (s *Store) writeMergeState(project, branch string, state MergeState) error {
+	path := s.MergeStatePath(project, branch)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return storeIOError("create merge state directory", path, err)
+	}
+	data, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".merge-*")
+	if err != nil {
+		return storeIOError("write merge state", path, err)
+	}
+	defer os.Remove(file.Name())
+	if _, err := file.Write(append(data, '\n')); err != nil {
+		file.Close()
+		return storeIOError("write merge state", path, err)
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return storeIOError("sync merge state", path, err)
+	}
+	if err := file.Close(); err != nil {
+		return storeIOError("write merge state", path, err)
+	}
+	if err := os.Rename(file.Name(), path); err != nil {
+		return storeIOError("install merge state", path, err)
+	}
+	return nil
+}
+
+func (s *Store) removeMergeState(project, branch string) error {
+	path := s.MergeStatePath(project, branch)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return storeIOError("remove merge state", path, err)
+	}
+	return nil
+}
+
+func newMergeState(opts Options, from, fromCommit, base string, conflicts []git.Conflict) MergeState {
+	now := time.Now()
+	if opts.Now != nil {
+		now = opts.Now()
+	}
+	state := MergeState{From: from, FromCommit: fromCommit, Base: base, StartedAt: now.UTC().Format(time.RFC3339)}
+	state.Actor.Kind, state.Actor.ID = opts.Actor.Kind, opts.Actor.ID
+	for _, conflict := range conflicts {
+		state.Conflicts = append(state.Conflicts, MergeConflict{Path: conflict.Path, Kind: conflict.Kind})
+	}
+	return state
+}
+
+// unresolvedFiles lists conflicted files that still contain a conflict marker
+// line. Missing files (a deleted modify/delete side) count as resolved.
+func (s *Store) unresolvedFiles(project, branch string, state *MergeState) ([]string, error) {
+	var unresolved []string
+	root := s.BranchWorkspace(project, branch)
+	for _, conflict := range state.Conflicts {
+		path := filepath.Join(root, filepath.FromSlash(conflict.Path))
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || (err == nil && !info.Mode().IsRegular()) {
+			continue
+		}
+		if err != nil {
+			return nil, storeIOError("inspect conflicted file", path, err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, storeIOError("read conflicted file", path, err)
+		}
+		if hasConflictMarkers(data) {
+			unresolved = append(unresolved, conflict.Path)
+		}
+	}
+	return unresolved, nil
+}
+
+func hasConflictMarkers(data []byte) bool {
+	scanner := bufio.NewScanner(bytes.NewReader(data))
+	scanner.Buffer(make([]byte, 64*1024), len(data)+1)
+	for scanner.Scan() {
+		line := strings.TrimSuffix(scanner.Text(), "\r")
+		if strings.HasPrefix(line, "<<<<<<< ") || strings.HasPrefix(line, "||||||| ") ||
+			line == "=======" || strings.HasPrefix(line, ">>>>>>> ") {
+			return true
+		}
+	}
+	return false
+}

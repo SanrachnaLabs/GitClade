@@ -96,7 +96,7 @@ func TestProjectGoldenOutput(t *testing.T) {
 func TestProjectListCLI(t *testing.T) {
 	_, run := projectCLI(t)
 	code, out, err := run("list")
-	if code != 0 || err != "" || out != "PROJECT                     HEAD          UPDATED\n" {
+	if code != 0 || err != "" || out != "PROJECT                     HEAD          BRANCHES  UPDATED\n" {
 		t.Fatalf("empty list = %d, %q, %q", code, out, err)
 	}
 	for _, p := range []string{"apps/z", "apps/a", "apps/m"} {

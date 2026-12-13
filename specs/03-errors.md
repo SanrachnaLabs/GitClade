@@ -32,10 +32,10 @@ hint: <next step>            # one or more lines
 
 | Code | When | Hint (example) |
 |---|---|---|
-| `INVALID_ARGUMENT` | A flag value fails validation | "`-m` needs a non-empty subject line of at most 200 characters." |
+| `INVALID_ARGUMENT` | A flag value fails validation | "`-m` needs a non-empty subject line; use 1–16 KiB of UTF-8 with no NUL or `Clade-*` trailers." |
 | `ACTOR_REQUIRED` | A write without `--actor` or `CLADE_ACTOR` | "`export CLADE_ACTOR=agent:<your-id>`, or pass `--actor agent:<your-id>`." |
 | `INVALID_PROJECT_ID` | Project path fails the grammar (01 §4) | "Use 1–8 `/`-separated segments of lowercase letters, digits or hyphens, for example `apps/sales-dash`." |
-| `INVALID_BRANCH_NAME` | Branch fails the grammar | "Use lowercase letters, digits or hyphens, for example `draft-42`." |
+| `INVALID_BRANCH_NAME` | Branch fails the grammar | "Use lowercase letters, digits or hyphens, optionally grouped with /, for example `region-filter` or `agent/run-12`." |
 | `INVALID_PATH` | Path fails the rules, or a workspace file name contains a newline or tab | "Use a relative path such as `src/app.tsx` with no `..` segments." |
 | `INVALID_REVISION` | Rev doesn't match the grammar | "Use `HEAD`, `HEAD~N`, `@<branch>`, or a SHA from `clade log <project>`." |
 | `CONFIRMATION_REQUIRED` | `--confirm` missing or wrong | "Add `--confirm apps/sales-dash` to delete it." |
@@ -57,7 +57,7 @@ hint: <next step>            # one or more lines
 | `PROJECT_EXISTS` | | `create` or `fork` onto an existing path | "Choose another path, or use the existing project: `clade info <project>`." |
 | `BRANCH_NOT_FOUND` | | No such branch | "`clade branch list <project>` shows its branches." |
 | `BRANCH_EXISTS` | | `branch create` on an existing name, or on `main` | "Choose another name, or use the existing branch." |
-| `TOO_MANY_BRANCHES` | | A project would exceed 100 branches | "Delete merged branches first: `clade branch list <project>`." |
+| `BRANCH_NAME_CONFLICT` | | `branch create` of `agent/x` while `agent` exists, or the reverse | "A name can't be both a branch and a group of branches (like `agent` and `agent/x`). Choose another name." |
 | `CANNOT_DELETE_MAIN` | | `branch delete` on `main` | "To delete the whole project: `clade delete <project> --confirm <project>`." |
 | `WORKSPACE_EXISTS` | | The main workspace folder exists without a ref | "To track it: `clade create <project> --adopt`. Otherwise remove the folder." |
 | `WORKSPACE_MISSING` | | Ref exists but the workspace folder is gone | "Recreate it: `clade restore <project> -b <branch> --rev HEAD --discard`." |
@@ -74,6 +74,7 @@ hint: <next step>            # one or more lines
 |---|---|---|
 | `MERGE_IN_PROGRESS` | `merge` into a branch with an unfinished merge | "Resolve the conflicts and `clade commit`, or abort: `clade restore <project> -b <into> --rev HEAD --discard`." |
 | `UNRESOLVED_CONFLICTS` | `commit` while conflicted files still contain markers | Lists the files, then: "Remove the `<<<<<<<`/`=======`/`>>>>>>>` markers, then commit again." |
+| `IGNORED_FILES_IN_THE_WAY` | `merge` or `restore` would write a file over an ignored local file | Lists up to 20 files, then: "These files are ignored, so clade never saves or replaces them. Move or delete them, then run the command again." |
 
 ### Workspace content
 
