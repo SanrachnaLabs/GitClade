@@ -508,8 +508,10 @@ it adds information.
 - `clade commit` on `<into>` finishes the merge. It writes a commit with
   parents `[base, fromCommit]`, `Clade-Op: merge` and `Clade-Merged-From`, then
   deletes the merge state file. It refuses with `UNRESOLVED_CONFLICTS` while
-  any conflicted file still has a line starting with `<<<<<<< `, `||||||| `,
-  `=======` or `>>>>>>> `, unless `--allow-conflict-markers` is given.
+  any conflicted file still has a line starting with `<<<<<<< `, `||||||| `
+  or `>>>>>>> `, unless `--allow-conflict-markers` is given. A bare `=======`
+  line alone doesn't count: it is common content (a Markdown heading
+  underline), and a real conflict block always has the other markers too.
 
 **Aborting:** `clade restore <project> -b <into> --rev HEAD --discard` deletes
 the merge state file and resets the workspace, like `git merge --abort`.

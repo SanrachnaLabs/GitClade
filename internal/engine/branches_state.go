@@ -297,13 +297,17 @@ func (s *Store) unresolvedFiles(project, branch string, state *MergeState) ([]st
 	return unresolved, nil
 }
 
+// hasConflictMarkers looks for the labelled marker lines git writes:
+// "<<<<<<< ", "||||||| " and ">>>>>>> ". A bare "=======" line is not checked
+// on its own: it is common real content (a Markdown or reST heading
+// underline), and every real conflict block also has the labelled lines.
 func hasConflictMarkers(data []byte) bool {
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	scanner.Buffer(make([]byte, 64*1024), len(data)+1)
 	for scanner.Scan() {
 		line := strings.TrimSuffix(scanner.Text(), "\r")
 		if strings.HasPrefix(line, "<<<<<<< ") || strings.HasPrefix(line, "||||||| ") ||
-			line == "=======" || strings.HasPrefix(line, ">>>>>>> ") {
+			strings.HasPrefix(line, ">>>>>>> ") {
 			return true
 		}
 	}

@@ -389,6 +389,42 @@ func TestMergeAbortAndMarkerOverride(t *testing.T) {
 	}
 }
 
+func TestHasConflictMarkers(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		want       bool
+	}{
+		{"clean", "one\ntwo\n", false},
+		{"markdown heading underline", "Install\n=======\n\nRun it.\n", false},
+		{"separator only", "a\n=======\nb\n", false},
+		{"marker without label", "<<<<<<<\n", false},
+		{"full block", "<<<<<<< main\nA\n||||||| base\nO\n=======\nB\n>>>>>>> agent/fix\n", true},
+		{"opening left behind", "<<<<<<< main\nA\n", true},
+		{"base left behind", "A\n||||||| base\n", true},
+		{"closing left behind", "B\n>>>>>>> agent/fix\n", true},
+		{"crlf", "<<<<<<< main\r\nA\r\n", true},
+	} {
+		if got := hasConflictMarkers([]byte(tc.text)); got != tc.want {
+			t.Errorf("%s: hasConflictMarkers = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMergeResolvedHeadingUnderlineCommits(t *testing.T) {
+	s := projectStore(t)
+	ctx := context.Background()
+	p, _, from, _ := setupConflict(t, s)
+	if _, err := s.Merge(ctx, projectOptions(), p.Project, "agent/fix", MergeOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// Resolved by hand; the kept text has a setext heading underline.
+	putFile(t, filepath.Join(p.Workspace, "app.txt"), "Title\n=======\nHUMAN+AGENT\n")
+	done, err := s.Commit(ctx, projectOptions(), p.Project, CommitOptions{Message: "Merge agent/fix into main"})
+	if err != nil || done.MergedCommit != from.Head {
+		t.Fatalf("commit resolved merge = %+v, %v", done, err)
+	}
+}
+
 func TestStaleMergeState(t *testing.T) {
 	s := projectStore(t)
 	ctx := context.Background()

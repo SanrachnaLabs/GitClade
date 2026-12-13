@@ -134,6 +134,7 @@ func (s *Store) Commit(ctx context.Context, opts Options, project string, input 
 			return CommitResult{}, &clierr.Error{Code: clierr.UnresolvedConflicts,
 				Message: "conflicted files of " + branchLabel(project, branch) + " still contain conflict markers", Details: unresolved,
 				Hints: []string{"Remove the <<<<<<< ||||||| ======= >>>>>>> markers, then commit again.",
+					"If such a line is real content, commit with --allow-conflict-markers.",
 					"To abort the merge: clade restore " + project + branchArgs(branch) + " --rev HEAD --discard"}}
 		}
 	}
