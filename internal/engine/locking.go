@@ -2,14 +2,20 @@ package engine
 
 // Lock order for all commands (S = shared, X = exclusive, - = none):
 //
-// Command                         Creation  Project  Branch
-// create, fork, delete            X         X        X
-// status, commit, restore         -         S        X
-// diff --to WORKSPACE             -         S        X
-// list, info, log, cat, ls, diff   -         -        -
-// init, help                      -         -        -
-// maintain                        -         -        - (maintenance X, no wait)
+// Command                         Creation  Project  Name  Branch
+// create, fork                    X         X        -     X (main)
+// delete                          X         X        -     X (all, main first, then sorted)
+// status, commit, restore         -         S        -     X
+// diff --to WORKSPACE             -         S        -     X
+// merge                           -         S        -     X (--into only)
+// branch create, branch delete    -         S        X     X
+// list, info, log, cat, ls, diff  -         -        -     -
+// branch list                     -         -        -     -
+// init, help                      -         -        -     -
+// maintain                        -         -        -     - (maintenance X, no wait)
 //
+// The name lock is per first segment of a branch name, so creating or
+// deleting "agent" and "agent/x" never interleave; other names run in parallel.
 // Acquire left to right, release right to left. init owns a new store through
 // exclusive mkdir; fork builds its private scratch workspace before locking.
 // Read commands use immutable committed snapshots and never acquire a flock.

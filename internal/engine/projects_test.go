@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
-	"github.com/Sahil-Jain-s/GitClade/internal/lock"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 func projectOptions() Options {
@@ -71,7 +71,7 @@ func snapshot(t *testing.T, s *Store, project, message, op string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := s.stage(ctx, project, head)
+	tree, err := s.stage(ctx, project, MainBranch, head)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestIndexRecoveryAndIgnoredRepositories(t *testing.T) {
 				putFile(t, s.IndexPath(p)+".lock", "left by killed process")
 			}
 			putFile(t, filepath.Join(result.Workspace, "data"), kind)
-			tree, err := s.stage(context.Background(), p, result.Head)
+			tree, err := s.stage(context.Background(), p, MainBranch, result.Head)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -322,8 +322,10 @@ func TestForkRevisionsAndOrigin(t *testing.T) {
 		_, err := s.Fork(ctx, projectOptions(), source.Project, "apps/rejected", ForkOptions{Revision: rev})
 		wantCode(t, err, clierr.RevisionNotFound)
 	}
-	_, err = s.Fork(ctx, projectOptions(), source.Project, "apps/rejected", ForkOptions{Revision: "@main"})
+	_, err = s.Fork(ctx, projectOptions(), source.Project, "apps/rejected", ForkOptions{Revision: "@main~1~2"})
 	wantCode(t, err, clierr.InvalidRevision)
+	_, err = s.Fork(ctx, projectOptions(), source.Project, "apps/rejected", ForkOptions{Revision: "@no-such-branch"})
+	wantCode(t, err, clierr.BranchNotFound)
 }
 
 func TestForkDestinationErrors(t *testing.T) {

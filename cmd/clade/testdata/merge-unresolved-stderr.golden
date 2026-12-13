@@ -1,0 +1,5 @@
+error: UNRESOLVED_CONFLICTS: conflicted files of apps/sales-dash still contain conflict markers
+  src/App.tsx
+hint: Remove the <<<<<<< ||||||| ======= >>>>>>> markers, then commit again.
+hint: If such a line is real content, commit with --allow-conflict-markers.
+hint: To abort the merge: clade restore apps/sales-dash --rev HEAD --discard

@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 )
 
 // ExpectedHead accepts a complete SHA-1 ID; hexadecimal case is insignificant.
@@ -46,6 +46,35 @@ func ProjectID(value string) error {
 	}
 	return invalid(clierr.InvalidProjectID, "project ID", value, reason,
 		"Use 1–8 /-separated segments of lowercase letters, digits or hyphens, for example apps/sales-dash.")
+}
+
+// BranchName accepts any name the user picks, limited only by what is safe as
+// a git ref and a folder name: 1–4 /-separated segments of the project segment
+// grammar, at most 200 bytes. "main" is valid here; commands that create or
+// delete branches reject it themselves.
+func BranchName(value string) error {
+	reason := ""
+	segments := strings.Split(value, "/")
+	switch {
+	case value == "":
+		reason = "must not be empty"
+	case len(value) > 200:
+		reason = "must be at most 200 bytes"
+	case len(segments) > 4:
+		reason = "must have at most 4 slash-separated segments"
+	default:
+		for i, segment := range segments {
+			if !projectSegment.MatchString(segment) {
+				reason = fmt.Sprintf("segment %d must contain 1–63 lowercase letters, digits or hyphens, starting and ending with a letter or digit", i+1)
+				break
+			}
+		}
+	}
+	if reason == "" {
+		return nil
+	}
+	return invalid(clierr.InvalidBranchName, "branch name", value, reason,
+		"Use lowercase letters, digits or hyphens, optionally grouped with /, for example region-filter or agent/run-12.")
 }
 
 func WorkspacePath(value string, allowRoot bool) error {
@@ -101,8 +130,6 @@ func CommitMessage(value string) (string, error) {
 		reason = "must not contain NUL"
 	case strings.TrimSpace(subject) == "":
 		reason = "subject line must not be empty or whitespace-only"
-	case utf8.RuneCountInString(subject) > 200:
-		reason = "subject line must be at most 200 characters"
 	default:
 		for i, line := range strings.Split(trimmed, "\n") {
 			if auditTrailer.MatchString(line) {
@@ -113,7 +140,7 @@ func CommitMessage(value string) (string, error) {
 	}
 	if reason != "" {
 		return "", invalid(clierr.InvalidArgument, "message (-m)", "", reason,
-			"-m needs a non-empty subject line of at most 200 characters; use 1–16 KiB of UTF-8 with no NUL or Clade-* trailers.")
+			"-m needs a non-empty subject line; use 1–16 KiB of UTF-8 with no NUL or Clade-* trailers.")
 	}
 	return trimmed, nil
 }

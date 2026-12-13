@@ -40,7 +40,7 @@ Key words **MUST**, **MUST NOT**, **SHOULD** and **MAY** are used as in RFC 2119
 
 1. **Independent histories.** Every project has its own history and never sees
    another project's commits, except the history it inherits when forked.
-2. **Branches per project.** Agents work on draft branches, each with its own
+2. **Branches per project.** Agents work on branches they name themselves, each with its own
    workspace, and merge back when done. Conflicts are surfaced using git's own
    conflict markers.
 3. **Parallel by default.** Commands on different projects, or on different
@@ -118,16 +118,16 @@ There are 20 commands, plus `help`. Every version command takes
 export CLADE_ROOT=/srv/clade CLADE_ACTOR=agent:builder-7 CLADE_SESSION=sess_123
 
 clade fork templates/react apps/sales-dash          # or: clade create apps/sales-dash
-clade branch create apps/sales-dash draft-42        # work away from main
+clade branch create apps/sales-dash region-filter        # work away from main
 # ... edit files in the printed workspace path with normal tools ...
-clade status apps/sales-dash -b draft-42
-clade diff   apps/sales-dash -b draft-42 --patch
-clade commit apps/sales-dash -b draft-42 -m "Add revenue chart"
-clade merge  apps/sales-dash draft-42               # into main
+clade status apps/sales-dash -b region-filter
+clade diff   apps/sales-dash -b region-filter --patch
+clade commit apps/sales-dash -b region-filter -m "Add revenue chart"
+clade merge  apps/sales-dash region-filter               # into main
 #   exit 0: fast-forward or merged
 #   exit 4: conflicts → edit the marked files in main's workspace, then:
-clade commit apps/sales-dash -m "Merge draft-42 into main"
-clade branch delete apps/sales-dash draft-42 --confirm draft-42
+clade commit apps/sales-dash -m "Merge region-filter into main"
+clade branch delete apps/sales-dash region-filter --confirm region-filter
 # on a mistake:
 clade log apps/sales-dash
 clade restore apps/sales-dash --rev 5d0e7b19c2aa

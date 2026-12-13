@@ -1,0 +1,14 @@
+branch: main
+head: fc6ff777d0410b222c7a4ddf5a100e4354d868d0
+workspace: <ROOT>/apps/sales-dash
+updated: 2026-12-10T16:02:11Z
+
+branch: region-filter
+head: 173fb79e1fadb07a151a7da2e730b46888d13689
+workspace: <ROOT>/.store/branches/apps/sales-dash/_b/region-filter
+updated: 2026-12-10T16:02:11Z
+ahead: 1   behind: 0
+created: 2026-12-10T16:02:11Z by agent:builder-7   session: sess_123
+from: @main (fc6ff777d041)
+meta: ticket=WB-12
+meta: reason=region filter for sales

@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
 )
 
 func TestConcurrentCreate(t *testing.T) {
@@ -135,7 +135,7 @@ func testDifferentProjectWritersAndReaders(t *testing.T, root string) {
 	held, err := lock.AcquireAll(context.Background(), time.Second,
 		lock.Request{Path: lock.CreationPath(root), Mode: lock.Exclusive},
 		lock.Request{Path: lock.ProjectPath(root, "apps/p-0"), Mode: lock.Exclusive},
-		lock.Request{Path: lock.BranchPath(root, "apps/p-0"), Mode: lock.Exclusive})
+		lock.Request{Path: lock.BranchPath(root, "apps/p-0", "main"), Mode: lock.Exclusive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestInterruptReleasesLocks(t *testing.T) {
 			old := gitRun(t, root, "rev-parse", mainRef(project))
 			// Keep the command waiting in a cancellable flock poll. Observing
 			// its shared project flock proves it passed signal-handler setup.
-			held, err := lock.Acquire(context.Background(), lock.BranchPath(root, project), lock.Exclusive, 0)
+			held, err := lock.Acquire(context.Background(), lock.BranchPath(root, project, "main"), lock.Exclusive, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -318,7 +318,7 @@ func TestInterruptReleasesLocks(t *testing.T) {
 			// The project's shared lock must also have been released.
 			group, err := lock.AcquireAll(context.Background(), 0,
 				lock.Request{Path: lock.ProjectPath(root, project), Mode: lock.Exclusive},
-				lock.Request{Path: lock.BranchPath(root, project), Mode: lock.Exclusive})
+				lock.Request{Path: lock.BranchPath(root, project, "main"), Mode: lock.Exclusive})
 			if err != nil {
 				t.Fatalf("interrupted command retained locks: %v", clierr.From(err))
 			}

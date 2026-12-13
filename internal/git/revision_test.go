@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 )
 
 func TestParseRevision(t *testing.T) {
@@ -26,7 +26,12 @@ func TestParseRevision(t *testing.T) {
 		{"HEAD~1\n", false, Revision{}}, {"123abc", false, Revision{}},
 		{strings.Repeat("a", 65), false, Revision{}}, {"123ABCD", false, Revision{}},
 		{"abcdexf", false, Revision{}}, {"--output=x", false, Revision{}}, {"@{-1}", false, Revision{}},
-		{"main", false, Revision{}}, {"@main", false, Revision{}}, {"@main~1", false, Revision{}},
+		{"@main", false, Revision{Kind: RevisionBranch, Branch: "main"}},
+		{"@main~1", false, Revision{Kind: RevisionBranch, Branch: "main", N: 1}},
+		{"@agent/run-7~10000", false, Revision{Kind: RevisionBranch, Branch: "agent/run-7", N: 10000}},
+		{"main", false, Revision{}}, {"@", false, Revision{}}, {"@Main", false, Revision{}}, {"@main~0", false, Revision{}},
+		{"@main~", false, Revision{}}, {"@main~10001", false, Revision{}}, {"@main~1~2", false, Revision{}},
+		{"@a//b", false, Revision{}}, {"@-x", false, Revision{}}, {"@main^", false, Revision{}},
 		{"HEAD^{tree}", false, Revision{}}, {"HEAD^", false, Revision{}}, {"HEAD~1~2", false, Revision{}},
 		{" HEAD", false, Revision{}}, {"HEAD ", false, Revision{}}, {"head", false, Revision{}},
 	} {
@@ -37,7 +42,7 @@ func TestParseRevision(t *testing.T) {
 					t.Fatal("invalid revision accepted")
 				}
 				e := clierr.From(err)
-				if e.Code != clierr.InvalidRevision || !strings.Contains(e.Message, "revision") || len(e.Details) != 0 || len(e.Hints) == 0 || strings.Contains(e.Hints[0], "@<branch>") {
+				if e.Code != clierr.InvalidRevision || !strings.Contains(e.Message, "revision") || len(e.Details) != 0 || len(e.Hints) == 0 || !strings.Contains(e.Hints[0], "@<branch>") {
 					t.Fatalf("error = %+v", e)
 				}
 			} else if err != nil {

@@ -37,6 +37,8 @@ return**.
 **`commit`**
 - "nothing to commit" with exit 0 on a clean workspace.
 - Ignored files are never committed (`node_modules/`, `.env`).
+- `.store/ignore` wins: an app `.gitignore` with `!.env` or `!node_modules/`
+  still commits neither, also when that rule arrives through a merge.
 - Executable-bit changes and deletions are detected.
 - `--expected-head` mismatch gives `HEAD_MOVED` with exit 3.
 - `--meta` and the actor round-trip through `log --full`.
@@ -128,7 +130,6 @@ return**.
 **`branch create` / `branch list` / `branch delete`**
 - The workspace is under `.store/branches/` and matches `--from`.
 - `BRANCH_EXISTS`, including for `main`.
-- `TOO_MANY_BRANCHES` at 101.
 - The reflog records the actor.
 - Ahead and behind counts are correct, and `merging` is shown.
 - `CANNOT_DELETE_MAIN`.
@@ -143,7 +144,7 @@ return**.
 - Uncommitted source changes are not merged.
 - `--dry-run` changes nothing.
 - `MERGE_IN_PROGRESS`.
-- Updating a draft from main (`merge p main --into draft`).
+- Updating a branch from main (`merge p main --into feature`).
 
 **Conflict flow**
 - Exit code 4, with conflict kinds listed correctly for `content`, `add_add`
@@ -156,7 +157,7 @@ return**.
 - `restore --rev HEAD --discard` aborts the merge, with no commit.
 
 **Revs**
-- `HEAD~N`, `@main`, `@draft~2` and abbreviated SHAs resolve.
+- `HEAD~N`, `@main`, `@feature~2` and abbreviated SHAs resolve.
 - `AMBIGUOUS_REVISION`.
 - `@missing` gives `REVISION_NOT_FOUND`.
 
@@ -229,7 +230,7 @@ matcher, if one is used. The parent-exclusion rule has its own cases.
 6. **Branches in parallel:** one project with 10 branches, each committed 20
    times by its own process. There are no `LOCKED` errors, and each branch has
    exactly its own commits.
-7. **Merges while committing:** processes commit to `draft-n` and repeatedly
+7. **Merges while committing:** processes commit to `feature-n` and repeatedly
    merge into `main`, while another commits to `main`. Every merge is
    consistent, and `main` contains every merged commit.
 8. **Creation race:** many processes create `f1/f2` and `f1/f2/unique1` at

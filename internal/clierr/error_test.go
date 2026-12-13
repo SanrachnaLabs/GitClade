@@ -87,6 +87,15 @@ func TestExitCode(t *testing.T) {
 	}
 }
 
+func TestMergeConflictPrintsOnlyHints(t *testing.T) {
+	err := &Error{Code: MergeConflict, Message: "unused", Hints: []string{"resolve, then commit"}}
+	var out strings.Builder
+	Print(&out, err)
+	if out.String() != "hint: resolve, then commit\n" || ExitCode(err) != 4 {
+		t.Fatalf("print = %q, exit %d", out.String(), ExitCode(err))
+	}
+}
+
 func TestPrintUnknownAndCancellation(t *testing.T) {
 	for _, test := range []struct {
 		err  error

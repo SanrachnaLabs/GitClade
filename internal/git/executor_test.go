@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
 )
 
 func testExecutor(t *testing.T) *Executor {
@@ -305,7 +305,7 @@ func TestCancelledBeforeStart(t *testing.T) {
 
 func TestGitRetainsLocksUntilChildExits(t *testing.T) {
 	executor := testExecutor(t)
-	path := lock.BranchPath(executor.config.Root, "apps/retained")
+	path := lock.BranchPath(executor.config.Root, "apps/retained", "main")
 	group, err := lock.AcquireAll(context.Background(), 0, lock.Request{Path: path, Mode: lock.Exclusive})
 	if err != nil {
 		t.Fatal(err)

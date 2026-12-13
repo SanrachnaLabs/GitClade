@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
 )
 
 type command struct {
@@ -33,14 +33,15 @@ type invocation struct {
 type commandFlags struct {
 	help, adopt, allowEmpty, full, stat, patch, binary bool
 	recursive, long, discard, dryRun                   bool
+	noFF, allowConflictMarkers                         bool
 	message, rev, prefix, cursor, path, confirm        string
-	expectedHead, from, to                             string
+	expectedHead, from, to, branch, into               string
 	limit, context                                     int
 	offset, maxBytes                                   int64
 	patterns, metadata, paths                          stringList
 	messageSet, prefixSet, limitSet                    bool
 	expectedHeadSet                                    bool
-	revSet, pathSet                                    bool
+	revSet, pathSet, branchSet                         bool
 }
 
 type stringList []string
@@ -84,39 +85,41 @@ The initial commit may be empty. An actor is required.`,
 		},
 		{
 			name: "fork", summary: "Create a project from another project's committed history.",
-			usage: "clade fork <source> <project> [--rev <rev>] [-m <message>]", minArgs: 2, maxArgs: 2, write: true,
+			usage: "clade fork <source> <project> [--branch <source-branch>] [--rev <rev>] [-m <message>]", minArgs: 2, maxArgs: 2, write: true,
 			description: `Create a project on main from a committed revision of the source. History
-and objects are shared; a template is just an ordinary project. The destination
+and objects are shared; a template is just an ordinary project. --branch picks
+the source branch (default main); --rev is resolved on it. The destination
 must satisfy create's path, folder pattern and no-nesting rules, and its folder
 must not already exist. There is no --adopt option for fork.
 
 Uncommitted source workspace changes are not included. Commit them first if
 they belong in the fork. Only committed revisions are accepted. The default
 message is "Fork from <source>@<short>". An actor is required.`,
-			examples: []string{"clade fork templates/react apps/sales-dash", "clade fork apps/sales-dash apps/sales-copy --rev HEAD~2"},
+			examples: []string{"clade fork templates/react apps/sales-dash", "clade fork apps/sales-dash apps/sales-copy --rev HEAD~2", "clade fork templates/react apps/beta --branch next"},
 		},
 		{
 			name: "list", summary: "List projects in path order with bounded pagination.",
 			usage: "clade list [--prefix <path-prefix>] [--limit <n>] [--cursor <cursor>]", minArgs: 0, maxArgs: 0,
-			description: `List existing projects sorted by root-relative path with their head and
-update time. Filter by path prefix and use the opaque cursor from a next-page
+			description: `List existing projects sorted by root-relative path with their main head,
+number of branches and update time. Filter by path prefix and use the opaque cursor from a next-page
 note to continue. The default limit is 100 projects, with a maximum of 1000.
 Use info for one project's details; list does not discover untracked folders.`,
 			examples: []string{"clade list", "clade list --prefix apps/ --limit 50"},
 		},
 		{
-			name: "info", summary: "Show a project's workspace, origin and head.",
-			usage: "clade info <project>", minArgs: 1, maxArgs: 1,
-			description: `Show the project ID, absolute workspace path, fork origin when present,
-update time and main head. Takes no lock. Use status to inspect uncommitted
-workspace changes; info describes the committed project.`,
-			examples: []string{"clade info apps/sales-dash", "clade info templates/react"},
+			name: "info", summary: "Show a project's workspace, origin, head and branches.",
+			usage: "clade info <project> [-b <branch>]", minArgs: 1, maxArgs: 1,
+			description: `Show the project ID, the absolute workspace path and head of the selected
+branch (default main), fork origin when present, and the branch table (see
+branch list). Takes no lock. Use status to inspect uncommitted workspace
+changes; info describes the committed project.`,
+			examples: []string{"clade info apps/sales-dash", "clade info apps/sales-dash -b region-filter"},
 		},
 		{
 			name: "delete", summary: "Soft-delete a project while preserving its work.",
 			usage: "clade delete <project> --confirm <project> [-m <message>]", minArgs: 1, maxArgs: 1, write: true,
-			description: `Soft-delete the project, capturing its workspace (including uncommitted
-work) in a tombstone commit, moving the workspace to store trash and preserving
+			description: `Soft-delete the project and all its branches, capturing each workspace
+(including uncommitted work and merges in progress) in a tombstone commit, moving the workspace to store trash and preserving
 a deleted ref. The project path is then free to reuse. --confirm must exactly
 match the project ID. An actor is required.
 
@@ -127,21 +130,25 @@ recoverable until an operator removes it.`,
 		},
 		{
 			name: "status", summary: "Compare a project's workspace with its head.",
-			usage: "clade status <project> [--limit <n>]", minArgs: 1, maxArgs: 1,
-			description: `Refresh the index cache and compare the entire workspace with main's head.
-Report clean or dirty state, totals and a bounded list of changed files. Ignored
+			usage: "clade status <project> [-b <branch>] [--limit <n>]", minArgs: 1, maxArgs: 1,
+			description: `Refresh the index cache and compare the branch's entire workspace with its
+head (default branch main). Report clean or dirty state, totals and a bounded
+list of changed files. While a merge is in progress, also show what is being
+merged and which conflicted files still contain conflict markers. Ignored
 files are skipped. Renames appear as a deletion plus an addition. Takes the
 workspace lock while staging and reports commit-blocking content errors early.
 
 Status creates no commit. Use diff --patch for content changes, after reviewing
 the summary. The default listing limit is 1000 files.`,
-			examples: []string{"clade status apps/sales-dash", "clade status apps/sales-dash --limit 50"},
+			examples: []string{"clade status apps/sales-dash", "clade status apps/sales-dash -b region-filter --limit 50"},
 		},
 		{
 			name: "commit", summary: "Snapshot the entire workspace as a new commit.",
-			usage: "clade commit <project> -m <message> [--meta <key=value>]...\n             [--expected-head <sha>] [--allow-empty]", minArgs: 1, maxArgs: 1,
+			usage: "clade commit <project> [-b <branch>] -m <message> [--meta <key=value>]...\n             [--expected-head <sha>] [--allow-empty] [--allow-conflict-markers]", minArgs: 1, maxArgs: 1,
 			write: true, requiredFlags: []string{"m"},
-			description: `Snapshot all workspace files, skipping .gitignore and store ignore matches.
+			description: `Snapshot all workspace files of a branch (default main), skipping
+what .store/ignore or the workspace's .gitignore files ignore. .store/ignore
+wins: a .gitignore can add ignores but not re-include what the store ignores.
 There is no partial staging: use this command when the entire workspace is
 ready. Rename detection is off, so renames appear as deletion plus addition.
 An actor is required; actor, optional session and metadata are audited.
@@ -150,16 +157,22 @@ If nothing changed, print "nothing to commit" and exit 0 unless --allow-empty
 is set. Retrying a successful commit is safe. Use --expected-head with the head
 you last observed to detect concurrent commits (HEAD_MOVED, exit 3).
 
-Messages are UTF-8, 1–16 KiB with no NUL; the subject is non-empty and at most
-200 characters. Trailing whitespace is trimmed. Caller-written Clade-* audit
+While a merge is in progress, commit finishes it with a merge commit, even if
+nothing changed. It fails with UNRESOLVED_CONFLICTS while a conflicted file
+still has a conflict marker line, unless --allow-conflict-markers is set.
+
+Messages are UTF-8, 1–16 KiB with no NUL, and the subject (first line) is
+non-empty. Trailing whitespace is trimmed. log shortens long subjects to 100
+characters; log --full shows the whole message. Caller-written Clade-* audit
 trailers are rejected. Metadata has at most 32 entries; keys match
 [A-Za-z][A-Za-z0-9-]{0,63}, and values are single-line UTF-8 of at most 1 KiB.`,
-			examples: []string{"clade commit apps/sales-dash -m 'Add revenue chart'", "clade commit apps/sales-dash -m 'Fix layout' --meta ticket=WB-12", "clade commit apps/sales-dash -m 'Update' --expected-head 5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e"},
+			examples: []string{"clade commit apps/sales-dash -m 'Add revenue chart'", "clade commit apps/sales-dash -m 'Fix layout' --meta ticket=WB-12", "clade commit apps/sales-dash -m 'Update' --expected-head 5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e", "clade commit apps/sales-dash -b region-filter -m 'Add region filter'"},
 		},
 		{
 			name: "log", summary: "Read committed history, including inherited fork history.",
-			usage: "clade log <project> [--rev <rev>] [--path <path>]\n          [--limit <n>] [--cursor <cursor>] [--full] [--stat]", minArgs: 1, maxArgs: 1,
-			description: `Walk first parents from the selected committed revision, continuing into
+			usage: "clade log <project> [-b <branch>] [--rev <rev>] [--path <path>]\n          [--limit <n>] [--cursor <cursor>] [--full] [--stat]", minArgs: 1, maxArgs: 1,
+			description: `Walk first parents from the selected committed revision (default: the
+branch's HEAD; on main that gives one entry per merge), continuing into
 inherited source history for a fork. The default is one line per commit: SHA,
 UTC date, actor, operation and subject. --full shows messages and audit fields;
 --stat adds changes against each commit's first parent. Takes no lock.
@@ -171,20 +184,22 @@ Use status or diff to inspect work that has not been committed.`,
 		},
 		{
 			name: "diff", summary: "Summarize changes, optionally showing bounded patches.",
-			usage: "clade diff <project> [--from <rev>] [--to <rev>] [--path <path>]...\n           [--patch] [--context <n>] [--max-bytes <n>]", minArgs: 1, maxArgs: 1,
-			description: `Compare HEAD with WORKSPACE by default. Only --to accepts WORKSPACE;
-that comparison locks the workspace and refreshes its index cache. Committed
-revisions may also be compared. Renames appear as a deletion plus an addition.
+			usage: "clade diff <project> [-b <branch>] [--from <rev>] [--to <rev>] [--path <path>]...\n           [--patch] [--context <n>] [--max-bytes <n>]", minArgs: 1, maxArgs: 1,
+			description: `Compare HEAD with WORKSPACE of the branch (default main) by default. Only
+--to accepts WORKSPACE; that comparison locks the workspace and refreshes its
+index cache. Committed revisions may also be compared, including other branches:
+--from @main --to HEAD shows what a branch would bring into main. Renames appear
+as a deletion plus an addition.
 
 Read the cheap summary first, then request --patch with --path narrowed down.
 Patches use unified diff; binary files have no patch text. The patch budget
 defaults to 64 KiB, maximum 1 MiB. Truncation is at file boundaries, and a note
 lists omitted files. Context defaults to 3 lines, maximum 20.`,
-			examples: []string{"clade diff apps/sales-dash", "clade diff apps/sales-dash --patch --path src/App.tsx", "clade diff apps/sales-dash --from HEAD~2 --to HEAD"},
+			examples: []string{"clade diff apps/sales-dash", "clade diff apps/sales-dash --patch --path src/App.tsx", "clade diff apps/sales-dash --from HEAD~2 --to HEAD", "clade diff apps/sales-dash -b region-filter --from @main --to HEAD"},
 		},
 		{
 			name: "cat", summary: "Print a bounded byte window of a committed file.",
-			usage: "clade cat <project> <path> [--rev <rev>] [--offset <n>] [--max-bytes <n>] [--binary]", minArgs: 2, maxArgs: 2,
+			usage: "clade cat <project> <path> [-b <branch>] [--rev <rev>] [--offset <n>] [--max-bytes <n>] [--binary]", minArgs: 2, maxArgs: 2,
 			description: `Print a file from a commit as raw bytes. Use normal file tools on the
 workspace path to read live files; WORKSPACE is not an accepted revision here.
 Paths are relative POSIX paths: no leading / or ./, trailing /, dot segments,
@@ -198,7 +213,7 @@ print a size notice instead. Directories fail with NOT_A_FILE; use ls for them.`
 		},
 		{
 			name: "ls", summary: "List files and directories from a commit.",
-			usage: "clade ls <project> [<dir>] [--rev <rev>] [-r] [-l] [--limit <n>] [--cursor <cursor>]", minArgs: 1, maxArgs: 2,
+			usage: "clade ls <project> [<dir>] [-b <branch>] [--rev <rev>] [-r] [-l] [--limit <n>] [--cursor <cursor>]", minArgs: 1, maxArgs: 2,
 			description: `List sorted entries from a committed tree, at the workspace root when
 <dir> is omitted. Directories end in /. -r lists files recursively without
 directory entries; -l adds byte size and the executable flag. Use normal file
@@ -210,9 +225,10 @@ cursor from the next-page note. Use cat to read a listed file.`,
 		},
 		{
 			name: "restore", summary: "Restore committed content without rewriting history.",
-			usage: "clade restore <project> --rev <rev> [-m <message>]\n              [--expected-head <sha>] [--discard] [--dry-run]", minArgs: 1, maxArgs: 1,
+			usage: "clade restore <project> --rev <rev> [-b <branch>] [-m <message>]\n              [--expected-head <sha>] [--discard] [--dry-run]", minArgs: 1, maxArgs: 1,
 			write: true, requiredFlags: []string{"rev"},
-			description: `Make the workspace match a committed revision. If its tree differs from
+			description: `Make a branch's workspace (default main) match a committed revision, which
+may be on another branch (@main). If its tree differs from
 the current head, record a new restore commit; history is never rewritten.
 Ignored files remain untouched. An actor is required, including for --dry-run.
 
@@ -221,10 +237,65 @@ Preview files that would change with --dry-run. Discarded work is retained as
 a recoverable tree for at least two weeks. The default message is
 "Restore to <short>". Use --expected-head to detect concurrent commits.
 
-Use --rev HEAD --discard to drop uncommitted changes (no new commit) or recreate
-a missing workspace. If a workspace update is interrupted, the ref is unchanged;
+Use --rev HEAD --discard to drop uncommitted changes (no new commit), abort a
+merge in progress, or recreate a missing workspace. If a workspace update is interrupted, the ref is unchanged;
 recover by running restore --rev HEAD --discard again. WORKSPACE is not accepted.`,
 			examples: []string{"clade restore apps/sales-dash --rev HEAD~2 --dry-run", "clade restore apps/sales-dash --rev HEAD~2", "clade restore apps/sales-dash --rev HEAD --discard"},
+		},
+		{
+			name: "branch create", summary: "Create a branch with its own workspace.",
+			usage: "clade branch create <project> <branch> [--from <rev>] [--meta <key=value>]...", minArgs: 2, maxArgs: 2, write: true,
+			description: `Create a branch of a project at a committed revision (default @main), with
+its own workspace and index under .store/branches. No commit is written. The
+output gives the workspace path: edit files there, then commit with -b.
+
+Name branches however you like: 1–4 /-separated segments of lowercase letters,
+digits or hyphens (for example region-filter or agent/run-12). Only main is
+reserved. A name can't be both a branch and a group (agent and agent/x).
+There is no limit on the number of branches.
+
+Who created the branch and why live beside the name, not in it: the actor
+(required), the session and any --meta notes are recorded and shown by branch
+list (--full for notes).`,
+			examples: []string{"clade branch create apps/sales-dash region-filter", "clade branch create apps/sales-dash agent/run-12 --from HEAD~1 --meta ticket=WB-12 --meta reason='region filter for sales'"},
+		},
+		{
+			name: "branch list", summary: "List a project's branches against main.",
+			usage: "clade branch list <project> [--full]", minArgs: 1, maxArgs: 1,
+			description: `List branches with main first, then by name: head, last update, commits
+ahead of and behind main (capped at 1000, shown as 1000+), the branch being
+merged in while a merge is in progress, who created it, and its workspace
+path (the last column, which may contain spaces). "-" marks an empty cell.
+--full prints a block per branch that adds the creation time, session,
+starting revision and --meta notes. Takes no lock.`,
+			examples: []string{"clade branch list apps/sales-dash", "clade branch list apps/sales-dash --full"},
+		},
+		{
+			name: "branch delete", summary: "Soft-delete a branch while preserving its work.",
+			usage: "clade branch delete <project> <branch> --confirm <branch> [-m <message>]", minArgs: 2, maxArgs: 2, write: true,
+			description: `Soft-delete one branch other than main. If its workspace has uncommitted
+changes or a merge in progress, a tombstone commit captures them first. The
+workspace moves to store trash and the head is kept under a deleted ref.
+--confirm must exactly match the branch name. Use delete for a whole project.
+An actor is required.`,
+			examples: []string{"clade branch delete apps/sales-dash region-filter --confirm region-filter"},
+		},
+		{
+			name: "merge", summary: "Merge one branch's committed head into another.",
+			usage: "clade merge <project> <from> [--into <branch>] [-m <message>]\n            [--expected-head <sha>] [--no-ff] [--dry-run]", minArgs: 2, maxArgs: 2, write: true,
+			description: `Merge the committed head of branch <from> into --into (default main) with
+git's merge. Uncommitted changes of <from> are not merged, and the target
+workspace must be clean (DIRTY_WORKSPACE). The result is "already up to date",
+a fast-forward (unless --no-ff), or a merge commit. Use --expected-head with
+the target head you reviewed; it fails with HEAD_MOVED if the target moved.
+
+Conflicts are not an error: the target workspace gets diff3 conflict markers,
+status shows the merge, and the command exits 4. Resolve the files and run
+commit on the target to finish, or abort with restore --rev HEAD --discard.
+--dry-run reports the outcome and changes nothing. To update a branch from
+main, merge in the other direction: merge <project> main --into <branch>.
+An actor is required.`,
+			examples: []string{"clade merge apps/sales-dash region-filter", "clade merge apps/sales-dash region-filter --dry-run", "clade merge apps/sales-dash main --into region-filter"},
 		},
 		{
 			name: "maintain", summary: "Repack objects and remove expired store files.",
@@ -247,7 +318,7 @@ CLADE_AUTO_MAINTAIN=0 to disable it. Automatic failures appear only as notes.`,
 		},
 		{
 			name: "help", summary: "Show general help or detailed help for one command.",
-			usage: "clade help [command]", minArgs: 0, maxArgs: 1,
+			usage: "clade help [command]", minArgs: 0, maxArgs: 2,
 			description: `Show commands, usage, defaults, limits and examples. Help needs no root
 or actor. clade <command> --help shows the same command help. Global flags work
 before the command and anywhere among its arguments; later flags take precedence.
@@ -290,6 +361,14 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 			cmd.handler = runLS
 		case "restore":
 			cmd.handler = runRestore
+		case "branch create":
+			cmd.handler = runBranchCreate
+		case "branch list":
+			cmd.handler = runBranchList
+		case "branch delete":
+			cmd.handler = runBranchDelete
+		case "merge":
+			cmd.handler = runMerge
 		}
 	}
 	return commands
@@ -303,9 +382,10 @@ func registerFlags(cmd *command) {
 	case "init":
 		f.Var(&v.patterns, "pattern", "Folder pattern ending in /; repeatable (default: apps/*/ when none given).")
 	case "create":
-		f.StringVar(&v.message, "m", "Create project", "Initial commit message; 1–16 KiB, subject 1–200 characters.")
+		f.StringVar(&v.message, "m", "Create project", "Initial commit message; 1–16 KiB with a non-empty subject.")
 		f.BoolVar(&v.adopt, "adopt", false, "Track an existing eligible folder.")
 	case "fork":
+		f.StringVar(&v.branch, "branch", "main", "Source branch to fork from.")
 		revisionFlag(f, &v.rev)
 		f.StringVar(&v.message, "m", "", "Commit message (default: Fork from <source>@<short>); normal message limits apply.")
 	case "list":
@@ -314,15 +394,21 @@ func registerFlags(cmd *command) {
 		cursorFlag(f, &v.cursor)
 	case "delete":
 		f.StringVar(&v.confirm, "confirm", "", "Required confirmation: must exactly match the project ID.")
-		f.StringVar(&v.message, "m", "Delete project", "Tombstone commit message; 1–16 KiB, subject 1–200 characters.")
+		f.StringVar(&v.message, "m", "Delete project", "Tombstone commit message; 1–16 KiB with a non-empty subject.")
+	case "info":
+		branchFlag(f, &v.branch)
 	case "status":
+		branchFlag(f, &v.branch)
 		f.IntVar(&v.limit, "limit", 1000, "Maximum changed files to list; 1–10000.")
 	case "commit":
-		f.StringVar(&v.message, "m", "", "Required message; 1–16 KiB, subject 1–200 characters; no Clade-* trailers.")
+		branchFlag(f, &v.branch)
+		f.StringVar(&v.message, "m", "", "Required message; 1–16 KiB with a non-empty subject; no Clade-* trailers.")
 		f.Var(&v.metadata, "meta", "Repeatable key=value audit metadata; max 32 entries, keys 1–64 characters, values at most 1 KiB.")
 		expectedHeadFlag(f, &v.expectedHead)
 		f.BoolVar(&v.allowEmpty, "allow-empty", false, "Create a commit even when the workspace tree is unchanged.")
+		f.BoolVar(&v.allowConflictMarkers, "allow-conflict-markers", false, "Finish a merge even if conflicted files still contain conflict markers.")
 	case "log":
+		branchFlag(f, &v.branch)
 		revisionFlag(f, &v.rev)
 		f.StringVar(&v.path, "path", "", "Keep commits touching this relative path or prefix.")
 		f.IntVar(&v.limit, "limit", 20, "Maximum commits to show; 1–200.")
@@ -330,6 +416,7 @@ func registerFlags(cmd *command) {
 		f.BoolVar(&v.full, "full", false, "Show complete messages and audit fields.")
 		f.BoolVar(&v.stat, "stat", false, "Show file changes against each first parent.")
 	case "diff":
+		branchFlag(f, &v.branch)
 		f.StringVar(&v.from, "from", "HEAD", "Source committed revision; WORKSPACE is not allowed.")
 		f.StringVar(&v.to, "to", "WORKSPACE", "Target revision or WORKSPACE.")
 		f.Var(&v.paths, "path", "Restrict to a literal relative path or prefix; repeatable, at most 100 (default: all paths).")
@@ -337,27 +424,49 @@ func registerFlags(cmd *command) {
 		f.IntVar(&v.context, "context", 3, "Lines of unified diff context; 0–20.")
 		f.Int64Var(&v.maxBytes, "max-bytes", 64*1024, "Patch byte budget; 1024–1048576; cut at file boundaries.")
 	case "cat":
+		branchFlag(f, &v.branch)
 		revisionFlag(f, &v.rev)
 		f.Int64Var(&v.offset, "offset", 0, "Starting byte offset; non-negative.")
 		f.Int64Var(&v.maxBytes, "max-bytes", 256*1024, "Byte window size; 1–10485760.")
 		f.BoolVar(&v.binary, "binary", false, "Permit raw binary output.")
 	case "ls":
+		branchFlag(f, &v.branch)
 		revisionFlag(f, &v.rev)
 		f.BoolVar(&v.recursive, "r", false, "List files recursively, without directory entries.")
 		f.BoolVar(&v.long, "l", false, "Include byte size and executable flag.")
 		f.IntVar(&v.limit, "limit", 1000, "Maximum entries to show; 1–10000.")
 		cursorFlag(f, &v.cursor)
 	case "restore":
-		f.StringVar(&v.rev, "rev", "", "Required committed revision; HEAD, HEAD~N (1–10000), or a 7–64 lowercase hex SHA.")
+		branchFlag(f, &v.branch)
+		f.StringVar(&v.rev, "rev", "", "Required committed revision; HEAD, HEAD~N (1–10000), @<branch>[~N], or a 7–64 lowercase hex SHA.")
 		f.StringVar(&v.message, "m", "", "Commit message (default: Restore to <short>); normal message limits apply.")
 		expectedHeadFlag(f, &v.expectedHead)
 		f.BoolVar(&v.discard, "discard", false, "Explicitly allow dropping uncommitted workspace changes.")
 		f.BoolVar(&v.dryRun, "dry-run", false, "Preview changed files without modifying workspace or refs.")
+	case "branch create":
+		f.StringVar(&v.from, "from", "@main", "Committed revision the branch starts at.")
+		f.Var(&v.metadata, "meta", "Repeatable key=value note on why the branch exists; max 32 entries, keys 1–64 characters, values at most 1 KiB.")
+	case "branch list":
+		f.BoolVar(&v.full, "full", false, "Print a block per branch, with creation details and --meta notes.")
+	case "branch delete":
+		f.StringVar(&v.confirm, "confirm", "", "Required confirmation: must exactly match the branch name.")
+		f.StringVar(&v.message, "m", "", "Tombstone commit message (default: Delete branch <branch>); normal message limits apply.")
+	case "merge":
+		f.StringVar(&v.into, "into", "main", "Target branch to merge into.")
+		f.StringVar(&v.message, "m", "", "Merge commit message (default: Merge <from> into <into>); normal message limits apply.")
+		expectedHeadFlag(f, &v.expectedHead)
+		f.BoolVar(&v.noFF, "no-ff", false, "Always write a merge commit, even when a fast-forward is possible.")
+		f.BoolVar(&v.dryRun, "dry-run", false, "Report the outcome without changing the workspace, refs or merge state.")
 	}
 }
 
+func branchFlag(f *flag.FlagSet, value *string) {
+	f.StringVar(value, "b", "main", "Branch to use; HEAD refers to its head.")
+	f.StringVar(value, "branch", "main", "Branch to use; HEAD refers to its head.")
+}
+
 func revisionFlag(f *flag.FlagSet, value *string) {
-	f.StringVar(value, "rev", "HEAD", "Committed revision: HEAD, HEAD~N (1–10000), or a 7–64 lowercase hex SHA reachable from this project.")
+	f.StringVar(value, "rev", "HEAD", "Committed revision: HEAD, HEAD~N (1–10000), @<branch>[~N], or a 7–64 lowercase hex SHA reachable from this project.")
 }
 
 func cursorFlag(f *flag.FlagSet, value *string) {
@@ -380,7 +489,8 @@ func findCommand(commands []*command, name string) *command {
 const globalHelp = `global flags (before or after the command; later flags override earlier flags and environment):
   --root <dir>          Store root (CLADE_ROOT; required except for help).
   --actor <kind>:<id>   Writer (CLADE_ACTOR; required for create, fork, delete,
-                        commit and restore). Kind: user, agent or system.
+                        commit, restore, merge and branch create/delete).
+                        Kind: user, agent or system.
   --session <id>        Optional audit session (CLADE_SESSION; default: unset).
   --lock-timeout <dur>  Lock wait (CLADE_LOCK_TIMEOUT; default: 30s; minimum: 0).
   -q, --quiet           Suppress note: lines; keep errors/hints.
@@ -393,15 +503,17 @@ environment:
 
 Results go to stdout; errors, hints and notes go to stderr. No color or progress.
 Exit codes: 0 success, 1 error, 2 usage, 3 retryable (LOCKED or HEAD_MOVED),
+4 merge stopped with conflicts (resolve and commit, or abort),
 130 interrupted (INTERRUPTED; retryable).
 `
 
 func (a *app) printHelp(w io.Writer, commands []*command) {
 	fmt.Fprintln(w, "usage: clade [global flags] <command> [args] [flags]")
-	fmt.Fprintln(w, "\nIndependent project histories in one shared Git store. Each project uses main.")
+	fmt.Fprintln(w, "\nIndependent project histories in one shared Git store. Each project has main")
+	fmt.Fprintln(w, "and any number of named branches, each with its own workspace.")
 	fmt.Fprintln(w, "\ncommands:")
 	for _, cmd := range commands {
-		fmt.Fprintf(w, "  %-9s %s\n", cmd.name, cmd.summary)
+		fmt.Fprintf(w, "  %-13s %s\n", cmd.name, cmd.summary)
 	}
 	fmt.Fprintf(w, "\n%s\n", globalHelp)
 	fmt.Fprintln(w, "Run clade help <command> or clade <command> --help for details and examples.")
@@ -451,6 +563,8 @@ func flagPlaceholder(name string) string {
 		return "message"
 	case "rev", "from", "to":
 		return "rev"
+	case "b", "branch", "into":
+		return "branch"
 	case "expected-head":
 		return "sha"
 	case "meta":
@@ -464,7 +578,7 @@ func flagPlaceholder(name string) string {
 	case "prefix":
 		return "path-prefix"
 	case "confirm":
-		return "project"
+		return "name"
 	case "pattern":
 		return "line"
 	}

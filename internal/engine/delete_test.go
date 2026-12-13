@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
-	"github.com/Sahil-Jain-s/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
 )
 
 func TestDeleteTombstoneTrashAndReuse(t *testing.T) {
@@ -66,7 +66,7 @@ func TestDeleteTombstoneTrashAndReuse(t *testing.T) {
 	}
 	_, err = s.Info(ctx, p.Project)
 	wantCode(t, err, clierr.ProjectNotFound)
-	_, err = s.committedRevision(ctx, p.Project, p.Head)
+	_, err = s.committedRevision(ctx, p.Project, "", p.Head)
 	wantCode(t, err, clierr.ProjectNotFound)
 	created, err := s.Create(ctx, projectOptions(), p.Project, CreateOptions{Message: "Reuse ID"})
 	if err != nil || created.Project != p.Project {

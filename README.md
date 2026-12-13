@@ -10,9 +10,8 @@ It's built for app workbenches where people and AI agents create lots of
 small apps (internal tools, dashboards, prototypes, generated mini-apps),
 either from scratch or by forking a template.
 
-> **Status: early version.** The core commands below work and are tested
-> against real Git, but there is no release yet: build it from source. Branches
-> inside an app and merging are planned, not built.
+> **Status: early version.** The commands below work and are tested against
+> real Git, but there is no release yet: build it from source.
 
 ## Why
 
@@ -59,10 +58,13 @@ GitClade keeps one repo but gives every app its own branch:
 - **Each app has its own folder and its own git index**, so git never has to
   switch branches or check anything out. `clade` points git at the right
   folder for each command.
-- **A commit snapshots the whole folder.** `.gitignore` files are respected.
-  Dependency and build folders, logs and secret files (`node_modules/`,
-  `dist/`, `build/`, `.next/`, `*.log`, `.env`, `.env.*`) are ignored by
-  default; an app's own `.gitignore` can bring them back with `!dist/`.
+- **A commit snapshots the whole folder.** Dependency and build folders, logs
+  and secret files (`node_modules/`, `dist/`, `build/`, `.next/`, `*.log`,
+  `.env`, `.env.*`) are ignored by the store's `.store/ignore`. An app's own
+  `.gitignore` can ignore more, but it **can't bring back** what the store
+  ignores: `.gitignore` files travel with merges and forks, so a `!.env` line
+  arriving from someone else's branch must not expose your local secrets.
+  To version something the store ignores, edit `.store/ignore`.
 - **Updates can't overwrite each other.** Every branch update is checked
   against the value it is replacing, so two writers can never silently
   overwrite each other's work.
@@ -75,7 +77,7 @@ GitClade keeps one repo but gives every app its own branch:
 ## Install
 
 ```bash
-git clone https://github.com/Sahil-Jain-s/GitClade
+git clone https://github.com/SanrachnaLabs/GitClade
 cd GitClade
 go build -o clade ./cmd/clade
 ```
@@ -103,6 +105,7 @@ Sample output:
 ```text
 $ clade status apps/sales-dash
 project: apps/sales-dash
+branch: main
 head: 8b84790bf4b6a4af664b8bed7f1c189bbd2b431a
 state: dirty, 3 files changed (+5 -3)
   M src/App.tsx (+2 -1)
@@ -124,6 +127,39 @@ d216f15aa7b5  2026-12-11T18:21:28Z  agent:builder-7  commit  Add starter app
 fd0861550781  2026-12-11T18:21:28Z  agent:builder-7  create  Create React template
 ```
 
+## Branches: work, review, publish
+
+`main` is what you deploy. To keep work in progress off it, create a branch.
+Each branch has its own folder, so an agent can edit it while `main` stays
+untouched:
+
+```bash
+clade branch create apps/sales-dash region-filter
+#   workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
+# ... edit files in that workspace ...
+clade commit apps/sales-dash -b region-filter -m "Add region filter"
+clade diff apps/sales-dash -b region-filter --from @main --to HEAD --patch   # review
+clade merge apps/sales-dash region-filter --expected-head <main head you reviewed>
+clade branch delete apps/sales-dash region-filter --confirm region-filter
+```
+
+- **Name branches however you like.** Only `main` is reserved. Names use
+  lowercase letters, digits and hyphens, and `/` to group them
+  (`agent/run-12`, `sahil/new-chart`).
+- **Every version command takes `-b <branch>`**: `status`, `commit`, `diff`,
+  `log`, `cat`, `ls`, `restore`, `info`. `@<branch>` names another branch's
+  head in any revision, for example `--from @main`.
+- **Conflicts are not errors.** `merge` exits with code 4 and leaves git's
+  conflict markers in the target folder, labelled with branch names.
+  `status` lists the files that still have markers. Fix them and `commit`
+  to finish, or `restore --rev HEAD --discard` to abort.
+- **Bring a branch up to date** by merging the other way:
+  `clade merge apps/sales-dash main --into region-filter`.
+- `clade branch list apps/sales-dash` shows every branch with how far it is
+  ahead of and behind `main`, which one is in the middle of a merge, who
+  created it, and its workspace folder. Say why a branch exists with
+  `branch create … --meta ticket=WB-12`; `branch list --full` shows it.
+
 ## Commands
 
 | Command | What it does |
@@ -131,14 +167,18 @@ fd0861550781  2026-12-11T18:21:28Z  agent:builder-7  create  Create React templa
 | `clade init` | Create a new store. `--pattern` sets which folders are apps (default `apps/*/`). |
 | `clade create <app>` | Start a new, empty app, or start tracking an existing folder with `--adopt`. |
 | `clade fork <source> <app>` | Start an app from a template or any other app. History is shared, not copied. |
-| `clade list` / `clade info <app>` | List apps / show one app. |
+| `clade list` / `clade info <app>` | List apps / show one app and its branches. |
 | `clade status <app>` | Show uncommitted changes. |
 | `clade diff <app>` | Show changes between commits, or against the working folder. |
 | `clade commit <app> -m "…"` | Snapshot the app's folder. |
 | `clade log <app>` | Show the app's history. |
 | `clade cat <app> <file>` / `clade ls <app>` | Read a file or list files at any commit. |
 | `clade restore <app> --rev <commit>` | Go back to an earlier version, recorded as a new commit. |
-| `clade delete <app> --confirm <app>` | Delete an app. This is a soft delete, so the history is kept. |
+| `clade delete <app> --confirm <app>` | Delete an app and all its branches. This is a soft delete, so the history is kept. |
+| `clade branch create <app> <name>` | Start a branch with its own folder (`--from <rev>`, default `@main`; `--meta key=value` notes). |
+| `clade branch list <app>` | List branches: ahead/behind `main`, creator, workspace folder (`--full` for creation details). |
+| `clade branch delete <app> <name> --confirm <name>` | Soft-delete a branch; uncommitted work is kept in a tombstone commit. |
+| `clade merge <app> <branch>` | Merge a branch into `main` (or `--into <branch>`): fast-forward, merge commit, or conflicts to resolve. |
 | `clade maintain` | Repack and compress the store now (`--full` for maximum compression). Also runs automatically. |
 
 `clade help <command>` (or `--help`) shows every flag with examples.
@@ -181,7 +221,7 @@ so they get it right on the first try:
 
 - **Exit codes that mean something:** 0 success, 1 error, 2 wrong usage,
   3 "try again" (a lock is busy, or someone else committed first),
-  130 interrupted.
+  4 "merge stopped with conflicts, resolve them", 130 interrupted.
 - **Safe to retry.** Committing twice doesn't create two commits. The second
   run prints `nothing to commit`.
 - **Bounded output.** Long diffs, logs, listings and files are cut off with a
@@ -264,12 +304,12 @@ should go through `clade`, so its safety checks apply.
   wait several seconds.
 - **Example env files are ignored.** The default `.env.*` rule also skips files
   like `.env.local.example`; only `.env.example` is let through. Add
-  `!.env.local.example` to the app's `.gitignore` to keep one.
+  `!.env.local.example` to `.store/ignore` to keep one (an app's `.gitignore`
+  can't override the store's rules).
 - **Tested on macOS only so far.** Linux should work; Windows is not supported.
 
 ## Planned for later
 
-- Branches inside an app, with merging back.
 - Pulling template updates into apps that were forked from it.
 - Undelete, backup and restore commands.
 - Store-wide `stats` and `verify` commands.

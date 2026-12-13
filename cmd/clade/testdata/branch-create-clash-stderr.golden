@@ -1,0 +1,2 @@
+error: BRANCH_NAME_CONFLICT: branch region-filter/x can't exist next to branch region-filter of project apps/sales-dash
+hint: A name can't be both a branch and a group of branches (like agent and agent/x). Choose another name.

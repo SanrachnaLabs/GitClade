@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
 func runMaintain(ctx context.Context, inv invocation) error {

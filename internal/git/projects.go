@@ -7,22 +7,39 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 type ProjectRef struct {
-	Project string
+	Project  string
+	Head     string
+	Updated  time.Time
+	Branches int
+}
+
+// BranchRef is one live branch of a project.
+type BranchRef struct {
+	Name    string
 	Head    string
 	Updated time.Time
 }
 
-func (e *Executor) ProjectRefs(ctx context.Context) ([]ProjectRef, error) {
-	out, err := e.Run(ctx, []string{"for-each-ref", "--format=%(refname)%00%(objectname)%00%(committerdate:iso-strict)", "refs/heads/projects/"}, RunOptions{ReadOnly: true})
+const refFormat = "--format=%(refname)%00%(objectname)%00%(committerdate:iso-strict)"
+
+type headRecord struct {
+	project, branch, head string
+	updated               time.Time
+}
+
+// headRecords lists refs under prefix, split at the /_b/ segment. The _b
+// segment can't occur in a project ID, so the split is unambiguous.
+func (e *Executor) headRecords(ctx context.Context, prefix string) ([]headRecord, error) {
+	out, err := e.Run(ctx, []string{"for-each-ref", refFormat, prefix}, RunOptions{ReadOnly: true})
 	if err != nil {
 		return nil, Failure(err)
 	}
-	var projects []ProjectRef
+	var records []headRecord
 	for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
 		if line == "" {
 			continue
@@ -32,17 +49,81 @@ func (e *Executor) ProjectRefs(ctx context.Context) ([]ProjectRef, error) {
 			return nil, fmt.Errorf("invalid project ref record")
 		}
 		project, branch, found := strings.Cut(strings.TrimPrefix(fields[0], "refs/heads/projects/"), "/_b/")
-		if !found || branch != "main" {
+		if !found {
 			continue
 		}
 		if err := validate.ProjectID(project); err != nil {
 			return nil, fmt.Errorf("invalid stored project ID: %w", err)
 		}
+		if err := validate.BranchName(branch); err != nil {
+			return nil, fmt.Errorf("invalid stored branch name: %w", err)
+		}
 		updated, err := time.Parse(time.RFC3339, fields[2])
 		if err != nil {
 			return nil, fmt.Errorf("invalid project commit date: %w", err)
 		}
-		projects = append(projects, ProjectRef{Project: project, Head: fields[1], Updated: updated.UTC()})
+		records = append(records, headRecord{project: project, branch: branch, head: fields[1], updated: updated.UTC()})
+	}
+	return records, nil
+}
+
+// ProjectBranches lists a project's live branches: main first, then by name.
+// A project without main doesn't exist, so that gives PROJECT_NOT_FOUND.
+func (e *Executor) ProjectBranches(ctx context.Context, project string) ([]BranchRef, error) {
+	if err := validate.ProjectID(project); err != nil {
+		return nil, err
+	}
+	records, err := e.headRecords(ctx, "refs/heads/projects/"+project+"/_b/")
+	if err != nil {
+		return nil, err
+	}
+	var branches []BranchRef
+	hasMain := false
+	for _, record := range records {
+		if record.project != project {
+			continue
+		}
+		hasMain = hasMain || record.branch == "main"
+		branches = append(branches, BranchRef{Name: record.branch, Head: record.head, Updated: record.updated})
+	}
+	if !hasMain {
+		return nil, projectNotFound(project)
+	}
+	sort.Slice(branches, func(i, j int) bool {
+		if (branches[i].Name == "main") != (branches[j].Name == "main") {
+			return branches[i].Name == "main"
+		}
+		return branches[i].Name < branches[j].Name
+	})
+	return branches, nil
+}
+
+func projectNotFound(project string) error {
+	return &clierr.Error{Code: clierr.ProjectNotFound, Message: "project " + project + " does not exist", Hints: []string{"clade list"}}
+}
+
+func (e *Executor) ProjectRefs(ctx context.Context) ([]ProjectRef, error) {
+	records, err := e.headRecords(ctx, "refs/heads/projects/")
+	if err != nil {
+		return nil, err
+	}
+	byProject := map[string]*ProjectRef{}
+	for _, record := range records {
+		ref := byProject[record.project]
+		if ref == nil {
+			ref = &ProjectRef{Project: record.project}
+			byProject[record.project] = ref
+		}
+		ref.Branches++
+		if record.branch == "main" {
+			ref.Head, ref.Updated = record.head, record.updated
+		}
+	}
+	var projects []ProjectRef
+	for _, ref := range byProject {
+		if ref.Head != "" { // a project exists exactly when its main exists
+			projects = append(projects, *ref)
+		}
 	}
 	sort.Slice(projects, func(i, j int) bool { return projects[i].Project < projects[j].Project })
 	return projects, nil
@@ -50,15 +131,42 @@ func (e *Executor) ProjectRefs(ctx context.Context) ([]ProjectRef, error) {
 
 // ProjectHead accepts a validated ID and never consults the bare repo's HEAD.
 func (e *Executor) ProjectHead(ctx context.Context, project string) (string, error) {
+	return e.BranchHead(ctx, project, "main")
+}
+
+// BranchHead gives PROJECT_NOT_FOUND when the project's main is missing and
+// BRANCH_NOT_FOUND when only the branch is.
+func (e *Executor) BranchHead(ctx context.Context, project, branch string) (string, error) {
 	if err := validate.ProjectID(project); err != nil {
 		return "", err
 	}
-	out, err := e.Run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/projects/" + project + "/_b/main"}, RunOptions{ReadOnly: true, AllowedExitCodes: []int{1}})
+	if err := validate.BranchName(branch); err != nil {
+		return "", err
+	}
+	head, err := e.refValue(ctx, "refs/heads/projects/"+project+"/_b/"+branch)
+	if err != nil {
+		return "", err
+	}
+	if head != "" {
+		return head, nil
+	}
+	if branch != "main" {
+		main, err := e.refValue(ctx, "refs/heads/projects/"+project+"/_b/main")
+		if err != nil {
+			return "", err
+		}
+		if main != "" {
+			return "", &clierr.Error{Code: clierr.BranchNotFound, Message: "branch " + branch + " of project " + project + " does not exist",
+				Hints: []string{"clade branch list " + project}}
+		}
+	}
+	return "", projectNotFound(project)
+}
+
+func (e *Executor) refValue(ctx context.Context, ref string) (string, error) {
+	out, err := e.Run(ctx, []string{"rev-parse", "--verify", "--quiet", ref}, RunOptions{ReadOnly: true, AllowedExitCodes: []int{1}})
 	if err != nil {
 		return "", Failure(err)
-	}
-	if len(out) == 0 {
-		return "", &clierr.Error{Code: clierr.ProjectNotFound, Message: "project " + project + " does not exist", Hints: []string{"clade list"}}
 	}
 	return strings.TrimSpace(string(out)), nil
 }

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
-	"github.com/Sahil-Jain-s/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
 )
 
 func TestRestoreHistoryAndIgnoredFiles(t *testing.T) {
@@ -170,7 +170,7 @@ func TestRestoreValidationReachabilityAndLocks(t *testing.T) {
 	other := createProject(t, s, "apps/other", nil)
 	_, err = s.Restore(ctx, projectOptions(), p.Project, RestoreOptions{Revision: other.Head})
 	wantCode(t, err, clierr.RevisionNotFound)
-	for _, rev := range []string{"", "WORKSPACE", "@main", "--output=x"} {
+	for _, rev := range []string{"", "WORKSPACE", "@main~0", "--output=x"} {
 		_, err := s.Restore(ctx, projectOptions(), p.Project, RestoreOptions{Revision: rev})
 		wantCode(t, err, clierr.InvalidRevision)
 	}

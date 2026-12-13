@@ -3,7 +3,7 @@ package engine
 import (
 	"context"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
 type ChangeSummary struct {

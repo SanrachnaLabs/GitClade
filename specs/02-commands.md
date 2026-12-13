@@ -92,7 +92,7 @@ workspaces:         2.1 GiB (tracked files at heads)
 line per issue, then a summary:
 
 ```text
-error    missing_workspace     apps/hr-portal@draft-3   .store/branches/apps/hr-portal/_b/draft-3
+error    missing_workspace     apps/hr-portal@old-idea     .store/branches/apps/hr-portal/_b/old-idea
 warning  orphan_project_dir    apps/new-thing           has .clade-pending file
 warning  blocked_candidate     f1/a                     marker index.json, but contains project f1/a/b
 info     untracked_candidate   apps/legacy-crm          eligible by folder (line 1 "apps/*/")
@@ -249,14 +249,24 @@ If there are more, stderr gets
 Takes no lock.
 
 ```text
+clade info <project> [-b <branch>]
+```
+
+`workspace`, `head` and `updated` describe the branch selected with `-b`
+(default `main`); a `branch:` line is added when it isn't `main`. The branch
+table is the one `clade branch list` prints, indented.
+
+```text
 project: apps/sales-dash
 workspace: /srv/clade/apps/sales-dash
-forked from: templates/react@main@9c41e07ab2d3
+head: 5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e
 updated: 2026-12-11T09:14:52Z
+forked from: templates/react@9c41e07ab2d3
 branches:
-  main      5d0e7b19c2aa  2026-12-11T09:14:52Z
-  draft-42  77ab01c3d9e0  2026-12-11T08:50:10Z  ahead 3, behind 1
-  draft-43  12fe9a0b4c51  2026-12-11T09:01:27Z  ahead 1, behind 0, merging
+  BRANCH         HEAD          UPDATED               AHEAD  BEHIND  MERGING  CREATED_BY       WORKSPACE
+  main           5d0e7b19c2aa  2026-12-11T09:14:52Z  -      -       -        -                /srv/clade/apps/sales-dash
+  agent/run-12   12fe9a0b4c51  2026-12-11T09:01:27Z  1      0       -        agent:runner-3   /srv/clade/.store/branches/apps/sales-dash/_b/agent/run-12
+  region-filter  77ab01c3d9e0  2026-12-11T08:50:10Z  3      1       -        agent:builder-7  /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
 ```
 
 ### `clade delete`
@@ -290,7 +300,7 @@ Output:
 
 ```text
 deleted apps/sales-dash (3 branches)
-refs: refs/clade/deleted/apps/sales-dash/_b/{main,draft-42,draft-43}/1765443292000000000
+refs: refs/clade/deleted/apps/sales-dash/_b/{main,region-filter,agent/run-12}/1765443292000000000
 trash: /srv/clade/.store/trash/apps%2Fsales-dash-1765443292000000000
 ```
 
@@ -301,38 +311,78 @@ trash: /srv/clade/.store/trash/apps%2Fsales-dash-1765443292000000000
 ### `clade branch create`
 
 ```text
-clade branch create <project> <branch> [--from <rev>]
+clade branch create <project> <branch> [--from <rev>] [--meta <key=value>]...
 ```
 
-1. Validate the name. `main` gives `BRANCH_EXISTS`.
-2. Take the project lock in shared mode and the new branch's lock in exclusive
-   mode.
+1. Validate the name (01 §4). `main` gives `BRANCH_EXISTS`.
+2. Take the project lock in shared mode, the name lock of the name's first
+   segment in exclusive mode, then the new branch's lock in exclusive mode.
+   The name lock serializes creating and deleting `agent` and `agent/x`, the
+   only names whose refs and folders can clash; other names run in parallel.
 3. Resolve `--from` (default `@main`) to a committed rev. `WORKSPACE` is not
    allowed.
-4. If the branch ref exists, fail with `BRANCH_EXISTS`.
+4. If the branch ref exists, fail with `BRANCH_EXISTS`. If an existing branch
+   is a group containing this name, or this name is a group containing it,
+   fail with `BRANCH_NAME_CONFLICT`.
 5. Build the workspace in `.store/tmp/`, then rename it to
    `.store/branches/<project>/_b/<branch>`. A leftover directory at the target
    with no ref is replaced, since `.store/branches/` is fully owned by
    GitClade.
-6. In one ref transaction: `verify` main's head (so the project wasn't deleted
-   meanwhile), then `create` the branch ref.
+6. `create` the branch ref (fails if it exists). main is not checked: the
+   shared project lock already keeps the project from being deleted, and
+   commits to main may go on meanwhile.
 
-No commit is written. The branch head equals `--from`, and creation is
-recorded in the reflog. A project has at most 100 branches
-(`TOO_MANY_BRANCHES`).
+No commit is written. The branch head equals `--from`. Who created it (actor,
+session), when, from which revision, and any `--meta` notes on why are kept in
+the branch creation record (01 §6), written before step 6 and shown by `branch
+list`. `--meta` follows the commit metadata rules (01 §4). There is no limit
+on the number of branches: each one costs a workspace folder on disk and a
+line in `branch list`, and stale ones are found by their `UPDATED` time and
+deleted.
 
 Output:
 
 ```text
-created branch draft-42 of apps/sales-dash at 5d0e7b19c2aa
-workspace: /srv/clade/.store/branches/apps/sales-dash/_b/draft-42
+created branch region-filter of apps/sales-dash at 5d0e7b19c2aa
+head: 5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e
+workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
 ```
 
 ### `clade branch list <project>`
 
-Takes no lock. Output uses the same branch table as `clade info`, with `main`
-first and then sorted by name. Ahead and behind counts are measured against
-`main` and capped at 1000.
+```text
+clade branch list <project> [--full]
+```
+
+Takes no lock. `main` comes first, then the other branches sorted by name.
+Ahead and behind counts are measured against `main` and capped at 1000
+(printed as `1000+`). `MERGING` names the branch being merged in while a
+merge is in progress. `CREATED_BY` is the actor from the branch creation
+record. `WORKSPACE` is the folder to edit; it is the last column because the
+store root may contain spaces. Every other cell has no spaces, and `-` marks
+an empty one.
+
+```text
+BRANCH         HEAD          UPDATED               AHEAD  BEHIND  MERGING       CREATED_BY       WORKSPACE
+main           5d0e7b19c2aa  2026-12-11T09:14:52Z  -      -       agent/run-12  -                /srv/clade/apps/sales-dash
+agent/run-12   12fe9a0b4c51  2026-12-11T09:01:27Z  1      0       -             agent:runner-3   /srv/clade/.store/branches/apps/sales-dash/_b/agent/run-12
+region-filter  77ab01c3d9e0  2026-12-11T08:50:10Z  3      1       -             agent:builder-7  /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
+```
+
+`--full` prints a block per branch, separated by blank lines, adding the
+creation time, session, starting revision and `--meta` notes:
+
+```text
+branch: region-filter
+head: 77ab01c3d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4
+workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
+updated: 2026-12-11T08:50:10Z
+ahead: 3   behind: 1
+created: 2026-12-11T08:12:03Z by agent:builder-7   session: sess_123
+from: @main (5d0e7b19c2aa)
+meta: ticket=WB-12
+meta: reason=region filter for sales
+```
 
 ### `clade branch delete`
 
@@ -355,9 +405,9 @@ Soft-deletes one branch other than `main`.
 Output:
 
 ```text
-deleted branch draft-42 of apps/sales-dash (merged into main)
-ref: refs/clade/deleted/apps/sales-dash/_b/draft-42/1765443292000000000
-trash: /srv/clade/.store/trash/apps%2Fsales-dash@draft-42-1765443292000000000
+deleted branch region-filter of apps/sales-dash (merged into main)
+ref: refs/clade/deleted/apps/sales-dash/_b/region-filter/1765443292000000000
+trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1765443292000000000
 ```
 
 If the branch wasn't merged, the first line ends `(NOT merged into main)`
@@ -384,7 +434,9 @@ error:** the target workspace receives git's conflict markers, and the next
 3. Check `--expected-head` (`HEAD_MOVED`). If a merge is already in progress on
    `<into>`, fail with `MERGE_IN_PROGRESS`.
 4. Stage `<into>`'s workspace. If it is dirty, fail with `DIRTY_WORKSPACE`.
-   Merges never mix with uncommitted work.
+   Merges never mix with uncommitted work. Before the workspace is updated
+   (in every outcome below, dry run included), an ignored file in the way of
+   the result fails with `IGNORED_FILES_IN_THE_WAY` (01 §8).
 5. Let `I` be `<into>`'s head and `F` be `<from>`'s head.
    - `F` is reachable from `I`: **already up to date**, and nothing changes.
    - `I` is an ancestor of `F`, and `--no-ff` is not set: **fast-forward**.
@@ -398,34 +450,51 @@ error:** the target workspace receives git's conflict markers, and the next
        contain conflict markers (`diff3` style), plus a list of conflicts.
        Write the merge state file (01 §6), then update the workspace to `T`.
        The ref is **unchanged**. Result: **conflict**, exit code 4.
-6. With `--dry-run`, compute and print the result, changing nothing.
+     - git labels the conflict markers with its arguments, which are full
+       SHAs. After writing the workspace, the marker lines `<<<<<<< <I>` and
+       `>>>>>>> <F>` (whole lines only) are relabelled `<<<<<<< <into>` and
+       `>>>>>>> <from>`, and the SHAs in git's messages are replaced with the
+       branch names too. This is cosmetic and never fails the merge.
+6. With `--dry-run`, compute and print the result, changing nothing. A dry run
+   that would conflict also exits with code 4, so a script can tell.
 
 Output, one of:
 
 ```text
-already up to date: draft-42 (77ab01c3d9e0) is in main
+already up to date: region-filter (77ab01c3d9e0) is in main
 ```
 
 ```text
-fast-forward main 5d0e7b19c2aa..77ab01c3d9e0 (merged draft-42)
+fast-forward main 5d0e7b19c2aa..77ab01c3d9e0 (merged region-filter)
+2 files changed (+42 -5)
   M src/App.tsx (+30 -5)
   A src/chart.tsx (+12 -0)
 ```
 
 ```text
-merged draft-42 (77ab01c3d9e0) into main: new head c4d1e2f3a4b5
+merged region-filter (77ab01c3d9e0) into main: new head c4d1e2f3a4b5
+1 file changed (+30 -5)
   M src/App.tsx (+30 -5)
 ```
 
 ```text
-CONFLICT merging draft-42 (77ab01c3d9e0) into main
+CONFLICT merging region-filter (77ab01c3d9e0) into main
   content        src/App.tsx
-  modify_delete  src/legacy.ts   deleted in main, modified in draft-42
+  modify_delete  src/legacy.ts   CONFLICT (modify/delete): src/legacy.ts deleted in main and modified in region-filter.  Version region-filter of src/legacy.ts left in tree.
 workspace: /srv/clade/apps/sales-dash
+```
+
+stderr (no `error:` line, because a conflict is not a failure):
+
+```text
 hint: edit the files above to resolve the <<<<<<< ||||||| ======= >>>>>>> markers, then run:
-hint:   clade commit apps/sales-dash -m "Merge draft-42 into main"
+hint:   clade commit apps/sales-dash -m 'Merge region-filter into main'
 hint: to abort: clade restore apps/sales-dash --rev HEAD --discard
 ```
+
+A dry run prints `dry run: would fast-forward …`, `dry run: would merge …
+cleanly`, or `dry run: CONFLICT merging …` with the conflict list, and
+changes nothing.
 
 Conflict kinds are `content`, `add_add`, `modify_delete`, `file_directory`,
 `binary` and `other`. Each line also includes git's own one-line message when
@@ -439,14 +508,16 @@ it adds information.
 - `clade commit` on `<into>` finishes the merge. It writes a commit with
   parents `[base, fromCommit]`, `Clade-Op: merge` and `Clade-Merged-From`, then
   deletes the merge state file. It refuses with `UNRESOLVED_CONFLICTS` while
-  any conflicted file still has a line starting with `<<<<<<< `, `||||||| `,
-  `=======` or `>>>>>>> `, unless `--allow-conflict-markers` is given.
+  any conflicted file still has a line starting with `<<<<<<< `, `||||||| `
+  or `>>>>>>> `, unless `--allow-conflict-markers` is given. A bare `=======`
+  line alone doesn't count: it is common content (a Markdown heading
+  underline), and a real conflict block always has the other markers too.
 
 **Aborting:** `clade restore <project> -b <into> --rev HEAD --discard` deletes
 the merge state file and resets the workspace, like `git merge --abort`.
 
-**Updating a draft branch from main** is the same command in the other
-direction: `clade merge apps/sales-dash main --into draft-42`.
+**Updating a branch from main** is the same command in the other
+direction: `clade merge apps/sales-dash main --into region-filter`.
 
 ---
 
@@ -481,11 +552,20 @@ On a clean workspace, the `state` line reads `state: clean`. During a merge,
 these lines are added:
 
 ```text
-merging: draft-43 (12fe9a0b4c51)
+merging: agent/run-12 (12fe9a0b4c51)
 unresolved:
   src/App.tsx
-hint: resolve the markers, then: clade commit apps/sales-dash -m "Merge draft-43 into main"
 ```
+
+and on stderr:
+
+```text
+hint: resolve the markers, then: clade commit apps/sales-dash -m 'Merge agent/run-12 into main'
+hint: to abort: clade restore apps/sales-dash --rev HEAD --discard
+```
+
+Once no conflicted file has a marker line left, the `unresolved:` list is
+omitted and the first hint reads `all conflicts resolved; finish with: …`.
 
 ### `clade commit`
 
@@ -512,10 +592,12 @@ clade commit <project> [-b <branch>] -m <message> [--meta key=value]...
 
 A commit always captures the **whole workspace**. There is no partial staging.
 
-Output (at most 1000 files listed):
+Output (at most 1000 files listed). The target is `<project>` for `main` and
+`<project>@<branch>` otherwise. A commit that finishes a merge adds
+`merged: <from> (<short>)` after `previous:`.
 
 ```text
-committed c4d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9 on apps/sales-dash@main
+committed c4d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9 on apps/sales-dash
 previous: 5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e
 3 files changed (+42 -7)
   M src/App.tsx (+30 -5)
@@ -538,10 +620,12 @@ clade log <project> [-b <branch>] [--rev <rev>] [--path <path>]
 - `--path` keeps only commits that touch that path or prefix.
 - The default limit is 20, with a maximum of 200. Takes no lock.
 
-The default is one line per commit: SHA, date, actor, op, subject.
+The default is one line per commit: SHA, date, actor, op, subject. A subject
+longer than 100 characters is cut to 99 followed by `…`; `--full` prints the
+whole message.
 
 ```text
-c4d1e2f3a4b5  2026-12-11T09:14:52Z  agent:builder-7  merge    Merge draft-42 into main
+c4d1e2f3a4b5  2026-12-11T09:14:52Z  agent:builder-7  merge    Merge region-filter into main
 5d0e7b19c2aa  2026-12-11T08:02:40Z  agent:builder-7  commit   Add revenue chart
 9c41e07ab2d3  2026-12-10T10:00:00Z  user:sahil       fork     Fork from templates/react@main@1a2b3c4d5e6f
 ```
@@ -551,12 +635,12 @@ c4d1e2f3a4b5  2026-12-11T09:14:52Z  agent:builder-7  merge    Merge draft-42 int
 ```text
 commit c4d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9
 parents: 5d0e7b19c2aa 77ab01c3d9e0
-op: merge   branch: main   merged from: draft-42@77ab01c3d9e0
+op: merge   branch: main   merged from: region-filter@77ab01c3d9e0
 actor: agent:builder-7   session: sess_123
 date: 2026-12-11T09:14:52Z
 meta: ticket=WB-12
 
-    Merge draft-42 into main
+    Merge region-filter into main
 ```
 
 `--stat` adds the change list (against the first parent) under each commit.
@@ -573,7 +657,7 @@ clade diff <project> [-b <branch>] [--from <rev>] [--to <rev>] [--path <path>]..
 - `--from` defaults to `HEAD` and `--to` to `WORKSPACE`. Only `--to` may be
   `WORKSPACE`, and in that case the command locks and stages the branch's
   workspace.
-- Comparing branches is plain rev syntax: `clade diff p -b draft-42 --from @main --to HEAD`.
+- Comparing branches is plain rev syntax: `clade diff p -b region-filter --from @main --to HEAD`.
 - By default only the summary is printed: the file change list and a total
   line. This is cheap, and agents SHOULD run it first, then ask for `--patch`
   with `--path` narrowed down.
@@ -651,7 +735,9 @@ committed rev, including another branch (`@main`). The default message is
 5. Delete the merge state file if there is one.
 6. Update the workspace with `read-tree --reset -u tree(T)` on the branch
    index. Files tracked in `W` but not in `T` are removed, files in `T` are
-   written, and ignored files are untouched.
+   written, and ignored files are untouched. If a file `T` adds would land on
+   an ignored file, fail with `IGNORED_FILES_IN_THE_WAY` before step 4
+   (01 §8).
 7. If `tree(T) != tree(P)`, write a commit with tree `tree(T)`, parent `P`,
    `Clade-Op: restore` and `Clade-Restored-From: <T>`, then CAS the ref.
    Otherwise no commit is made. This is the "discard changes" and
@@ -663,7 +749,7 @@ Output:
 restored apps/sales-dash@main to 9c41e07ab2d3: new head e1f2a3b4c5d6
 discarded uncommitted changes: tree 4b5c6d7e8f90
   recover within 2 weeks: git --git-dir=/srv/clade/.store/repo.git archive 4b5c6d7e8f90 | tar -x -C <dir>
-merge aborted: draft-43
+merge aborted: agent/run-12
   M src/App.tsx (+2 -30)
   D src/chart.tsx (+0 -12)
 ```

@@ -9,15 +9,24 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 type DeleteOptions struct{ Confirm, Message string }
 
+// DeleteResult keeps main's ref, tombstone and trash at the top level;
+// Branches lists every deleted branch, main first.
 type DeleteResult struct {
 	Project, Ref, Tombstone, Trash string
+	Branches                       []DeletedBranch
 	Notes                          []string
+}
+
+type DeletedBranch struct {
+	Branch, Ref, Tombstone, Trash string
 }
 
 func (s *Store) Delete(ctx context.Context, opts Options, project string, input DeleteOptions) (DeleteResult, error) {
@@ -48,62 +57,110 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 	}
 	defer locks.Release()
 	ctx = locks.Context(ctx)
-	head, err := s.Executor().ProjectHead(ctx, project)
+	if _, err := s.Executor().ProjectHead(ctx, project); err != nil {
+		return DeleteResult{}, err
+	}
+	// The exclusive project lock stops every branch command, so the branch
+	// set can't change now. Take the other branch locks in sorted order too.
+	branches, err := s.Executor().ProjectBranches(ctx, project)
 	if err != nil {
 		return DeleteResult{}, err
 	}
-	missing, err := s.workspaceMissing(project)
+	var requests []lock.Request
+	for _, branch := range branches {
+		if branch.Name != MainBranch {
+			requests = append(requests, lock.Request{Path: s.branchLockPath(project, branch.Name), Mode: lock.Exclusive})
+		}
+	}
+	branchLocks, err := lock.AcquireAll(ctx, opts.LockTimeout, requests...)
 	if err != nil {
 		return DeleteResult{}, err
 	}
-	var tree string
-	if missing {
-		tree, err = s.Executor().CommitTree(ctx, head)
-	} else {
-		tree, err = s.stage(ctx, project, head)
-	}
-	if err != nil {
-		return DeleteResult{}, err
-	}
-	tombstone, err := s.writeCommit(ctx, opts, commitInput{Tree: tree, Parent: head, Message: message, Op: "delete"})
-	if err != nil {
-		return DeleteResult{}, err
-	}
+	defer branchLocks.Release()
 	now := time.Now()
 	if opts.Now != nil {
 		now = opts.Now()
 	}
 	stamp := strconv.FormatInt(now.UnixNano(), 10)
-	result := DeleteResult{Project: project, Tombstone: tombstone, Ref: "refs/clade/deleted/" + project + "/_b/main/" + stamp}
-	if !missing {
-		container := filepath.Join(s.Root, ".store", "trash", strings.ReplaceAll(project, "/", "%2F")+"-"+stamp)
-		// Mkdir is exclusive: never replace an earlier deletion's workspace.
-		if err := os.Mkdir(container, 0755); err != nil {
-			return DeleteResult{}, storeIOError("create trash directory", container, err)
+	result := DeleteResult{Project: project}
+	var deletions []git.RefDeletion
+	var missing []bool
+	for _, branch := range branches {
+		isMissing, err := s.workspaceMissing(project, branch.Name)
+		if err != nil {
+			return DeleteResult{}, err
 		}
-		defer os.Remove(container) // Only removes an empty container after rollback.
-		result.Trash = filepath.Join(container, "main")
-		if err := os.Rename(s.WorkspacePath(project), result.Trash); err != nil {
-			return DeleteResult{}, storeIOError("move workspace to trash", result.Trash, err)
+		var tree string
+		if isMissing {
+			tree, err = s.Executor().CommitTree(ctx, branch.Head)
+		} else {
+			tree, err = s.stage(ctx, project, branch.Name, branch.Head)
 		}
+		if err != nil {
+			return DeleteResult{}, err
+		}
+		// Uncommitted work and merges in progress are captured, so nothing is lost.
+		tombstone, err := s.writeCommit(ctx, opts, commitInput{Tree: tree, Parent: branch.Head, Message: message, Op: "delete", Branch: branch.Name})
+		if err != nil {
+			return DeleteResult{}, err
+		}
+		deleted := DeletedBranch{Branch: branch.Name, Tombstone: tombstone, Ref: "refs/clade/deleted/" + project + "/_b/" + branch.Name + "/" + stamp}
+		result.Branches = append(result.Branches, deleted)
+		deletions = append(deletions, git.RefDeletion{Ref: s.BranchRef(project, branch.Name), Deleted: deleted.Ref, Tombstone: tombstone, Head: branch.Head})
+		missing = append(missing, isMissing)
+	}
+	container := filepath.Join(s.Root, ".store", "trash", strings.ReplaceAll(project, "/", "%2F")+"-"+stamp)
+	// Mkdir is exclusive: never replace an earlier deletion's workspace.
+	if err := os.Mkdir(container, 0755); err != nil {
+		return DeleteResult{}, storeIOError("create trash directory", container, err)
+	}
+	defer os.Remove(container) // Only removes an empty container after rollback.
+	var moved []int
+	rollback := func(failure error) error {
+		for i := len(moved) - 1; i >= 0; i-- {
+			b := result.Branches[moved[i]]
+			if rollbackErr := os.Rename(b.Trash, s.BranchWorkspace(project, b.Branch)); rollbackErr != nil {
+				wrapped := *clierr.From(failure)
+				wrapped.Hints = append(append([]string(nil), wrapped.Hints...), "Move "+b.Trash+" back to "+s.BranchWorkspace(project, b.Branch)+" to recover the workspace.")
+				failure = &wrapped
+			}
+		}
+		return failure
+	}
+	for i := range result.Branches {
+		if missing[i] {
+			continue
+		}
+		b := &result.Branches[i]
+		b.Trash = filepath.Join(container, strings.ReplaceAll(b.Branch, "/", "%2F"))
+		if err := os.Rename(s.BranchWorkspace(project, b.Branch), b.Trash); err != nil {
+			b.Trash = ""
+			return DeleteResult{}, rollback(storeIOError("move workspace to trash", s.BranchWorkspace(project, b.Branch), err))
+		}
+		moved = append(moved, i)
 	}
 	if s.beforeDeleteRefs != nil {
 		s.beforeDeleteRefs()
 	}
-	if err := s.Executor().DeleteProjectRefs(ctx, s.MainRef(project), result.Ref, tombstone, head, opts.Actor.String()); err != nil {
-		if result.Trash != "" {
-			if rollbackErr := os.Rename(result.Trash, s.WorkspacePath(project)); rollbackErr != nil {
-				failure := *clierr.From(err)
-				failure.Hints = append(append([]string(nil), failure.Hints...), "Move "+result.Trash+" back to "+s.WorkspacePath(project)+" to recover the workspace.")
-				return DeleteResult{}, &failure
-			}
-		}
-		return DeleteResult{}, err
+	if err := s.Executor().DeleteRefs(ctx, deletions, opts.Actor.String()); err != nil {
+		return DeleteResult{}, rollback(err)
 	}
+	main := result.Branches[0]
+	result.Ref, result.Tombstone, result.Trash = main.Ref, main.Tombstone, main.Trash
+	// The ref transaction has committed; cleanup cannot turn success into an
+	// error that would falsely promise unchanged refs.
 	if err := os.Remove(s.IndexPath(project)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		// The ref transaction has committed; cleanup cannot turn success into
-		// an error that would falsely promise unchanged refs.
 		result.Notes = append(result.Notes, "project deleted; could not remove index cache "+s.IndexPath(project))
+	}
+	for _, dir := range []string{
+		filepath.Join(s.Root, ".store", "indexes", filepath.FromSlash(project), "_b"),
+		filepath.Join(s.Root, ".store", "merges", filepath.FromSlash(project), "_b"),
+		filepath.Join(s.Root, ".store", "branch-created", filepath.FromSlash(project), "_b"),
+		filepath.Join(s.Root, ".store", "branches", filepath.FromSlash(project), "_b"),
+	} {
+		if err := os.RemoveAll(dir); err != nil {
+			result.Notes = append(result.Notes, "project deleted; could not remove "+dir)
+		}
 	}
 	return result, nil
 }

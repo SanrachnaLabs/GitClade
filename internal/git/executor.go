@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
 )
 
 const maxStderrBytes = 2 * 1024

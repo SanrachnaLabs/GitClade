@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 func runCreate(ctx context.Context, inv invocation) error {
@@ -29,7 +29,7 @@ func runFork(ctx context.Context, inv invocation) error {
 			return err
 		}
 	}
-	result, err := inv.store.Fork(ctx, inv.options, inv.args[0], inv.args[1], engine.ForkOptions{Revision: inv.flags.rev, Message: inv.flags.message})
+	result, err := inv.store.Fork(ctx, inv.options, inv.args[0], inv.args[1], engine.ForkOptions{Branch: inv.flags.branch, Revision: inv.flags.rev, Message: inv.flags.message})
 	if err != nil {
 		return err
 	}
@@ -51,9 +51,9 @@ func runList(ctx context.Context, inv invocation) error {
 			width = len(project.Project)
 		}
 	}
-	inv.output.Result("%-*s  %-12s  %s\n", width, "PROJECT", "HEAD", "UPDATED")
+	inv.output.Result("%-*s  %-12s  %-8s  %s\n", width, "PROJECT", "HEAD", "BRANCHES", "UPDATED")
 	for _, project := range page.Projects {
-		inv.output.Result("%-*s  %-12s  %s\n", width, project.Project, project.Head[:12], project.Updated.UTC().Format(time.RFC3339))
+		inv.output.Result("%-*s  %-12s  %-8d  %s\n", width, project.Project, project.Head[:12], project.Branches, project.Updated.UTC().Format(time.RFC3339))
 	}
 	if page.NextCursor != "" {
 		next := "clade list --cursor " + page.NextCursor
@@ -78,17 +78,23 @@ func shellArgument(value string) string {
 }
 
 func runInfo(ctx context.Context, inv invocation) error {
-	info, err := inv.store.Info(ctx, inv.args[0])
+	info, err := inv.store.InfoBranch(ctx, inv.args[0], inv.flags.branch)
 	if err != nil {
 		return err
 	}
-	inv.output.Result("project: %s\nworkspace: %s\nhead: %s\nupdated: %s\n", info.Project, info.Workspace, info.Head, info.Updated.UTC().Format(time.RFC3339))
+	inv.output.Result("project: %s\n", info.Project)
+	if info.Branch != engine.MainBranch {
+		inv.output.Result("branch: %s\n", info.Branch)
+	}
+	inv.output.Result("workspace: %s\nhead: %s\nupdated: %s\n", info.Workspace, info.Head, info.Updated.UTC().Format(time.RFC3339))
 	if info.ForkedFrom != "" {
 		inv.output.Result("forked from: %s\n", info.ForkedFrom)
 	}
 	if info.WorkspaceMissing {
 		inv.output.Result("workspace state: missing\n")
-		inv.output.Note("%s", fmt.Sprintf("clade restore %s --rev HEAD --discard", info.Project))
+		inv.output.Note("%s", fmt.Sprintf("clade restore %s%s --rev HEAD --discard", info.Project, branchArgs(info.Branch)))
 	}
+	inv.output.Result("branches:\n")
+	printBranchTable(inv.output, info.Branches, "  ")
 	return nil
 }

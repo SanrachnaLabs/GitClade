@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 func runRestore(ctx context.Context, inv invocation) error {
@@ -20,7 +20,7 @@ func runRestore(ctx context.Context, inv invocation) error {
 		}
 	}
 	result, err := inv.store.Restore(ctx, inv.options, inv.args[0], engine.RestoreOptions{
-		Revision: v.rev, Message: v.message, ExpectedHead: v.expectedHead, Discard: v.discard, DryRun: v.dryRun,
+		Branch: v.branch, Revision: v.rev, Message: v.message, ExpectedHead: v.expectedHead, Discard: v.discard, DryRun: v.dryRun,
 	})
 	if err != nil {
 		return err
@@ -32,17 +32,24 @@ func runRestore(ctx context.Context, inv invocation) error {
 		if result.NewCommit {
 			would = "would make a new commit"
 		}
-		inv.output.Result("dry run: restore %s to %s %s\n", result.Project, short, would)
+		inv.output.Result("dry run: restore %s to %s %s\n", onTarget(result.Project, result.Branch), short, would)
 	case result.AlreadyAt:
 		inv.output.Result("already at %s; nothing to restore\n", short)
 	case result.NewCommit:
-		inv.output.Result("restored %s to %s: new head %s\n", result.Project, short, result.Head)
+		inv.output.Result("restored %s to %s: new head %s\n", onTarget(result.Project, result.Branch), short, result.Head)
 	default:
 		inv.output.Result("workspace reset to %s (no new commit)\n", short)
 	}
 	if len(result.Summary.Changes) > 0 {
 		inv.output.Result("%s\n", formatTotals(result.Summary))
 		printChanges(inv.output, result.Summary, len(result.Summary.Changes), "")
+	}
+	if result.MergeAborted != "" {
+		if result.DryRun {
+			inv.output.Result("would abort merge: %s\n", result.MergeAborted)
+		} else {
+			inv.output.Result("merge aborted: %s\n", result.MergeAborted)
+		}
 	}
 	if !result.DryRun && result.DiscardedTree != "" {
 		inv.output.Result("discarded uncommitted changes: tree %s\n", result.DiscardedTree)
@@ -61,9 +68,16 @@ func runDelete(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
-	inv.output.Result("deleted %s\nref: %s\ntombstone: %s\n", result.Project, result.Ref, result.Tombstone)
-	if result.Trash != "" {
-		inv.output.Result("trash: %s\n", result.Trash)
+	if len(result.Branches) > 1 {
+		inv.output.Result("deleted %s (%d branches)\n", result.Project, len(result.Branches))
+	} else {
+		inv.output.Result("deleted %s\n", result.Project)
+	}
+	for _, branch := range result.Branches {
+		inv.output.Result("ref: %s\ntombstone: %s\n", branch.Ref, branch.Tombstone)
+		if branch.Trash != "" {
+			inv.output.Result("trash: %s\n", branch.Trash)
+		}
 	}
 	for _, note := range result.Notes {
 		inv.output.Note("%s", note)

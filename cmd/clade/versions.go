@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 func formatChange(change git.FileChange) string {
@@ -42,18 +42,55 @@ func runStatus(ctx context.Context, inv invocation) error {
 	if inv.flags.limit < 1 || inv.flags.limit > 10000 {
 		return &clierr.Error{Code: clierr.InvalidArgument, Message: "status limit must be in 1..10000"}
 	}
-	result, err := inv.store.Status(ctx, inv.options, inv.args[0])
+	result, err := inv.store.StatusBranch(ctx, inv.options, inv.args[0], inv.flags.branch)
 	if err != nil {
 		return err
 	}
-	inv.output.Result("project: %s\nhead: %s\n", result.Project, result.Head)
+	inv.output.Result("project: %s\nbranch: %s\nhead: %s\n", result.Project, result.Branch, result.Head)
 	if len(result.Summary.Changes) == 0 {
 		inv.output.Result("state: clean\n")
-		return nil
+	} else {
+		inv.output.Result("state: dirty, %s\n", formatTotals(result.Summary))
+		printChanges(inv.output, result.Summary, inv.flags.limit, "use --limit to see more")
 	}
-	inv.output.Result("state: dirty, %s\n", formatTotals(result.Summary))
-	printChanges(inv.output, result.Summary, inv.flags.limit, "use --limit to see more")
+	if merge := result.Merge; merge != nil {
+		inv.output.Result("merging: %s (%s)\n", merge.From, shortSHA(merge.FromCommit))
+		if len(result.Unresolved) > 0 {
+			inv.output.Result("unresolved:\n")
+			for _, path := range result.Unresolved {
+				inv.output.Result("  %s\n", path)
+			}
+			inv.output.Hint("resolve the markers, then: clade commit %s%s -m %s", result.Project, branchArgs(result.Branch), shellArgument(engine.MergeSubject(merge.From, result.Branch)))
+		} else {
+			inv.output.Hint("all conflicts resolved; finish with: clade commit %s%s -m %s", result.Project, branchArgs(result.Branch), shellArgument(engine.MergeSubject(merge.From, result.Branch)))
+		}
+		inv.output.Hint("to abort: clade restore %s%s --rev HEAD --discard", result.Project, branchArgs(result.Branch))
+	}
 	return nil
+}
+
+// branchArgs renders " -b <branch>" for commands shown to the user, or
+// nothing for main.
+func branchArgs(branch string) string {
+	if branch == "" || branch == engine.MainBranch {
+		return ""
+	}
+	return " -b " + branch
+}
+
+// onTarget names project@branch, or only the project for main.
+func onTarget(project, branch string) string {
+	if branch == "" || branch == engine.MainBranch {
+		return project
+	}
+	return project + "@" + branch
+}
+
+func shortSHA(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
 }
 
 func runCommit(ctx context.Context, inv invocation) error {
@@ -67,7 +104,8 @@ func runCommit(ctx context.Context, inv invocation) error {
 		}
 	}
 	result, err := inv.store.Commit(ctx, inv.options, inv.args[0], engine.CommitOptions{
-		Message: inv.flags.message, Metadata: metadata, ExpectedHead: inv.flags.expectedHead, AllowEmpty: inv.flags.allowEmpty,
+		Branch: inv.flags.branch, Message: inv.flags.message, Metadata: metadata, ExpectedHead: inv.flags.expectedHead,
+		AllowEmpty: inv.flags.allowEmpty, AllowConflictMarkers: inv.flags.allowConflictMarkers,
 	})
 	if err != nil {
 		return err
@@ -76,7 +114,14 @@ func runCommit(ctx context.Context, inv invocation) error {
 		inv.output.Result("nothing to commit\nhead: %s\n", result.Head)
 		return nil
 	}
-	inv.output.Result("committed %s on %s\nprevious: %s\n%s\n", result.Head, result.Project, result.Previous, formatTotals(result.Summary))
-	printChanges(inv.output, result.Summary, 1000, "clade diff "+result.Project+" --from "+result.Previous+" --to "+result.Head)
+	inv.output.Result("committed %s on %s\nprevious: %s\n", result.Head, onTarget(result.Project, result.Branch), result.Previous)
+	if result.MergedFrom != "" {
+		inv.output.Result("merged: %s (%s)\n", result.MergedFrom, shortSHA(result.MergedCommit))
+	}
+	inv.output.Result("%s\n", formatTotals(result.Summary))
+	printChanges(inv.output, result.Summary, 1000, "clade diff "+result.Project+branchArgs(result.Branch)+" --from "+result.Previous+" --to "+result.Head)
+	for _, note := range result.Notes {
+		inv.output.Note("%s", note)
+	}
 	return nil
 }

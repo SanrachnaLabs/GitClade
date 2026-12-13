@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
 )
 
 func runCLI(ctx context.Context, args []string, env map[string]string) (int, string, string) {
@@ -58,7 +58,7 @@ func TestHelp(t *testing.T) {
 			if strings.Count(stdout, "  -h, --help\n") != 1 {
 				t.Errorf("help aliases must appear together exactly once: %s", stdout)
 			}
-			for _, forbidden := range []string{"--branch", "-b <", "@<branch>", "allow-conflict-markers", "merge state", "marker file pattern;", "(default: false)", `(default: "")`, "<string>", "<int>", "<int64>"} {
+			for _, forbidden := range []string{"marker file pattern;", "(default: false)", `(default: "")`, "<string>", "<int>", "<int64>"} {
 				if strings.Contains(stdout, forbidden) {
 					t.Errorf("help advertises excluded feature %q", forbidden)
 				}
@@ -84,10 +84,12 @@ func TestUsageErrors(t *testing.T) {
 		{"help", "no-such-command"}, {"help", "status", "extra"}, {"create"},
 		{"info", "apps/demo", "extra"}, {"commit", "apps/demo"}, {"restore", "apps/demo"},
 		{"--root"}, {"commit", "apps/demo", "-m"}, {"cat", "apps/demo"},
-		{"list", "--root"}, {"branch"}, {"merge"}, {"verify"}, {"stats"},
+		{"list", "--root"}, {"branch"}, {"branch", "rename"}, {"branch", "create", "apps/demo"},
+		{"branch", "delete", "apps/demo"}, {"branch", "list"}, {"merge"}, {"merge", "apps/demo"},
+		{"verify"}, {"stats"},
 		{"maintain", "extra"}, {"maintain", "--prune=now"}, {"maintain", "--expire=1.day.ago"},
-		{"status", "apps/demo", "-b", "main"}, {"fork", "apps/a", "apps/b", "--branch", "main"},
-		{"commit", "apps/demo", "-m", "x", "--allow-conflict-markers"},
+		{"status", "apps/demo", "-b"}, {"fork", "apps/a", "apps/b", "-b", "main"},
+		{"merge", "apps/demo", "x", "--bogus"}, {"help", "branch"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			code, stdout, stderr := runCLI(context.Background(), args, nil)
@@ -289,7 +291,8 @@ func TestUsageOutputExact(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"commit", "apps/a"}, "error: INVALID_ARGUMENT: missing required flag -m\nusage: clade commit <project> -m <message> [--meta <key=value>]...\n             [--expected-head <sha>] [--allow-empty]\nhint: run 'clade help commit' for details\n"},
+		{[]string{"commit", "apps/a"}, "error: INVALID_ARGUMENT: missing required flag -m\nusage: clade commit <project> [-b <branch>] -m <message> [--meta <key=value>]...\n             [--expected-head <sha>] [--allow-empty] [--allow-conflict-markers]\nhint: run 'clade help commit' for details\n"},
+		{[]string{"branch"}, "error: INVALID_ARGUMENT: branch needs a subcommand: create, list or delete\nusage: clade [global flags] <command> [args] [flags]\nhint: run 'clade help' for details\n"},
 		{nil, "error: INVALID_ARGUMENT: a command is required\nusage: clade [global flags] <command> [args] [flags]\nhint: run 'clade help' for details\n"},
 	} {
 		code, stdout, stderr := runCLI(context.Background(), test.args, nil)

@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
-	"github.com/Sahil-Jain-s/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
 )
 
 const storeFormat = 1
@@ -97,24 +98,65 @@ func OpenStore(ctx context.Context, opts Options) (*Store, error) {
 	return store, nil
 }
 
-func (s *Store) WorkspacePath(project string) string {
-	return filepath.Join(s.Root, filepath.FromSlash(project))
+// MainBranch always exists while its project does.
+const MainBranch = "main"
+
+func (s *Store) WorkspacePath(project string) string { return s.BranchWorkspace(project, MainBranch) }
+
+// BranchWorkspace is <root>/<project> for main. Other branches live under
+// .store/branches, outside the project area, so they never look like projects.
+func (s *Store) BranchWorkspace(project, branch string) string {
+	return filepath.Join(s.Root, filepath.FromSlash(s.workspaceRel(project, branch)))
+}
+
+// workspaceRel is the root-relative slash path of a branch workspace.
+func (s *Store) workspaceRel(project, branch string) string {
+	if branch == MainBranch {
+		return project
+	}
+	return ".store/branches/" + project + "/_b/" + branch
 }
 
 // StoreRoot supplies the trusted root to project eligibility evaluation.
 func (s *Store) StoreRoot() string { return s.Root }
 
-func (s *Store) IndexPath(project string) string {
-	return filepath.Join(s.Root, ".store", "indexes", filepath.FromSlash(project), "_b", "main.index")
+func (s *Store) IndexPath(project string) string { return s.BranchIndexPath(project, MainBranch) }
+
+func (s *Store) BranchIndexPath(project, branch string) string {
+	return filepath.Join(s.Root, ".store", "indexes", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+".index")
 }
 
-func (s *Store) MainRef(project string) string {
-	return "refs/heads/projects/" + project + "/_b/main"
+// MergeStatePath is GitClade's MERGE_HEAD for one branch (01 §6).
+// BranchCreationPath records who created a branch and why. main has none:
+// the project's first commit records its creation.
+func (s *Store) BranchCreationPath(project, branch string) string {
+	return filepath.Join(s.Root, ".store", "branch-created", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+".json")
+}
+
+func (s *Store) MergeStatePath(project, branch string) string {
+	return filepath.Join(s.Root, ".store", "merges", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+".json")
+}
+
+func (s *Store) MainRef(project string) string { return s.BranchRef(project, MainBranch) }
+
+func (s *Store) BranchRef(project, branch string) string {
+	return "refs/heads/projects/" + project + "/_b/" + branch
 }
 
 func (s *Store) CreationLockPath() string              { return lock.CreationPath(s.Root) }
 func (s *Store) ProjectLockPath(project string) string { return lock.ProjectPath(s.Root, project) }
-func (s *Store) BranchLockPath(project string) string  { return lock.BranchPath(s.Root, project) }
+func (s *Store) BranchLockPath(project string) string  { return s.branchLockPath(project, MainBranch) }
+func (s *Store) branchLockPath(project, branch string) string {
+	return lock.BranchPath(s.Root, project, branch)
+}
+
+// nameLockPath serializes branch create and delete for names that share a
+// first segment, the only names whose refs and folders can clash (agent and
+// agent/x). Other names are created and deleted in parallel.
+func (s *Store) nameLockPath(project, branch string) string {
+	first, _, _ := strings.Cut(branch, "/")
+	return filepath.Join(s.Root, ".store", "locks", filepath.FromSlash(project), "_n", first+".lock")
+}
 
 func (s *Store) Executor() *git.Executor {
 	return git.New(git.Config{Root: s.Root, GitDir: s.GitDir})
@@ -122,7 +164,11 @@ func (s *Store) Executor() *git.Executor {
 
 // WorkspaceExecutor selects main's workspace and index without creating them.
 func (s *Store) WorkspaceExecutor(project string) *git.Executor {
-	return git.New(git.Config{Root: s.Root, GitDir: s.GitDir, WorkTree: s.WorkspacePath(project), IndexFile: s.IndexPath(project)})
+	return s.BranchExecutor(project, MainBranch)
+}
+
+func (s *Store) BranchExecutor(project, branch string) *git.Executor {
+	return git.New(git.Config{Root: s.Root, GitDir: s.GitDir, WorkTree: s.BranchWorkspace(project, branch), IndexFile: s.BranchIndexPath(project, branch)})
 }
 
 func storeIOError(operation, path string, err error) error {

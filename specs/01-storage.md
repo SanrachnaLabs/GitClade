@@ -15,10 +15,12 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── branches/<project>/_b/<branch>/ # workspaces of non-main branches
 │   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache, §7)
 │   ├── merges/<project>/_b/<branch>.json     # merge-in-progress state (02, `clade merge`)
+│   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why (§6)
 │   ├── locks/_create.lock              # project creation/deletion lock
 │   ├── locks/_maintenance.lock
 │   ├── locks/<project>/_p.lock         # project lock
 │   ├── locks/<project>/_b/<branch>.lock      # branch lock
+│   ├── locks/<project>/_n/<first-segment>.lock   # branch name lock (create/delete)
 │   ├── tmp/                            # scratch space for in-flight operations
 │   └── trash/                          # soft-deleted workspaces
 ├── apps/
@@ -220,9 +222,18 @@ conformance tests (06 §3).
 
 ### BranchName
 
-- One segment with the same grammar as a project ID segment. Slashes are not
-  allowed in Phase 1.
-- `main` always exists. It can't be created or deleted with `clade branch` commands.
+- Branch names are chosen freely by whoever creates the branch. GitClade
+  imposes no prefix and no naming convention. The only limits are what is
+  safe as a git ref and a folder name:
+  - 1 to 4 segments joined by `/`, at most 200 bytes in total.
+  - Each segment has the project ID segment grammar: lowercase letters,
+    digits and hyphens, 1–63 characters, not starting or ending with a hyphen.
+- `/` groups branches, for example `agent/run-12` or `sahil/new-chart`. A
+  name can't be both a branch and a group: `agent` and `agent/x` can't both
+  exist (`BRANCH_NAME_CONFLICT`), because git refs and folders can't hold
+  both.
+- `main` is the only reserved name. It always exists, and it can't be created
+  or deleted with `clade branch` commands.
 - Invalid input returns `INVALID_BRANCH_NAME`.
 
 ### Paths (inside a workspace)
@@ -257,8 +268,11 @@ read its inherited history, which is reachable by construction.
 ### Commit messages and metadata
 
 - `message`: 1 to 16 KiB of UTF-8, no NUL. The first line is the subject,
-  which must be non-empty and at most 200 characters. Trailing whitespace is
-  trimmed.
+  which must be non-empty. Like git and GitHub, there is no subject length
+  limit: generated subjects embed branch and project names and must always
+  be accepted. Output stays bounded where subjects are shown instead: the
+  one-line `clade log` cuts them at 100 characters ending in `…`. Trailing
+  whitespace is trimmed.
 - `metadata` keys match `^[A-Za-z][A-Za-z0-9-]{0,63}$`. Values are single-line
   UTF-8, at most 1 KiB each. There are at most 32 entries.
 
@@ -278,7 +292,7 @@ Trailers, in this order:
 Clade-Actor: agent:builder-7
 Clade-Session: sess_123                   # if --session or CLADE_SESSION is set
 Clade-Op: commit                          # create | fork | commit | restore | merge | delete
-Clade-Branch: draft-42                    # branch the commit was made on
+Clade-Branch: region-filter                    # branch the commit was made on
 Clade-Restored-From: <sha>                # restore only
 Clade-Forked-From: <project>@<branch>@<sha>   # fork only
 Clade-Eligible-By: line 3 "f1/**/index.json" marker index.json   # create and fork only
@@ -290,14 +304,14 @@ Clade-Meta-<key>: <value>                 # one per metadata entry, keys sorted
 `Clade-*` in the caller's own message is rejected with `INVALID_ARGUMENT`, so
 callers can't spoof audit fields.
 
-## 6. Merge state file
+## 6. Merge state file and branch creation record
 
 `.store/merges/<project>/_b/<branch>.json` exists only while a merge is in
 progress on that branch:
 
 ```json
 {
-  "from": "draft-42",
+  "from": "region-filter",
   "fromCommit": "<sha>",
   "base": "<sha of the target branch head when the merge started>",
   "conflicts": [ { "path": "src/App.tsx", "kind": "content" } ],
@@ -309,6 +323,29 @@ progress on that branch:
 This file is GitClade's equivalent of git's `MERGE_HEAD`. It is written with
 write-to-temp, `fsync`, then `rename`. It is only read or written while
 holding the branch lock.
+
+**Branch creation record.** `.store/branch-created/<project>/_b/<branch>.json`
+says who created a branch and why, so the name doesn't have to:
+
+```json
+{
+  "createdAt": "2026-12-11T08:50:10Z",
+  "actor": "agent:builder-7",
+  "session": "sess_123",
+  "from": "@main",
+  "fromCommit": "5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e",
+  "meta": [{ "key": "ticket", "value": "WB-12" }]
+}
+```
+
+`branch create` writes it (temp, `fsync`, rename) before creating the ref,
+and removes it if the create fails. `branch delete` and `delete` remove it
+after the ref transaction. A record left without a ref (a crash in between)
+is replaced by the next create of that name. `main` has none: the project's
+first commit records its creation. It is not in git, because no commit is
+written when a branch is created, and git's reflog expires. `branch list`
+reads it without a lock; a missing or unreadable record only blanks the
+creator.
 
 ## 7. Per-branch index
 
@@ -348,11 +385,29 @@ another project, so staging never sweeps up a neighbour's files.
 ## 8. File ignore rules
 
 These decide **which files inside a workspace** are versioned. They are a
-separate mechanism from the project pattern file. These sources apply, in
-git's normal order of precedence:
+separate mechanism from the project pattern file.
+
+**The store's rules win.** A file is ignored if the store's rules (2 and 3
+below) ignore it, **or** if git's normal evaluation, `.gitignore` files
+included, ignores it. So an app's `.gitignore` can add ignores but can never
+re-include what the store ignores: a `!.env` line has no effect. This
+matters because `.gitignore` files are versioned content. They arrive through
+merges, forks and later pulls, and must not be able to expose a local
+secret or a dependency folder. Ignore policy belongs to whoever runs the
+store: to version a file the store ignores, edit `.store/ignore`.
+
+git itself gives `.gitignore` precedence over `core.excludesFile`, so
+staging adds a step: after `git add -A`, `git ls-files --cached --ignored
+--exclude-from=<rules 2 and 3>` lists what the store's rules alone match
+(no `.gitignore` is read), and those paths are removed from the index. If
+`git add` fails (for example an unborn nested repository inside a folder
+the store ignores but a `.gitignore` re-includes), it is retried with every
+path the store ignores excluded (`:(exclude,literal)`).
+
+The sources:
 
 1. The project's own `.gitignore` files in its workspace. These are versioned
-   with the project.
+   with the project, and can only add ignores on top of 2 and 3.
 2. The store-wide `.store/ignore`, set as `core.excludesFile`. `clade init` writes
    these defaults:
 
@@ -377,12 +432,33 @@ git's normal order of precedence:
 
 3. `repo.git/info/exclude`, which is internal and fixed. It contains only
    `.clade-pending`, the file left by an interrupted create or fork
-   (02, `clade create`).
+   (02, `clade create`). Because store rules win, no `.gitignore` can
+   re-include it.
 
 Nothing else applies. System and global git config are disabled (§9).
 
 Ignored files stay in the workspace untouched by every operation, including
-`restore` and `merge`.
+`restore` and `merge`. git's `read-tree --reset -u` would silently overwrite
+an ignored file when the target tree tracks the same path (for example a
+branch that deletes an app's own `local.json` ignore rule and commits the
+file, or an old commit made before a store rule was added). So before
+`restore` or `merge`
+updates a workspace, every path the target adds is checked on disk. If an
+ignored file is in the way (a file at that path, an untracked file inside a
+folder at that path, or an untracked file where the target needs a folder),
+the command fails with `IGNORED_FILES_IN_THE_WAY`, listing them, and
+changes nothing. A dry run reports the same error.
+
+A file the store ignores that a commit still tracks is dropped from the next
+snapshot: `status` shows it as deleted, and the file stays on disk, ignored.
+This happens when a rule is added to `.store/ignore` after the file was
+committed, and when a project comes from a store whose rules differ (a pull
+or a fork of a project that versioned `dist/`). This is intended: the local
+store's ignore policy applies to every snapshot it makes, whatever earlier
+commits tracked. Until the deletion is committed the workspace counts as
+dirty, so `merge` into that branch fails with `DIRTY_WORKSPACE`; `restore
+--discard` does not clear it, because the next staging drops the file again.
+Commit the deletion, or edit `.store/ignore` to keep versioning the file.
 
 ## 9. Invoking git
 

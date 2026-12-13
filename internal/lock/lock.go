@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 )
 
 type Mode int
@@ -181,6 +181,8 @@ func ProjectPath(root, project string) string {
 	return filepath.Join(root, ".store", "locks", filepath.FromSlash(project), "_p.lock")
 }
 
-func BranchPath(root, project string) string {
-	return filepath.Join(root, ".store", "locks", filepath.FromSlash(project), "_b", "main.lock")
+// BranchPath also requires a validated branch name. A name with slashes maps
+// to nested folders; "a.lock" and the folder "a/" never collide.
+func BranchPath(root, project, branch string) string {
+	return filepath.Join(root, ".store", "locks", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+".lock")
 }

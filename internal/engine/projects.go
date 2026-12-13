@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
-	"github.com/Sahil-Jain-s/GitClade/internal/lock"
-	"github.com/Sahil-Jain-s/GitClade/internal/patterns"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/patterns"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 type ProjectResult struct {
@@ -27,7 +27,9 @@ type CreateOptions struct {
 	Message string
 	Adopt   bool
 }
-type ForkOptions struct{ Revision, Message string }
+
+// ForkOptions.Branch is the source branch; "" means main.
+type ForkOptions struct{ Branch, Revision, Message string }
 type ListOptions struct {
 	Prefix string
 	Limit  int
@@ -42,6 +44,9 @@ type ProjectInfo struct {
 	Updated                  time.Time
 	ForkedFrom               string
 	WorkspaceMissing         bool
+	// Branch and its workspace are what -b selected (main by default).
+	Branch   string
+	Branches []BranchInfo
 }
 
 func (s *Store) creationLocks(ctx context.Context, opts Options, project string) (*lock.Group, error) {
@@ -161,7 +166,7 @@ func (s *Store) Create(ctx context.Context, opts Options, project string, input 
 	if err != nil && !errors.Is(err, os.ErrExist) {
 		return ProjectResult{}, storeIOError("write pending marker", marker, err)
 	}
-	tree, err := s.stage(ctx, project, "")
+	tree, err := s.stage(ctx, project, MainBranch, "")
 	if err != nil {
 		return ProjectResult{}, err
 	}
@@ -198,20 +203,27 @@ func (s *Store) Fork(ctx context.Context, opts Options, source, project string, 
 	if err := ValidateSession(opts.Session); err != nil {
 		return ProjectResult{}, err
 	}
-	head, err := s.Executor().ProjectHead(ctx, source)
+	sourceBranch, err := selectBranch(input.Branch)
+	if err != nil {
+		return ProjectResult{}, err
+	}
+	head, err := s.Executor().BranchHead(ctx, source, sourceBranch)
 	if err != nil {
 		return ProjectResult{}, err
 	}
 	if input.Revision == "" {
 		input.Revision = "HEAD"
 	}
-	sha, err := s.Executor().ResolveRevision(ctx, source, head, input.Revision)
+	sha, err := s.resolve(ctx, source, head, input.Revision)
 	if err != nil {
 		return ProjectResult{}, err
 	}
 	message := input.Message
 	if message == "" {
 		message = "Fork from " + source + "@" + sha[:12]
+		if sourceBranch != MainBranch {
+			message = "Fork from " + source + "@" + sourceBranch + "@" + sha[:12]
+		}
 	}
 	message, err = validate.CommitMessage(message)
 	if err != nil {
@@ -249,7 +261,7 @@ func (s *Store) Fork(ctx context.Context, opts Options, source, project string, 
 	if _, err := s.checkDestination(ctx, project, false); err != nil {
 		return ProjectResult{}, err
 	}
-	newHead, err := s.writeCommit(ctx, opts, commitInput{Tree: strings.TrimSpace(string(treeOut)), Parent: sha, Message: message, Op: "fork", ForkedFrom: source + "@main@" + sha})
+	newHead, err := s.writeCommit(ctx, opts, commitInput{Tree: strings.TrimSpace(string(treeOut)), Parent: sha, Message: message, Op: "fork", ForkedFrom: source + "@" + sourceBranch + "@" + sha})
 	if err != nil {
 		return ProjectResult{}, err
 	}
@@ -292,6 +304,9 @@ func (s *Store) Fork(ctx context.Context, opts Options, source, project string, 
 	}
 	committed = true
 	result := ProjectResult{Project: project, Head: newHead, Workspace: workspace, Source: source, SourceSHA: sha}
+	if sourceBranch != MainBranch {
+		result.Source = source + "@" + sourceBranch
+	}
 	removePending(&result, filepath.Join(workspace, ".clade-pending"))
 	return result, nil
 }
@@ -327,7 +342,16 @@ func (s *Store) List(ctx context.Context, input ListOptions) (ProjectPage, error
 }
 
 func (s *Store) Info(ctx context.Context, project string) (ProjectInfo, error) {
+	return s.InfoBranch(ctx, project, "")
+}
+
+// InfoBranch reports the project with the workspace of the selected branch.
+func (s *Store) InfoBranch(ctx context.Context, project, branch string) (ProjectInfo, error) {
 	if err := validate.ProjectID(project); err != nil {
+		return ProjectInfo{}, err
+	}
+	branch, err := selectBranch(branch)
+	if err != nil {
 		return ProjectInfo{}, err
 	}
 	head, err := s.Executor().ProjectHead(ctx, project)
@@ -342,7 +366,24 @@ func (s *Store) Info(ctx context.Context, project string) (ProjectInfo, error) {
 	if err != nil {
 		return ProjectInfo{}, err
 	}
-	info := ProjectInfo{Project: project, Workspace: s.WorkspacePath(project), Head: head, Updated: commit.Time}
+	info := ProjectInfo{Project: project, Branch: branch, Workspace: s.BranchWorkspace(project, branch), Head: head, Updated: commit.Time}
+	info.Branches, err = s.Branches(ctx, project)
+	if err != nil {
+		return ProjectInfo{}, err
+	}
+	found := false
+	for _, b := range info.Branches {
+		found = found || b.Name == branch
+	}
+	if !found {
+		return ProjectInfo{}, &clierr.Error{Code: clierr.BranchNotFound, Message: "branch " + branch + " of project " + project + " does not exist",
+			Hints: []string{"clade branch list " + project}}
+	}
+	for _, b := range info.Branches {
+		if b.Name == branch {
+			info.Head, info.Updated = b.Head, b.Updated
+		}
+	}
 	if origin.Op == "fork" {
 		parts := strings.Split(origin.ForkedFrom, "@")
 		if len(parts) == 3 && len(parts[2]) >= 12 {

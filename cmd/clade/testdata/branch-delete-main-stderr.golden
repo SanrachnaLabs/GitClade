@@ -1,0 +1,2 @@
+error: CANNOT_DELETE_MAIN: branch main can't be deleted on its own
+hint: To delete the whole project: clade delete apps/sales-dash --confirm apps/sales-dash

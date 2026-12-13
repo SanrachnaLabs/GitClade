@@ -73,3 +73,18 @@ func (e *Executor) EmptyTree(ctx context.Context) (string, error) {
 	}
 	return strings.TrimSpace(string(out)), nil
 }
+
+// AddedPaths lists the files that exist in tree to but not in tree from.
+func (e *Executor) AddedPaths(ctx context.Context, from, to string) ([]string, error) {
+	out, err := e.Run(ctx, []string{"--literal-pathspecs", "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--no-commit-id", "--diff-filter=A", from, to, "--"}, RunOptions{ReadOnly: true})
+	if err != nil {
+		return nil, Failure(err)
+	}
+	var paths []string
+	for _, path := range strings.Split(string(out), "\x00") {
+		if path != "" {
+			paths = append(paths, path)
+		}
+	}
+	return paths, nil
+}

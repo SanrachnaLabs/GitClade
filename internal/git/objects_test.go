@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 )
 
 func objectCommit(t *testing.T, e *Executor, tree, parent, message string) string {
@@ -38,11 +38,11 @@ func TestRevisionCandidateFiltering(t *testing.T) {
 		t.Fatal(err)
 	}
 	blob := strings.TrimSpace(string(out))
-	got, err := e.resolveCandidates(ctx, "apps/a", head, "1234567", []string{other, blob, tree, root})
+	got, err := e.resolveCandidates(ctx, "apps/a", Heads{Current: head}, "1234567", []string{other, blob, tree, root})
 	if err != nil || got != root {
 		t.Fatalf("filtered single = %s, %v", got, err)
 	}
-	_, err = e.resolveCandidates(ctx, "apps/a", head, "1234567", []string{other, root, head, blob, root})
+	_, err = e.resolveCandidates(ctx, "apps/a", Heads{Current: head}, "1234567", []string{other, root, head, blob, root})
 	if err == nil || clierr.From(err).Code != clierr.AmbiguousRevision {
 		t.Fatalf("ambiguity = %v", err)
 	}
@@ -51,7 +51,7 @@ func TestRevisionCandidateFiltering(t *testing.T) {
 	if !reflect.DeepEqual(clierr.From(err).Details, want) || strings.Contains(err.Error(), other) {
 		t.Fatalf("candidate leak: %+v", clierr.From(err))
 	}
-	_, err = e.resolveCandidates(ctx, "apps/a", head, "1234567", []string{other, blob, tree})
+	_, err = e.resolveCandidates(ctx, "apps/a", Heads{Current: head}, "1234567", []string{other, blob, tree})
 	if err == nil || clierr.From(err).Code != clierr.RevisionNotFound {
 		t.Fatalf("no reachable candidate = %v", err)
 	}
@@ -60,13 +60,13 @@ func TestRevisionCandidateFiltering(t *testing.T) {
 		if rev == "HEAD" {
 			want = head
 		}
-		got, err := e.ResolveRevision(ctx, "apps/a", head, rev)
+		got, err := e.ResolveRevision(ctx, "apps/a", Heads{Current: head}, rev)
 		if err != nil || got != want {
 			t.Fatalf("resolve %s = %s, %v", rev, got, err)
 		}
 	}
 	for _, rev := range []string{"HEAD~2", other, blob, tree, strings.Repeat("f", 64)} {
-		_, err := e.ResolveRevision(ctx, "apps/a", head, rev)
+		_, err := e.ResolveRevision(ctx, "apps/a", Heads{Current: head}, rev)
 		if err == nil || clierr.From(err).Code != clierr.RevisionNotFound {
 			t.Fatalf("invalid project revision %s = %v", rev, err)
 		}

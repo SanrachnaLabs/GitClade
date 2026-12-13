@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/engine"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
-	"github.com/Sahil-Jain-s/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
 )
 
 func TestReadGoldenOutputs(t *testing.T) {
@@ -220,7 +220,9 @@ func TestReadCLIValidationAndLocks(t *testing.T) {
 		{[]string{"ls", "apps/errors", "--rev", ""}, 1, "INVALID_REVISION"},
 		{[]string{"log", "apps/errors", "--limit", "bad"}, 1, "INVALID_ARGUMENT"},
 		{[]string{"cat", "apps/errors", "file", "--offset", "bad"}, 1, "INVALID_ARGUMENT"},
-		{[]string{"ls", "apps/errors", "--branch", "main"}, 2, "INVALID_ARGUMENT"},
+		{[]string{"ls", "apps/errors", "--branch", "no-such"}, 1, "BRANCH_NOT_FOUND"},
+		{[]string{"ls", "apps/errors", "-b", "Bad"}, 1, "INVALID_BRANCH_NAME"},
+		{[]string{"ls", "apps/errors", "--rev", "@no-such"}, 1, "BRANCH_NOT_FOUND"},
 	} {
 		code, out, stderr := run(tc.args...)
 		if code != tc.code || out != "" || !strings.HasPrefix(stderr, "error: "+tc.kind+":") {
@@ -229,7 +231,7 @@ func TestReadCLIValidationAndLocks(t *testing.T) {
 	}
 	locks, err := lock.AcquireAll(context.Background(), time.Second,
 		lock.Request{Path: lock.ProjectPath(root, "apps/errors"), Mode: lock.Shared},
-		lock.Request{Path: lock.BranchPath(root, "apps/errors"), Mode: lock.Exclusive})
+		lock.Request{Path: lock.BranchPath(root, "apps/errors", "main"), Mode: lock.Exclusive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,5 +331,28 @@ func TestLeadingDashDirectoryHintsAndPaging(t *testing.T) {
 	code, out, stderr = run(strings.Fields(next)...)
 	if code != 0 || out != "-dir/b\n" || stderr != "" {
 		t.Fatalf("next page: %d, %q, %q", code, out, stderr)
+	}
+}
+
+func TestLogShortensOnlyTheOneLineSubject(t *testing.T) {
+	root, run := projectCLI(t)
+	p := "apps/long-subject"
+	cliFile(t, root, p+"/a.txt", "a\n")
+	if code, _, stderr := run("create", p, "--adopt"); code != 0 {
+		t.Fatal(stderr)
+	}
+	subject := strings.Repeat("word ", 60) + "end"
+	cliFile(t, root, p+"/a.txt", "b\n")
+	if code, _, stderr := run("commit", p, "-m", subject); code != 0 {
+		t.Fatalf("long subject rejected: %s", stderr)
+	}
+	_, out, _ := run("log", p, "--limit", "1")
+	line := strings.TrimSuffix(out, "\n")
+	if !strings.HasSuffix(line, strings.Repeat("word ", 19)+"word…") || strings.Contains(line, "end") {
+		t.Fatalf("one-line log = %q", line)
+	}
+	_, out, _ = run("log", p, "--limit", "1", "--full")
+	if !strings.Contains(out, "    "+subject+"\n") {
+		t.Fatalf("log --full lost the subject: %q", out)
 	}
 }

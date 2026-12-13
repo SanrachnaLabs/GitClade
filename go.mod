@@ -1,3 +1,3 @@
-module github.com/Sahil-Jain-s/GitClade
+module github.com/SanrachnaLabs/GitClade
 
 go 1.21

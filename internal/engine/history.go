@@ -5,15 +5,15 @@ import (
 	"encoding/base64"
 	"errors"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
-	"github.com/Sahil-Jain-s/GitClade/internal/validate"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 type LogOptions struct {
-	Revision, Path, Cursor string
-	Limit                  int
-	Stat                   bool
+	Branch, Revision, Path, Cursor string
+	Limit                          int
+	Stat                           bool
 }
 
 type LogEntry struct {
@@ -26,12 +26,16 @@ type LogPage struct {
 	NextCursor string
 }
 
-func (s *Store) committedRevision(ctx context.Context, project, revision string) (string, error) {
-	head, err := s.Executor().ProjectHead(ctx, project)
+func (s *Store) committedRevision(ctx context.Context, project, branch, revision string) (string, error) {
+	branch, err := selectBranch(branch)
 	if err != nil {
 		return "", err
 	}
-	return s.Executor().ResolveRevision(ctx, project, head, revision)
+	head, err := s.Executor().BranchHead(ctx, project, branch)
+	if err != nil {
+		return "", err
+	}
+	return s.resolve(ctx, project, head, revision)
 }
 
 func encodeCursor(value string) string {
@@ -56,11 +60,19 @@ func (s *Store) Log(ctx context.Context, project string, input LogOptions) (LogP
 	if input.Limit < 1 || input.Limit > 200 {
 		return LogPage{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "log limit must be in 1..200"}
 	}
-	head, err := s.Executor().ProjectHead(ctx, project)
+	branch, err := selectBranch(input.Branch)
 	if err != nil {
 		return LogPage{}, err
 	}
-	start, err := s.Executor().ResolveRevision(ctx, project, head, input.Revision)
+	head, err := s.Executor().BranchHead(ctx, project, branch)
+	if err != nil {
+		return LogPage{}, err
+	}
+	heads, err := s.heads(ctx, project, head)
+	if err != nil {
+		return LogPage{}, err
+	}
+	start, err := s.Executor().ResolveRevision(ctx, project, heads, input.Revision)
 	if err != nil {
 		return LogPage{}, err
 	}
@@ -73,7 +85,7 @@ func (s *Store) Log(ctx context.Context, project string, input LogOptions) (LogP
 		if parseErr != nil || rev.Kind != git.RevisionHex || len(cursor) != 40 {
 			return LogPage{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "invalid log cursor"}
 		}
-		start, err = s.Executor().ResolveRevision(ctx, project, head, cursor)
+		start, err = s.Executor().ResolveRevision(ctx, project, heads, cursor)
 		if err != nil {
 			var classified *clierr.Error
 			if errors.As(err, &classified) && classified.Code == clierr.RevisionNotFound {
@@ -114,6 +126,7 @@ func (s *Store) Log(ctx context.Context, project string, input LogOptions) (LogP
 }
 
 type DiffOptions struct {
+	Branch   string
 	From, To string
 	Paths    []string
 	Patch    bool
@@ -130,6 +143,10 @@ type DiffResult struct {
 
 func (s *Store) Diff(ctx context.Context, opts Options, project string, input DiffOptions) (DiffResult, error) {
 	if err := validate.ProjectID(project); err != nil {
+		return DiffResult{}, err
+	}
+	branch, err := selectBranch(input.Branch)
+	if err != nil {
 		return DiffResult{}, err
 	}
 	if input.Context < 0 || input.Context > 20 || input.MaxBytes < 1024 || input.MaxBytes > 1048576 {
@@ -159,29 +176,33 @@ func (s *Store) Diff(ctx context.Context, opts Options, project string, input Di
 		return DiffResult{}, err
 	}
 	if input.To == "WORKSPACE" {
-		locks, err := s.workspaceLocks(ctx, opts, project)
+		locks, err := s.workspaceLocks(ctx, opts, project, branch)
 		if err != nil {
 			return DiffResult{}, err
 		}
 		defer locks.Release()
 		ctx = locks.Context(ctx)
 	}
-	head, err := s.Executor().ProjectHead(ctx, project)
+	head, err := s.Executor().BranchHead(ctx, project, branch)
 	if err != nil {
 		return DiffResult{}, err
 	}
-	from, err := s.Executor().ResolveRevision(ctx, project, head, input.From)
+	heads, err := s.heads(ctx, project, head)
+	if err != nil {
+		return DiffResult{}, err
+	}
+	from, err := s.Executor().ResolveRevision(ctx, project, heads, input.From)
 	if err != nil {
 		return DiffResult{}, err
 	}
 	var to string
 	if input.To == "WORKSPACE" {
-		if err := s.requireWorkspace(project); err != nil {
+		if err := s.requireWorkspace(project, branch); err != nil {
 			return DiffResult{}, err
 		}
-		to, err = s.stage(ctx, project, head)
+		to, err = s.stage(ctx, project, branch, head)
 	} else {
-		to, err = s.Executor().ResolveRevision(ctx, project, head, input.To)
+		to, err = s.Executor().ResolveRevision(ctx, project, heads, input.To)
 	}
 	if err != nil {
 		return DiffResult{}, err

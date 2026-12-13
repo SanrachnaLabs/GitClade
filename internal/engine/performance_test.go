@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Sahil-Jain-s/GitClade/internal/clierr"
-	"github.com/Sahil-Jain-s/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
 func TestWorkspaceGitInvocationCounts(t *testing.T) {
@@ -35,7 +35,9 @@ func TestWorkspaceGitInvocationCounts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"rev-parse", "add", "ls-files", "write-tree", "diff-tree"}
+			// Two ls-files: one lists what the store's ignore rules alone
+			// match (they override .gitignore), one reads the index.
+			want := []string{"rev-parse", "add", "ls-files", "ls-files", "write-tree", "diff-tree"}
 			if command == "status" {
 				_, err = opened.Status(ctx, opts, p.Project)
 			} else {

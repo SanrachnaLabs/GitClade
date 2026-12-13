@@ -51,3 +51,56 @@ func ParseIndex(data []byte) ([]IndexEntry, error) {
 	}
 	return entries, nil
 }
+
+func excludeArgs(args, ruleFiles []string) []string {
+	for _, file := range ruleFiles {
+		args = append(args, "--exclude-from="+file)
+	}
+	return args
+}
+
+// IgnoredInIndex lists index entries that ruleFiles alone ignore. No
+// .gitignore file is read (there is no --exclude-standard), so a workspace
+// can't re-include what these rules exclude.
+func (e *Executor) IgnoredInIndex(ctx context.Context, ruleFiles []string) ([]string, error) {
+	if len(ruleFiles) == 0 {
+		return nil, nil
+	}
+	out, err := e.Run(ctx, excludeArgs([]string{"ls-files", "-z", "--cached", "--ignored"}, ruleFiles), RunOptions{ReadOnly: true})
+	if err != nil {
+		return nil, Failure(err)
+	}
+	return splitNUL(out), nil
+}
+
+// IgnoredUntracked lists untracked files and top-level folders that
+// ruleFiles alone ignore, without descending into ignored folders.
+func (e *Executor) IgnoredUntracked(ctx context.Context, ruleFiles []string) ([]string, error) {
+	if len(ruleFiles) == 0 {
+		return nil, nil
+	}
+	out, err := e.Run(ctx, excludeArgs([]string{"ls-files", "-z", "--others", "--ignored", "--directory"}, ruleFiles), RunOptions{ReadOnly: true})
+	if err != nil {
+		return nil, Failure(err)
+	}
+	return splitNUL(out), nil
+}
+
+// RemoveFromIndex drops paths from the index; the files on disk stay.
+func (e *Executor) RemoveFromIndex(ctx context.Context, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	_, err := e.Run(ctx, []string{"update-index", "--force-remove", "-z", "--stdin"}, RunOptions{Stdin: strings.NewReader(strings.Join(paths, "\x00") + "\x00")})
+	return Failure(err)
+}
+
+func splitNUL(out []byte) []string {
+	var paths []string
+	for _, path := range strings.Split(string(out), "\x00") {
+		if path != "" {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}

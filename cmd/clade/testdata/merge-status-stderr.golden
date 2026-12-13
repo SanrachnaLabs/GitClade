@@ -1,0 +1,2 @@
+hint: resolve the markers, then: clade commit apps/sales-dash -m 'Merge agent/run-1 into main'
+hint: to abort: clade restore apps/sales-dash --rev HEAD --discard
