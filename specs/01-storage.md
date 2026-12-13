@@ -449,9 +449,16 @@ folder at that path, or an untracked file where the target needs a folder),
 the command fails with `IGNORED_FILES_IN_THE_WAY`, listing them, and
 changes nothing. A dry run reports the same error.
 
-A file the store ignores that an older commit still tracks (committed before
-the rule was added) is dropped from the next snapshot: `status` shows it as
-deleted, and the file stays on disk, ignored.
+A file the store ignores that a commit still tracks is dropped from the next
+snapshot: `status` shows it as deleted, and the file stays on disk, ignored.
+This happens when a rule is added to `.store/ignore` after the file was
+committed, and when a project comes from a store whose rules differ (a pull
+or a fork of a project that versioned `dist/`). This is intended: the local
+store's ignore policy applies to every snapshot it makes, whatever earlier
+commits tracked. Until the deletion is committed the workspace counts as
+dirty, so `merge` into that branch fails with `DIRTY_WORKSPACE`; `restore
+--discard` does not clear it, because the next staging drops the file again.
+Commit the deletion, or edit `.store/ignore` to keep versioning the file.
 
 ## 9. Invoking git
 
