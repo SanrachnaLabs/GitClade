@@ -317,6 +317,16 @@ CLADE_AUTO_MAINTAIN=0 to disable it. Automatic failures appear only as notes.`,
 			examples: []string{"clade maintain", "clade maintain --full"},
 		},
 		{
+			name: "version", summary: "Show the clade version.",
+			usage: "clade version", minArgs: 0, maxArgs: 0,
+			description: `Print one line: the clade version, plus the commit and build date when the
+build recorded them, for example "clade 0.1.0 (commit abc1234, built
+2026-12-12)". Builds made from source without a release tag print "dev" as the
+version. Needs no root or actor and does not run git; use it in bug reports.
+clade --version prints the same line.`,
+			examples: []string{"clade version", "clade --version"},
+		},
+		{
 			name: "help", summary: "Show general help or detailed help for one command.",
 			usage: "clade help [command]", minArgs: 0, maxArgs: 2,
 			description: `Show commands, usage, defaults, limits and examples. Help needs no root
@@ -495,6 +505,7 @@ const globalHelp = `global flags (before or after the command; later flags overr
   --lock-timeout <dur>  Lock wait (CLADE_LOCK_TIMEOUT; default: 30s; minimum: 0).
   -q, --quiet           Suppress note: lines; keep errors/hints.
   -h, --help            Show help.
+  --version             Show the clade version.
   Actor IDs and sessions: 1–64 letters, digits, dots, underscores or hyphens.
 
 environment:
@@ -551,7 +562,7 @@ func (a *app) printCommandHelp(w io.Writer, cmd *command) {
 
 func isGlobalFlag(name string) bool {
 	switch name {
-	case "root", "actor", "session", "lock-timeout", "q", "quiet":
+	case "root", "actor", "session", "lock-timeout", "q", "quiet", "version":
 		return true
 	}
 	return false
