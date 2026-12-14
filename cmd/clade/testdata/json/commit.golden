@@ -1,0 +1,1 @@
+{"schema":1,"project":"apps/sales-dash","branch":"main","committed":true,"head":"feb4b5e644e924bb2f53ebdd7f84118efb52a63d","previous":"77248ade71ad049d8efc44a85ef461ed476ad3e5","files_changed":1,"added":1,"removed":1,"changes":[{"status":"M","path":"src/App.tsx","added":1,"removed":1,"binary":false}]}

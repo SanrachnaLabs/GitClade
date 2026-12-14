@@ -52,7 +52,7 @@ func resolveRoot(root string) (string, error) {
 	if root == "" {
 		return "", &clierr.Error{
 			Code: clierr.StoreNotFound, Message: "no store root is set",
-			Hints: []string{"Set CLADE_ROOT=/path/to/store or pass --root /path/to/store, then run clade init."},
+			Hints: []clierr.Hint{clierr.Say("Set CLADE_ROOT=/path/to/store or pass --root /path/to/store, then run clade init.")},
 		}
 	}
 	abs, err := filepath.Abs(root)
@@ -80,7 +80,7 @@ func OpenStore(ctx context.Context, opts Options) (*Store, error) {
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			return nil, &clierr.Error{
 				Code: clierr.StoreNotFound, Message: root + " is not a clade store",
-				Hints: []string{"Run clade init with --root pointing to an absent or empty directory."}, Cause: err,
+				Hints: []clierr.Hint{clierr.Say("Run clade init with --root pointing to an absent or empty directory.")}, Cause: err,
 			}
 		}
 		return nil, storeIOError("read store metadata", marker, err)

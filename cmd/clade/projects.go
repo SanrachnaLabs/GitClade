@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
 	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
@@ -15,6 +15,9 @@ func runCreate(ctx context.Context, inv invocation) error {
 	result, err := inv.store.Create(ctx, inv.options, inv.args[0], engine.CreateOptions{Message: inv.flags.message, Adopt: inv.flags.adopt})
 	if err != nil {
 		return err
+	}
+	if inv.output.json {
+		return inv.output.JSON(projectJSON{Schema: schemaVersion, Project: result.Project, Branch: engine.MainBranch, Head: result.Head, Workspace: result.Workspace, Notes: result.Notes})
 	}
 	inv.output.Result("created %s\nhead: %s\nworkspace: %s\n", result.Project, result.Head, result.Workspace)
 	for _, note := range result.Notes {
@@ -33,6 +36,10 @@ func runFork(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		return inv.output.JSON(projectJSON{Schema: schemaVersion, Project: result.Project, Branch: engine.MainBranch, Head: result.Head, Workspace: result.Workspace,
+			ForkedFrom: &originJSON{Project: result.Source, Branch: inv.flags.branch, Commit: result.SourceSHA}, Notes: result.Notes})
+	}
 	inv.output.Result("forked %s (%s) to %s\nhead: %s\nworkspace: %s\n", result.Source, result.SourceSHA[:12], result.Project, result.Head, result.Workspace)
 	for _, note := range result.Notes {
 		inv.output.Note("%s", note)
@@ -44,6 +51,14 @@ func runList(ctx context.Context, inv invocation) error {
 	page, err := inv.store.List(ctx, engine.ListOptions{Prefix: inv.flags.prefix, Limit: inv.flags.limit, Cursor: inv.flags.cursor})
 	if err != nil {
 		return err
+	}
+	if inv.output.json {
+		for _, project := range page.Projects {
+			if err := inv.output.JSON(listItemJSON{Schema: schemaVersion, Project: project.Project, Head: project.Head, Branches: project.Branches, Updated: timeJSON(project.Updated)}); err != nil {
+				return err
+			}
+		}
+		return nextPageJSON(inv.output, page.NextCursor)
 	}
 	width := 26
 	for _, project := range page.Projects {
@@ -68,19 +83,31 @@ func runList(ctx context.Context, inv invocation) error {
 	return nil
 }
 
-func shellArgument(value string) string {
-	if value != "" && strings.IndexFunc(value, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._/-", r))
-	}) < 0 {
-		return value
+func shellArgument(value string) string { return clierr.Quote(value) }
+
+// nextPageJSON ends a --json list that has another page.
+func nextPageJSON(out output, cursor string) error {
+	if cursor == "" {
+		return nil
 	}
-	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
+	return out.JSON(pageJSON{Schema: schemaVersion, NextCursor: cursor})
 }
 
 func runInfo(ctx context.Context, inv invocation) error {
 	info, err := inv.store.InfoBranch(ctx, inv.args[0], inv.flags.branch)
 	if err != nil {
 		return err
+	}
+	if inv.output.json {
+		out := infoJSON{Schema: schemaVersion, Project: info.Project, Branch: info.Branch, Workspace: info.Workspace, Head: info.Head,
+			Updated: timeJSON(info.Updated), ForkedFrom: forkOrigin(info.Origin), WorkspaceMissing: info.WorkspaceMissing, Branches: []branchJSON{}}
+		for _, b := range info.Branches {
+			out.Branches = append(out.Branches, newBranchJSON(b))
+		}
+		if info.WorkspaceMissing {
+			out.Hints = hintsJSON(clierr.Command("recreate it: ", append(append([]string{"restore", info.Project}, branchArgv(info.Branch)...), "--rev", "HEAD", "--discard")...))
+		}
+		return inv.output.JSON(out)
 	}
 	inv.output.Result("project: %s\n", info.Project)
 	if info.Branch != engine.MainBranch {

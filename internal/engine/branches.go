@@ -89,7 +89,7 @@ func (s *Store) CreateBranch(ctx context.Context, opts Options, project, branch 
 	}
 	if branch == MainBranch {
 		return BranchResult{}, &clierr.Error{Code: clierr.BranchExists, Message: "branch main always exists",
-			Hints: []string{"Choose another name for the new branch."}}
+			Hints: []clierr.Hint{clierr.Say("Choose another name for the new branch.")}}
 	}
 	if err := opts.RequireActor(); err != nil {
 		return BranchResult{}, err
@@ -123,12 +123,13 @@ func (s *Store) CreateBranch(ctx context.Context, opts Options, project, branch 
 		if ref.Name == branch {
 			return BranchResult{}, &clierr.Error{Code: clierr.BranchExists, Message: "branch " + branch + " of project " + project + " already exists",
 				Details: []string{"head: " + ref.Head, "workspace: " + s.BranchWorkspace(project, branch)},
-				Hints:   []string{"Choose another name, or use the existing branch: clade status " + project + " -b " + branch}}
+				Data:    map[string]any{"head": ref.Head, "workspace": s.BranchWorkspace(project, branch)},
+				Hints:   []clierr.Hint{clierr.Command("Choose another name, or use the existing branch: ", "status", project, "-b", branch)}}
 		}
 		if strings.HasPrefix(ref.Name, branch+"/") || strings.HasPrefix(branch, ref.Name+"/") {
 			return BranchResult{}, &clierr.Error{Code: clierr.BranchNameConflict,
 				Message: fmt.Sprintf("branch %s can't exist next to branch %s of project %s", branch, ref.Name, project),
-				Hints:   []string{"A name can't be both a branch and a group of branches (like agent and agent/x). Choose another name."}}
+				Hints:   []clierr.Hint{clierr.Say("A name can't be both a branch and a group of branches (like agent and agent/x). Choose another name.")}}
 		}
 	}
 	mainHead := refs[0].Head
@@ -238,11 +239,11 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 	}
 	if branch == MainBranch {
 		return BranchDeleteResult{}, &clierr.Error{Code: clierr.CannotDeleteMain, Message: "branch main can't be deleted on its own",
-			Hints: []string{"To delete the whole project: clade delete " + project + " --confirm " + project}}
+			Hints: []clierr.Hint{clierr.Command("To delete the whole project: ", "delete", project, "--confirm", project)}}
 	}
 	if input.Confirm != branch {
 		return BranchDeleteResult{}, &clierr.Error{Code: clierr.ConfirmationRequired, Message: "deleting branch " + branch + " requires exact confirmation",
-			Hints: []string{"clade branch delete " + project + " " + branch + " --confirm " + branch}}
+			Hints: []clierr.Hint{clierr.Command("", "branch", "delete", project, branch, "--confirm", branch)}}
 	}
 	if err := opts.RequireActor(); err != nil {
 		return BranchDeleteResult{}, err
@@ -323,7 +324,7 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 		if result.Trash != "" {
 			if rollbackErr := os.Rename(result.Trash, workspace); rollbackErr != nil {
 				failure := *clierr.From(err)
-				failure.Hints = append(append([]string(nil), failure.Hints...), "Move "+result.Trash+" back to "+workspace+" to recover the workspace.")
+				failure.Hints = append(append([]clierr.Hint(nil), failure.Hints...), clierr.Say("Move "+result.Trash+" back to "+workspace+" to recover the workspace."))
 				return BranchDeleteResult{}, &failure
 			}
 		}
@@ -382,7 +383,7 @@ func (s *Store) Merge(ctx context.Context, opts Options, project, from string, i
 	}
 	if from == into {
 		return MergeResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "can't merge branch " + from + " into itself",
-			Hints: []string{"Use --into to choose the target branch."}}
+			Hints: []clierr.Hint{clierr.Say("Use --into to choose the target branch.")}}
 	}
 	if err := opts.RequireActor(); err != nil {
 		return MergeResult{}, err
@@ -424,8 +425,9 @@ func (s *Store) Merge(ctx context.Context, opts Options, project, from string, i
 	} else if state != nil {
 		return MergeResult{}, &clierr.Error{Code: clierr.MergeInProgress, Message: "a merge of " + state.From + " is already in progress on " + branchLabel(project, into),
 			Details: []string{"started: " + state.StartedAt + " by " + state.Actor.Kind + ":" + state.Actor.ID},
-			Hints: []string{"Resolve the conflicts and commit: clade commit " + project + branchArgs(into) + " -m \"" + MergeSubject(state.From, into) + "\"",
-				"Or abort it: clade restore " + project + branchArgs(into) + " --rev HEAD --discard"}}
+			Data:    map[string]any{"merging": state.From, "merging_commit": state.FromCommit, "started_at": state.StartedAt, "started_by": state.Actor.Kind + ":" + state.Actor.ID},
+			Hints: []clierr.Hint{branchCommand("Resolve the conflicts and commit: ", "commit", project, into, "-m", MergeSubject(state.From, into)),
+				branchCommand("Or abort it: ", "restore", project, into, "--rev", "HEAD", "--discard")}}
 	}
 	if err := s.requireWorkspace(project, into); err != nil {
 		return MergeResult{}, err

@@ -2,7 +2,9 @@
 
 GitClade is a single CLI binary, `clade`. This file specifies every command:
 its arguments, its behaviour, and its output. Global flags, output rules,
-error format and exit codes are in [05-cli.md](05-cli.md).
+error format and exit codes are in [05-cli.md](05-cli.md). The output shown
+here is the default text; `--json` gives the same results as JSON lines
+(05 §7).
 
 ```text
 clade [global flags] <command> [args] [flags]

@@ -72,7 +72,8 @@ remote works because everything is ordinary git data.
 
 **Not this project's job.** Git has no say over these:
 
-- **How agents connect.** No library API, JSON mode, HTTP server or MCP server.
+- **How agents connect.** No library API, HTTP server or MCP server. Programs
+  can ask for JSON output (`--json`, 05 §7).
   Whatever hosts the agent runs `clade`.
 - **Access control.** Git has no per-folder or per-branch permissions. The
   caller decides who may run what.

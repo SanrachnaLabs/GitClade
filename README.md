@@ -181,7 +181,8 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade merge <app> <branch>` | Merge a branch into `main` (or `--into <branch>`): fast-forward, merge commit, or conflicts to resolve. |
 | `clade maintain` | Repack and compress the store now (`--full` for maximum compression). Also runs automatically. |
 
-`clade help <command>` (or `--help`) shows every flag with examples.
+`clade help <command>` (or `--help`) shows every flag with examples. Add
+`--json` to any command for machine-readable output.
 
 ## Choosing which folders are apps
 
@@ -215,7 +216,7 @@ so they get it right on the first try:
     M src/App.tsx (+2 -1)
     A src/chart.tsx (+3 -0)
     D src/old.ts (+0 -2)
-  hint: keep them:  clade commit apps/sales-dash -m "<message>"
+  hint: keep them:  clade commit apps/sales-dash -m <message>
   hint: drop them:  clade restore apps/sales-dash --rev HEAD~1 --discard
   ```
 
@@ -227,6 +228,11 @@ so they get it right on the first try:
 - **Bounded output.** Long diffs, logs, listings and files are cut off with a
   note that gives the command to see the rest, instead of flooding the
   agent's context.
+- **JSON for programs.** With `--json`, every command prints JSON lines
+  instead: full SHAs, RFC 3339 times, numbers as numbers, the next page's
+  cursor as the last line, and errors as one object whose hints carry the
+  command as an argument list. Fields are only ever added within a schema
+  version. See [specs/05-cli.md §7](specs/05-cli.md).
 - **Every change records who made it.** The actor (`agent:builder-7`,
   `user:sahil`), an optional session ID and optional `--meta key=value` notes
   are stored in each commit.

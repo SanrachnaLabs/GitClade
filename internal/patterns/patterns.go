@@ -88,7 +88,7 @@ func invalidFile(path string, line int, reason string, cause error) error {
 	}
 	return &clierr.Error{
 		Code: clierr.InvalidPatternFile, Message: location + ": " + reason,
-		Hints: []string{hint}, Cause: cause,
+		Hints: []clierr.Hint{clierr.Say(hint)}, Cause: cause,
 	}
 }
 
@@ -167,7 +167,7 @@ func (r Result) NotAllowed(projectID string) error {
 	if len(quoted) > 0 {
 		hint = "Use a path matching one of: " + strings.Join(quoted, ", ") + ", or edit .cladeprojects."
 	}
-	return &clierr.Error{Code: clierr.ProjectPathNotAllowed, Message: message, Hints: []string{hint}}
+	return &clierr.Error{Code: clierr.ProjectPathNotAllowed, Message: message, Hints: []clierr.Hint{clierr.Say(hint)}}
 }
 
 type match struct {

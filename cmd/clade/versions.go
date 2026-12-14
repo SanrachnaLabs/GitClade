@@ -46,6 +46,9 @@ func runStatus(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		return inv.output.JSON(newStatusJSON(result, inv.flags.limit))
+	}
 	inv.output.Result("project: %s\nbranch: %s\nhead: %s\n", result.Project, result.Branch, result.Head)
 	if len(result.Summary.Changes) == 0 {
 		inv.output.Result("state: clean\n")
@@ -60,13 +63,42 @@ func runStatus(ctx context.Context, inv invocation) error {
 			for _, path := range result.Unresolved {
 				inv.output.Result("  %s\n", path)
 			}
-			inv.output.Hint("resolve the markers, then: clade commit %s%s -m %s", result.Project, branchArgs(result.Branch), shellArgument(engine.MergeSubject(merge.From, result.Branch)))
-		} else {
-			inv.output.Hint("all conflicts resolved; finish with: clade commit %s%s -m %s", result.Project, branchArgs(result.Branch), shellArgument(engine.MergeSubject(merge.From, result.Branch)))
 		}
-		inv.output.Hint("to abort: clade restore %s%s --rev HEAD --discard", result.Project, branchArgs(result.Branch))
+		for _, hint := range mergeHints(result) {
+			inv.output.Hint("%s", hint.Text)
+		}
 	}
 	return nil
+}
+
+// mergeHints are status's next steps while a merge is in progress.
+func mergeHints(result engine.StatusResult) []clierr.Hint {
+	label := "all conflicts resolved; finish with: "
+	if len(result.Unresolved) > 0 {
+		label = "resolve the markers, then: "
+	}
+	target := append([]string{result.Project}, branchArgv(result.Branch)...)
+	return []clierr.Hint{
+		clierr.Command(label, append(append([]string{"commit"}, target...), "-m", engine.MergeSubject(result.Merge.From, result.Branch))...),
+		clierr.Command("to abort: ", append(append([]string{"restore"}, target...), "--rev", "HEAD", "--discard")...),
+	}
+}
+
+func newStatusJSON(result engine.StatusResult, limit int) statusJSON {
+	out := statusJSON{Schema: schemaVersion, Project: result.Project, Branch: result.Branch, Head: result.Head, State: "clean", summaryJSON: newSummaryJSON(result.Summary, limit)}
+	if len(result.Summary.Changes) > 0 {
+		out.State = "dirty"
+	}
+	if merge := result.Merge; merge != nil {
+		state := &mergeStateJSON{From: merge.From, FromCommit: merge.FromCommit, Base: merge.Base, StartedAt: merge.StartedAt,
+			StartedBy: merge.Actor.Kind + ":" + merge.Actor.ID, Conflicts: []conflictJSON{}, Unresolved: append([]string{}, result.Unresolved...)}
+		for _, c := range merge.Conflicts {
+			state.Conflicts = append(state.Conflicts, conflictJSON{Path: c.Path, Kind: c.Kind})
+		}
+		out.Merging = state
+		out.Hints = hintsJSON(mergeHints(result)...)
+	}
+	return out
 }
 
 // branchArgs renders " -b <branch>" for commands shown to the user, or
@@ -76,6 +108,14 @@ func branchArgs(branch string) string {
 		return ""
 	}
 	return " -b " + branch
+}
+
+// branchArgv is branchArgs as arguments: nil for main.
+func branchArgv(branch string) []string {
+	if branch == "" || branch == engine.MainBranch {
+		return nil
+	}
+	return []string{"-b", branch}
 }
 
 // onTarget names project@branch, or only the project for main.
@@ -109,6 +149,14 @@ func runCommit(ctx context.Context, inv invocation) error {
 	})
 	if err != nil {
 		return err
+	}
+	if inv.output.json {
+		out := commitJSON{Schema: schemaVersion, Project: result.Project, Branch: result.Branch, Committed: !result.NothingToCommit, Head: result.Head,
+			Previous: result.Previous, summaryJSON: newSummaryJSON(result.Summary, 1000), Notes: result.Notes}
+		if result.MergedFrom != "" {
+			out.Merged = &originJSON{Branch: result.MergedFrom, Commit: result.MergedCommit}
+		}
+		return inv.output.JSON(out)
 	}
 	if result.NothingToCommit {
 		inv.output.Result("nothing to commit\nhead: %s\n", result.Head)

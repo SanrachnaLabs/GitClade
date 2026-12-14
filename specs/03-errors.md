@@ -18,13 +18,17 @@ hint: <next step>            # one or more lines
 - The message is one sentence naming the specific project, branch, path or
   rev involved.
 - Hints are concrete commands wherever possible, with the caller's own
-  arguments filled in.
+  arguments filled in. With `--json`, the error is one JSON object and each
+  command hint also comes as an argument list (`argv`) that a program can run
+  without shell quoting (05 §7).
 - The exit code is **3** for retryable codes (marked below) and **1** for all
   others (05 §3).
 - Raw git stderr is never printed, except for `GIT_FAILED`, where it is shown
   as detail lines, cut to 2 KiB.
 - A merge that hits conflicts is **not** an error. It exits with code 4 and
-  prints the conflicts to stdout (02, `clade merge`).
+  prints the conflicts to stdout (02, `clade merge`). With `--json`, stderr
+  still gets a `MERGE_CONFLICT` object, whose hints say how to resolve or
+  abort.
 
 ## Codes
 

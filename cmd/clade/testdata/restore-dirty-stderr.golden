@@ -1,4 +1,4 @@
 error: DIRTY_WORKSPACE: project apps/sales-dash has 1 uncommitted change
   M src/App.tsx (+1 -2)
-hint: keep them:  clade commit apps/sales-dash -m "<message>"
+hint: keep them:  clade commit apps/sales-dash -m <message>
 hint: drop them:  clade restore apps/sales-dash --rev HEAD --discard

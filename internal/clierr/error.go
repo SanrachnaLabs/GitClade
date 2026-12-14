@@ -2,7 +2,9 @@
 package clierr
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -58,13 +60,73 @@ const (
 
 // Error is safe to print. Cause is retained for errors.Is/As, never printed.
 // Details should contain individual lines; Print also bounds embedded newlines.
+// Data holds the same facts as Details in machine-readable form, for --json:
+// keys are snake_case and values encode as JSON.
 type Error struct {
 	Code      Code
 	Message   string
-	Hints     []string
+	Hints     []Hint
 	Details   []string
+	Data      map[string]any
 	Retryable bool
 	Cause     error
+}
+
+// Hint is one next step. Text is the line printed after "hint: ". Argv, when
+// set, is the clade command that carries the hint out, starting with "clade"
+// and without global flags. An argument in angle brackets, like <message>, is
+// a placeholder for the caller to fill in.
+type Hint struct {
+	Text string
+	Argv []string
+}
+
+// Say is a hint with no command to run.
+func Say(text string) Hint { return Hint{Text: text} }
+
+// Command is a hint that runs clade with args. Its text is label followed by
+// the command line, as in "to abort: clade restore apps/a --rev HEAD --discard".
+func Command(label string, args ...string) Hint {
+	argv := append([]string{"clade"}, args...)
+	return Hint{Text: label + CommandLine(argv...), Argv: argv}
+}
+
+// CommandLine joins argv for a shell, quoting what needs it. Placeholders
+// like <message> stay bare, as they do in usage lines.
+func CommandLine(argv ...string) string {
+	quoted := make([]string, len(argv))
+	for i, arg := range argv {
+		quoted[i] = Quote(arg)
+	}
+	return strings.Join(quoted, " ")
+}
+
+// Quote returns arg as one shell word: bare when it is only letters, digits
+// and ._/-=@:~,+ characters (no leading ~) or a <placeholder>, and
+// single-quoted otherwise.
+func Quote(arg string) string {
+	if isPlaceholder(arg) {
+		return arg
+	}
+	if arg != "" && arg[0] != '~' && strings.IndexFunc(arg, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._/-=@:~,+", r))
+	}) < 0 {
+		return arg
+	}
+	return "'" + strings.ReplaceAll(arg, "'", `'"'"'`) + "'"
+}
+
+func isPlaceholder(arg string) bool {
+	return len(arg) > 2 && arg[0] == '<' && arg[len(arg)-1] == '>' && !strings.ContainsAny(arg[1:len(arg)-1], "<> '\"\n")
+}
+
+// HintTexts returns the text of each hint, in order.
+func (e *Error) HintTexts() []string {
+	texts := make([]string, len(e.Hints))
+	for i, hint := range e.Hints {
+		texts[i] = hint.Text
+	}
+	return texts
 }
 
 func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
@@ -138,7 +200,7 @@ func Print(w io.Writer, err error) {
 		fmt.Fprintf(w, "  %s\n", strings.TrimSuffix(detail, "\r"))
 	}
 	for _, hint := range e.Hints {
-		for _, line := range strings.Split(hint, "\n") {
+		for _, line := range strings.Split(hint.Text, "\n") {
 			fmt.Fprintf(w, "hint: %s\n", strings.TrimSuffix(line, "\r"))
 		}
 	}
@@ -146,4 +208,76 @@ func Print(w io.Writer, err error) {
 
 func singleLine(s string) string {
 	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
+}
+
+// MaxJSONDetails bounds the details list of a JSON error, like the 50 lines
+// of the text form but larger, since a program reads it.
+const MaxJSONDetails = 1000
+
+// JSONError is the error object of --json output: one line on stderr,
+// {"schema":1,"error":{...}}. Fields of Data join code, message and the rest;
+// they never replace them.
+func JSONError(err error, extra map[string]any) any {
+	e := From(err)
+	object := map[string]any{}
+	for key, value := range e.Data {
+		object[key] = value
+	}
+	for key, value := range extra {
+		object[key] = value
+	}
+	object["code"] = e.Code
+	object["message"] = singleLine(e.Message)
+	object["retryable"] = ExitCode(err) == 3 || e.Code == Interrupted
+	object["exit_code"] = ExitCode(err)
+	var details []string
+	for _, detail := range e.Details {
+		for _, line := range strings.Split(detail, "\n") {
+			details = append(details, strings.TrimSuffix(line, "\r"))
+		}
+	}
+	if len(details) > MaxJSONDetails {
+		object["details_omitted"] = len(details) - MaxJSONDetails
+		details = details[:MaxJSONDetails]
+	}
+	if len(details) > 0 {
+		object["details"] = details
+	}
+	hints := make([]jsonHint, len(e.Hints))
+	for i, hint := range e.Hints {
+		hints[i] = jsonHint{Text: hint.Text, Argv: hint.Argv}
+	}
+	object["hints"] = hints
+	return jsonErrorLine{Schema: 1, Error: object}
+}
+
+type jsonHint struct {
+	Text string   `json:"text"`
+	Argv []string `json:"argv,omitempty"`
+}
+
+type jsonErrorLine struct {
+	Schema int            `json:"schema"`
+	Error  map[string]any `json:"error"`
+}
+
+// PrintJSON writes JSONError(err, extra) as one line.
+func PrintJSON(w io.Writer, err error, extra map[string]any) {
+	if err == nil {
+		return
+	}
+	_ = WriteJSON(w, JSONError(err, extra))
+}
+
+// WriteJSON writes value as one line of JSON, leaving <, > and & unescaped
+// so placeholders and paths read as they are.
+func WriteJSON(w io.Writer, value any) error {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return err
+	}
+	_, err := w.Write(buf.Bytes())
+	return err
 }

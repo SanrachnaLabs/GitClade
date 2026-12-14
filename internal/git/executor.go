@@ -148,7 +148,7 @@ func (e *Executor) Run(ctx context.Context, args []string, opts RunOptions) ([]b
 	if errors.As(err, &executableErr) {
 		return stdout.Bytes(), &clierr.Error{
 			Code: clierr.GitUnsupported, Message: "git is unavailable",
-			Hints: []string{"Install git 2.45 or newer and put it on PATH."}, Cause: err,
+			Hints: []clierr.Hint{clierr.Say("Install git 2.45 or newer and put it on PATH.")}, Cause: err,
 		}
 	}
 	return stdout.Bytes(), &clierr.Error{Code: clierr.GitFailed, Message: "could not run git", Cause: err}

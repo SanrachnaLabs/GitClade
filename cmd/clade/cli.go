@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,9 +17,15 @@ type output struct {
 	stdout io.Writer
 	stderr io.Writer
 	quiet  bool
+	// json selects --json output: results are JSON lines on stdout, and
+	// stderr carries only JSON note and error objects.
+	json bool
 }
 
 func (o output) Result(format string, args ...any) { fmt.Fprintf(o.stdout, format, args...) }
+
+// JSON writes one result object, or one record of a list, as a line.
+func (o output) JSON(value any) error { return clierr.WriteJSON(o.stdout, value) }
 
 // Hint writes a next-step line to stderr; unlike notes, -q keeps it.
 func (o output) Hint(format string, args ...any) {
@@ -26,9 +33,14 @@ func (o output) Hint(format string, args ...any) {
 }
 
 func (o output) Note(format string, args ...any) {
-	if !o.quiet {
-		fmt.Fprintf(o.stderr, "note: "+format+"\n", args...)
+	if o.quiet {
+		return
 	}
+	if o.json {
+		_ = clierr.WriteJSON(o.stderr, noteJSON{Schema: schemaVersion, Note: fmt.Sprintf(format, args...)})
+		return
+	}
+	fmt.Fprintf(o.stderr, "note: "+format+"\n", args...)
 }
 
 type app struct {
@@ -43,7 +55,7 @@ func newApp(stdout, stderr io.Writer, getenv func(string) string) *app {
 
 type globalFlags struct {
 	root, actor, session, lockTimeout string
-	quiet, help                       bool
+	quiet, help, json                 bool
 }
 
 func (a *app) globals() (*flag.FlagSet, *globalFlags) {
@@ -61,6 +73,7 @@ func (a *app) globals() (*flag.FlagSet, *globalFlags) {
 	fs.StringVar(&g.lockTimeout, "lock-timeout", g.lockTimeout, "Lock wait duration (CLADE_LOCK_TIMEOUT); non-negative, 0 means do not wait.")
 	fs.BoolVar(&g.quiet, "q", false, "Suppress note: lines; errors and hints remain visible.")
 	fs.BoolVar(&g.quiet, "quiet", false, "Suppress note: lines; errors and hints remain visible.")
+	fs.BoolVar(&g.json, "json", false, "Print results and errors as JSON lines (see clade help).")
 	fs.BoolVar(&g.help, "help", false, "Show help and exit successfully.")
 	fs.BoolVar(&g.help, "h", false, "Show help and exit successfully.")
 	return fs, g
@@ -78,7 +91,7 @@ func (g globalFlags) options() (engine.Options, error) {
 	if err != nil || timeout < 0 {
 		return engine.Options{}, &clierr.Error{
 			Code: clierr.InvalidArgument, Message: "lock timeout must be a non-negative duration",
-			Hints: []string{"Use --lock-timeout 30s (0 means do not wait)."}, Cause: err,
+			Hints: []clierr.Hint{clierr.Say("Use --lock-timeout 30s (0 means do not wait).")}, Cause: err,
 		}
 	}
 	return engine.Options{Root: g.root, Actor: actor, Session: g.session, LockTimeout: timeout}, nil
@@ -89,11 +102,13 @@ func (a *app) run(ctx context.Context, args []string) int {
 		return a.fail(ctx, err, nil)
 	}
 	commands := commandTable()
+	// Errors found while parsing flags must already use the right format.
+	a.json = wantsJSON(args)
 	globalSet, globals := a.globals()
 	if err := globalSet.Parse(args); err != nil {
 		return a.fail(ctx, flagError(err), nil)
 	}
-	a.quiet = globals.quiet
+	a.quiet, a.json = globals.quiet, globals.json
 	if globals.help {
 		a.printHelp(a.stdout, commands)
 		return a.fail(ctx, nil, nil)
@@ -142,7 +157,7 @@ func (a *app) run(ctx context.Context, args []string) int {
 			cmd.values.branchSet = true
 		}
 	})
-	a.quiet = globals.quiet
+	a.quiet, a.json = globals.quiet, globals.json
 	if err != nil {
 		return a.fail(ctx, err, cmd)
 	}
@@ -181,7 +196,7 @@ func (a *app) run(ctx context.Context, args []string) int {
 	if options.Root == "" {
 		return a.fail(ctx, &clierr.Error{
 			Code: clierr.StoreNotFound, Message: "no store root is set",
-			Hints: []string{"Set CLADE_ROOT=/path/to/store, or pass --root /path/to/store."},
+			Hints: []clierr.Hint{clierr.Say("Set CLADE_ROOT=/path/to/store, or pass --root /path/to/store.")},
 		}, cmd)
 	}
 	var store *engine.Store
@@ -218,6 +233,10 @@ func (a *app) fail(ctx context.Context, err error, cmd *command) int {
 	if err == nil {
 		return 0
 	}
+	if a.json {
+		a.failJSON(err, cmd)
+		return clierr.ExitCode(err)
+	}
 	clierr.Print(a.stderr, err)
 	if clierr.IsUsage(err) {
 		if cmd == nil {
@@ -229,6 +248,45 @@ func (a *app) fail(ctx context.Context, err error, cmd *command) int {
 		}
 	}
 	return clierr.ExitCode(err)
+}
+
+// failJSON writes the error object. A usage error also gets the usage line
+// and a hint to read the command's help.
+func (a *app) failJSON(err error, cmd *command) {
+	var extra map[string]any
+	if clierr.IsUsage(err) {
+		e := *clierr.From(err)
+		help := []string{"help"}
+		usage := "clade [global flags] <command> [args] [flags]"
+		if cmd != nil {
+			help = append(help, strings.Fields(cmd.name)...)
+			usage = strings.Join(strings.Fields(cmd.usage), " ")
+		}
+		e.Hints = append(append([]clierr.Hint(nil), e.Hints...), clierr.Command("run for details: ", help...))
+		err = &clierr.UsageError{Cause: &e}
+		extra = map[string]any{"usage": usage}
+	}
+	clierr.PrintJSON(a.stderr, err, extra)
+}
+
+// wantsJSON finds --json among the arguments before they are parsed, so a
+// flag error is reported in the format the caller asked for.
+func wantsJSON(args []string) bool {
+	want := false
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		name, value, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if !strings.HasPrefix(arg, "-") || name != "json" {
+			continue
+		}
+		want = true
+		if hasValue {
+			want, _ = strconv.ParseBool(value)
+		}
+	}
+	return want
 }
 
 func newFlagSet(name string) *flag.FlagSet {

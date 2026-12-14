@@ -35,7 +35,7 @@ func (e *Executor) DeleteRefs(ctx context.Context, deletions []RefDeletion, acto
 		out, lookupErr := e.Run(ctx, []string{"rev-parse", "--verify", "--quiet", d.Ref}, RunOptions{ReadOnly: true, AllowedExitCodes: []int{1}})
 		if lookupErr == nil && strings.TrimSpace(string(out)) != d.Head {
 			return &clierr.Error{Code: clierr.HeadMoved, Message: "branch head moved during delete", Retryable: true,
-				Hints: []string{"Review the current head with clade info, then retry."}, Cause: err}
+				Hints: []clierr.Hint{clierr.Say("Review the current head with clade info, then retry.")}, Cause: err}
 		}
 	}
 	return Failure(err)

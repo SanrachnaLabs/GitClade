@@ -117,8 +117,8 @@ func (s *Store) Restore(ctx context.Context, opts Options, project string, input
 		failure := dirtyWorkspace(project, branch, input.Revision, summary)
 		if merge != nil {
 			failure.Message = "a merge of " + merge.From + " is in progress on " + branchLabel(project, branch)
-			failure.Hints = []string{"finish it:  clade commit " + project + branchArgs(branch) + " -m \"" + MergeSubject(merge.From, branch) + "\"",
-				"abort it:   clade restore " + project + branchArgs(branch) + " --rev " + input.Revision + " --discard"}
+			failure.Hints = []clierr.Hint{branchCommand("finish it:  ", "commit", project, branch, "-m", MergeSubject(merge.From, branch)),
+				branchCommand("abort it:   ", "restore", project, branch, "--rev", input.Revision, "--discard")}
 		}
 		return RestoreResult{}, failure
 	}
@@ -198,20 +198,28 @@ func dirtyWorkspace(project, branch, revision string, summary ChangeSummary) *cl
 	}
 	result := &clierr.Error{Code: clierr.DirtyWorkspace,
 		Message: fmt.Sprintf("%s has %d uncommitted %s", subject, len(summary.Changes), noun),
-		Hints: []string{"keep them:  clade commit " + project + branchArgs(branch) + " -m \"<message>\"",
-			"drop them:  clade restore " + project + branchArgs(branch) + " --rev " + revision + " --discard"}}
-	for _, change := range summary.Changes {
+		Hints: []clierr.Hint{branchCommand("keep them:  ", "commit", project, branch, "-m", "<message>"),
+			branchCommand("drop them:  ", "restore", project, branch, "--rev", revision, "--discard")}}
+	files := make([]map[string]any, 0, min(len(summary.Changes), clierr.MaxJSONDetails))
+	for i, change := range summary.Changes {
+		if i < clierr.MaxJSONDetails {
+			files = append(files, map[string]any{"status": change.Status, "path": change.Path, "added": change.Additions, "removed": change.Deletions, "binary": change.Binary})
+		}
 		line := fmt.Sprintf("%s %s (+%d -%d)", change.Status, change.Path, change.Additions, change.Deletions)
 		if change.Binary {
 			line = fmt.Sprintf("%s %s (binary)", change.Status, change.Path)
 		}
 		result.Details = append(result.Details, line)
 	}
+	result.Data = map[string]any{"files": files}
+	if len(summary.Changes) > len(files) {
+		result.Data["files_omitted"] = len(summary.Changes) - len(files)
+	}
 	return result
 }
 
 func restoreRecovery(project, branch string, err error) error {
 	result := *clierr.From(err)
-	result.Hints = append(append([]string(nil), result.Hints...), "clade restore "+project+branchArgs(branch)+" --rev HEAD --discard")
+	result.Hints = append(append([]clierr.Hint(nil), result.Hints...), branchCommand("", "restore", project, branch, "--rev", "HEAD", "--discard"))
 	return &result
 }

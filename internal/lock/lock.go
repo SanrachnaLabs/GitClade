@@ -103,7 +103,8 @@ func timeoutError(path string, started time.Time, timeout time.Duration) error {
 	return &clierr.Error{
 		Code: clierr.Locked, Message: "could not acquire lock " + path, Retryable: true,
 		Details: []string{"lock: " + path, fmt.Sprintf("waited: %s (timeout %s)", time.Since(started), timeout)},
-		Hints:   []string{"Another clade command holds this lock. Retry in a few seconds or increase --lock-timeout."},
+		Hints:   []clierr.Hint{clierr.Say("Another clade command holds this lock. Retry in a few seconds or increase --lock-timeout.")},
+		Data:    map[string]any{"lock": path, "waited_ms": time.Since(started).Milliseconds(), "timeout_ms": timeout.Milliseconds()},
 	}
 }
 
