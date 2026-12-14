@@ -11,7 +11,7 @@ small apps (internal tools, dashboards, prototypes, generated mini-apps),
 either from scratch or by forking a template.
 
 > **Status: early version.** The commands below work and are tested against
-> real Git, but there is no release yet: build it from source.
+> real Git. Expect changes before 1.0.
 
 ## Why
 
@@ -76,13 +76,46 @@ GitClade keeps one repo but gives every app its own branch:
 
 ## Install
 
+On Linux or macOS (amd64 or arm64):
+
+```bash
+curl -fsSL https://github.com/SanrachnaLabs/GitClade/releases/latest/download/install.sh | sh
+```
+
+The script downloads the right build from the
+[latest release](https://github.com/SanrachnaLabs/GitClade/releases/latest),
+checks its SHA-256 checksum, and installs `clade` into `/usr/local/bin` if
+that's writable, otherwise `~/.local/bin`. It never runs `sudo` itself. Set
+`CLADE_VERSION=v0.1.0` to pin a version, or `CLADE_INSTALL_DIR=<dir>` to pick
+the folder:
+
+```bash
+curl -fsSL https://github.com/SanrachnaLabs/GitClade/releases/latest/download/install.sh | CLADE_VERSION=v0.1.0 CLADE_INSTALL_DIR="$HOME/bin" sh
+```
+
+Or download an archive from the releases page yourself, or use Go:
+
+```bash
+go install github.com/SanrachnaLabs/GitClade/cmd/clade@latest
+```
+
+Or build from source (Go 1.21+):
+
 ```bash
 git clone https://github.com/SanrachnaLabs/GitClade
 cd GitClade
 go build -o clade ./cmd/clade
 ```
 
-Needs Go 1.21+ to build and Git 2.45+ at run time. No other dependencies.
+`clade` needs Git 2.45+ at run time and nothing else. Check what you have with
+`clade version`. On Windows, use WSL2.
+
+Each release has signed build provenance. To check a download came from this
+repository's release workflow:
+
+```bash
+gh attestation verify clade_linux_amd64.tar.gz --repo SanrachnaLabs/GitClade
+```
 
 ## Example
 
@@ -175,6 +208,8 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade cat <app> <file>` / `clade ls <app>` | Read a file or list files at any commit. |
 | `clade restore <app> --rev <commit>` | Go back to an earlier version, recorded as a new commit. |
 | `clade delete <app> --confirm <app>` | Delete an app and all its branches. This is a soft delete, so the history is kept. |
+| `clade deleted` | List deleted apps: when, by whom, and how many branches. |
+| `clade undelete <app>` | Bring a deleted app back with all its branches and uncommitted work (`--at <time>` picks one deletion, `--as <app>` restores under a new name). |
 | `clade branch create <app> <name>` | Start a branch with its own folder (`--from <rev>`, default `@main`; `--meta key=value` notes). |
 | `clade branch list <app>` | List branches: ahead/behind `main`, creator, workspace folder (`--full` for creation details). |
 | `clade branch delete <app> <name> --confirm <name>` | Soft-delete a branch; uncommitted work is kept in a tombstone commit. |
@@ -182,6 +217,7 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade maintain` | Repack and compress the store now (`--full` for maximum compression). Also runs automatically. |
 | `clade stats` | Show the store's size: apps, branches, objects, packs, workspaces and trash. Suggests when to run `maintain`. |
 | `clade verify` | Check the store for problems (missing or orphan workspaces, stale merge states or locks, broken index caches, folders that look like apps). Exits 1 on any error, so a nightly job can alert on it; `--full` also runs `git fsck`. |
+| `clade version` | Show the installed version (also `clade --version`). |
 
 `clade help <command>` (or `--help`) shows every flag with examples.
 
@@ -242,6 +278,9 @@ so they get it right on the first try:
   prints the command to get them back).
 - **Deletes are soft.** A deleted app's history, including its uncommitted
   changes at the time, is kept, and deleting needs `--confirm <name>`.
+  `clade undelete` brings it back. Its folders, ignored files included, stay
+  in the store's trash for 7 days; after that, undelete rebuilds them from
+  history, without ignored files such as `.env`.
 - **Concurrent writers are safe.** Commands on different apps run in parallel.
   Commands on the same app take turns, and `--expected-head` stops an agent
   from building on a commit it hasn't seen.
@@ -313,13 +352,13 @@ should go through `clade`, so its safety checks apply.
 ## Planned for later
 
 - Pulling template updates into apps that were forked from it.
-- Undelete, backup and restore commands.
+- Backup and restore commands.
 
 ## Requirements
 
 - Git 2.45 or newer
-- macOS or Linux, with the store on a local disk
-- Go 1.21 or newer to build
+- macOS or Linux (amd64 or arm64), with the store on a local disk
+- Go 1.21 or newer, only to build from source
 
 ## License
 

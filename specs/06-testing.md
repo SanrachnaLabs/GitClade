@@ -99,6 +99,21 @@ return**.
 - Exit 1 with `STORE_UNHEALTHY` only when an error is found.
 - `EligibleAll` gives the same results as `Eligible` for every ID.
 
+**`deleted` / `undelete`**
+- `deleted` lists project deletions with time, actor and branch count, skips
+  branch-only deletions, and pages with `--prefix` and cursors.
+- `undelete` restores every branch head, every workspace from trash (ignored
+  files included), uncommitted work, a merge in progress and branch creation
+  records, and removes the deleted refs and the trash.
+- With the trash gone, workspaces are rebuilt from the tombstones, executable
+  bits included, with an index cache.
+- `AMBIGUOUS_DELETION` without `--at`; `--at` by whole second, exact
+  fractional time and stamp; `DELETION_NOT_FOUND`.
+- `--as`, and `PROJECT_EXISTS`, `WORKSPACE_EXISTS`, `PROJECT_NESTED` and
+  `PROJECT_PATH_NOT_ALLOWED` at the target.
+- A failed ref transaction puts every workspace and record back in trash and
+  leaves the deleted refs unchanged; a retry then succeeds.
+
 **`list` / `info`**
 - Sorting, `--prefix` and cursor paging across more than one page.
 

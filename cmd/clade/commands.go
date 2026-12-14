@@ -35,7 +35,7 @@ type commandFlags struct {
 	recursive, long, discard, dryRun                   bool
 	noFF, allowConflictMarkers                         bool
 	message, rev, prefix, cursor, path, confirm        string
-	expectedHead, from, to, branch, into               string
+	expectedHead, from, to, branch, into, at, as       string
 	limit, context                                     int
 	offset, maxBytes                                   int64
 	patterns, metadata, paths                          stringList
@@ -123,10 +123,37 @@ changes; info describes the committed project.`,
 a deleted ref. The project path is then free to reuse. --confirm must exactly
 match the project ID. An actor is required.
 
-Use restore to undo changes while keeping the project. There is no undelete
-command in this version; recovery from deleted refs is manual. Data remains
-recoverable until an operator removes it.`,
+Use restore to undo changes while keeping the project. clade deleted lists
+deleted projects and clade undelete brings one back. Workspaces stay in store
+trash for 7 days (clade maintain removes older ones); after that, undelete
+rebuilds them from the tombstone commits, without ignored files.`,
 			examples: []string{"clade delete apps/sales-dash --confirm apps/sales-dash", "clade delete apps/old-app --confirm apps/old-app -m 'Retire old app'"},
+		},
+		{
+			name: "deleted", summary: "List soft-deleted projects that undelete can bring back.",
+			usage: "clade deleted [--prefix <path-prefix>] [--limit <n>] [--cursor <cursor>]", minArgs: 0, maxArgs: 0,
+			description: `List projects removed with clade delete, by project path and then oldest
+deletion first: when each was deleted, by which actor, and how many branches
+it had. A path deleted more than once has one line per deletion; pass its
+DELETED AT time to clade undelete --at. Branches deleted on their own with
+clade branch delete are not listed. Reads refs only and takes no lock.`,
+			examples: []string{"clade deleted", "clade deleted --prefix apps/"},
+		},
+		{
+			name: "undelete", summary: "Bring back a soft-deleted project and all its branches.",
+			usage: "clade undelete <project> [--at <time>] [--as <project>]", minArgs: 1, maxArgs: 1, write: true,
+			description: `Bring back a project removed with clade delete: every branch at the head it
+had, every workspace with the uncommitted changes it had at the time, and any
+merge in progress. Workspaces come back from store trash, ignored files
+included; if the trash copy is gone (clade maintain removes trash after 7
+days), the workspace is rebuilt from its tombstone commit instead, without
+ignored files. No commit is written; the reflog records the undelete.
+
+If the path was deleted more than once, --at picks the deletion: a DELETED AT
+time from clade deleted, or the unixNano suffix of its deleted refs. If the
+path is in use again, --as restores under another project ID, which must be
+eligible like any new project. An actor is required.`,
+			examples: []string{"clade undelete apps/sales-dash", "clade undelete apps/sales-dash --at 2026-12-11T09:20:00Z --as apps/sales-dash-restored"},
 		},
 		{
 			name: "status", summary: "Compare a project's workspace with its head.",
@@ -346,6 +373,16 @@ flight could cause is checked twice before it is reported.`,
 			examples: []string{"clade verify", "clade verify --full"},
 		},
 		{
+			name: "version", summary: "Show the clade version.",
+			usage: "clade version", minArgs: 0, maxArgs: 0,
+			description: `Print one line: the clade version, plus the commit and build date when the
+build recorded them, for example "clade 0.1.0 (commit abc1234, built
+2026-12-12)". Builds made from source without a release tag print "dev" as the
+version. Needs no root or actor and does not run git; use it in bug reports.
+clade --version prints the same line.`,
+			examples: []string{"clade version", "clade --version"},
+		},
+		{
 			name: "help", summary: "Show general help or detailed help for one command.",
 			usage: "clade help [command]", minArgs: 0, maxArgs: 2,
 			description: `Show commands, usage, defaults, limits and examples. Help needs no root
@@ -380,6 +417,10 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 			cmd.handler = runInfo
 		case "delete":
 			cmd.handler = runDelete
+		case "deleted":
+			cmd.handler = runDeleted
+		case "undelete":
+			cmd.handler = runUndelete
 		case "status":
 			cmd.handler = runStatus
 		case "commit":
@@ -430,6 +471,13 @@ func registerFlags(cmd *command) {
 	case "delete":
 		f.StringVar(&v.confirm, "confirm", "", "Required confirmation: must exactly match the project ID.")
 		f.StringVar(&v.message, "m", "Delete project", "Tombstone commit message; 1–16 KiB with a non-empty subject.")
+	case "deleted":
+		f.StringVar(&v.prefix, "prefix", "", "Restrict results to projects whose path starts with this prefix.")
+		f.IntVar(&v.limit, "limit", 100, "Maximum deletions to show; 1–1000.")
+		cursorFlag(f, &v.cursor)
+	case "undelete":
+		f.StringVar(&v.at, "at", "", "Deletion to restore when there are several: a DELETED AT time from clade deleted, or the refs' unixNano stamp.")
+		f.StringVar(&v.as, "as", "", "Restore under this project ID instead of the original one.")
 	case "info":
 		branchFlag(f, &v.branch)
 	case "status":
@@ -524,12 +572,14 @@ func findCommand(commands []*command, name string) *command {
 const globalHelp = `global flags (before or after the command; later flags override earlier flags and environment):
   --root <dir>          Store root (CLADE_ROOT; required except for help).
   --actor <kind>:<id>   Writer (CLADE_ACTOR; required for create, fork, delete,
-                        commit, restore, merge and branch create/delete).
+                        undelete, commit, restore, merge and branch
+                        create/delete).
                         Kind: user, agent or system.
   --session <id>        Optional audit session (CLADE_SESSION; default: unset).
   --lock-timeout <dur>  Lock wait (CLADE_LOCK_TIMEOUT; default: 30s; minimum: 0).
   -q, --quiet           Suppress note: lines; keep errors/hints.
   -h, --help            Show help.
+  --version             Show the clade version.
   Actor IDs and sessions: 1–64 letters, digits, dots, underscores or hyphens.
 
 environment:
@@ -586,7 +636,7 @@ func (a *app) printCommandHelp(w io.Writer, cmd *command) {
 
 func isGlobalFlag(name string) bool {
 	switch name {
-	case "root", "actor", "session", "lock-timeout", "q", "quiet":
+	case "root", "actor", "session", "lock-timeout", "q", "quiet", "version":
 		return true
 	}
 	return false
@@ -616,6 +666,10 @@ func flagPlaceholder(name string) string {
 		return "name"
 	case "pattern":
 		return "line"
+	case "at":
+		return "time"
+	case "as":
+		return "project"
 	}
 	return ""
 }

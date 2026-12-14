@@ -22,7 +22,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── locks/<project>/_b/<branch>.lock      # branch lock
 │   ├── locks/<project>/_n/<first-segment>.lock   # branch name lock (create/delete)
 │   ├── tmp/                            # scratch space for in-flight operations
-│   └── trash/                          # soft-deleted workspaces
+│   └── trash/                          # soft-deleted workspaces, merge states and branch records
 ├── apps/
 │   ├── sales-dash/                     # project "apps/sales-dash", main workspace
 │   └── hr-portal/
@@ -195,7 +195,7 @@ conformance tests (06 §3).
 | Ref | Purpose |
 |---|---|
 | `refs/heads/projects/<project>/_b/<branch>` | A branch head. |
-| `refs/clade/deleted/<project>/_b/<branch>/<unixNano>` | A soft-deleted branch's tombstone commit. |
+| `refs/clade/deleted/<project>/_b/<branch>/<unixNano>` | A soft-deleted branch's tombstone commit. A project deletion is every such ref of one project with one `<unixNano>`, `main` included; `undelete` removes them. |
 
 - **A project exists exactly when `.../<project>/_b/main` exists.**
 - Projects and branches are listed by enumerating `refs/heads/projects/` and
@@ -340,7 +340,7 @@ says who created a branch and why, so the name doesn't have to:
 
 `branch create` writes it (temp, `fsync`, rename) before creating the ref,
 and removes it if the create fails. `branch delete` and `delete` remove it
-after the ref transaction. A record left without a ref (a crash in between)
+after the ref transaction (`delete` keeps them in trash for `undelete`). A record left without a ref (a crash in between)
 is replaced by the next create of that name. `main` has none: the project's
 first commit records its creation. It is not in git, because no commit is
 written when a branch is created, and git's reflog expires. `branch list`
