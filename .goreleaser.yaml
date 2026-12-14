@@ -1,0 +1,53 @@
+# Builds and publishes clade releases. See docs/release-plan.md.
+# Check locally with: goreleaser check && goreleaser release --snapshot --clean
+version: 2
+project_name: clade
+
+builds:
+  - id: clade
+    main: ./cmd/clade
+    binary: clade
+    env:
+      - CGO_ENABLED=0
+    # Windows is not supported: clade uses flock(2) and Unix process groups.
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.version={{ .Version }}
+      - -X main.commit={{ .FullCommit }}
+      - -X main.date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    # No version in the name, so releases/latest/download/<name> always works.
+    name_template: "clade_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+release:
+  github:
+    owner: SanrachnaLabs
+    name: GitClade
+  prerelease: auto
+  extra_files:
+    - glob: ./install.sh

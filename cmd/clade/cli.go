@@ -43,7 +43,7 @@ func newApp(stdout, stderr io.Writer, getenv func(string) string) *app {
 
 type globalFlags struct {
 	root, actor, session, lockTimeout string
-	quiet, help                       bool
+	quiet, help, version              bool
 }
 
 func (a *app) globals() (*flag.FlagSet, *globalFlags) {
@@ -63,6 +63,7 @@ func (a *app) globals() (*flag.FlagSet, *globalFlags) {
 	fs.BoolVar(&g.quiet, "quiet", false, "Suppress note: lines; errors and hints remain visible.")
 	fs.BoolVar(&g.help, "help", false, "Show help and exit successfully.")
 	fs.BoolVar(&g.help, "h", false, "Show help and exit successfully.")
+	fs.BoolVar(&g.version, "version", false, "Show the clade version and exit successfully.")
 	return fs, g
 }
 
@@ -99,6 +100,10 @@ func (a *app) run(ctx context.Context, args []string) int {
 		return a.fail(ctx, nil, nil)
 	}
 	remaining := globalSet.Args()
+	if globals.version && len(remaining) == 0 {
+		a.Result("%s\n", versionLine())
+		return a.fail(ctx, nil, nil)
+	}
 	if len(remaining) == 0 {
 		return a.fail(ctx, clierr.Usage("a command is required"), nil)
 	}
@@ -150,8 +155,16 @@ func (a *app) run(ctx context.Context, args []string) int {
 		a.printCommandHelp(a.stdout, cmd)
 		return a.fail(ctx, nil, cmd)
 	}
+	if globals.version {
+		a.Result("%s\n", versionLine())
+		return a.fail(ctx, nil, cmd)
+	}
 	if len(positional) < cmd.minArgs || len(positional) > cmd.maxArgs {
 		return a.fail(ctx, clierr.Usage("wrong number of arguments for "+cmd.name), cmd)
+	}
+	if cmd.name == "version" {
+		a.Result("%s\n", versionLine())
+		return a.fail(ctx, nil, cmd)
 	}
 	if cmd.name == "help" {
 		if len(positional) == 0 {

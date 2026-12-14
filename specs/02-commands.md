@@ -42,7 +42,7 @@ clade [global flags] <command> [args] [flags]
 | Projects | `create`, `fork`, `list`, `info`, `delete` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
-| Help | `help [command]` |
+| Help | `help [command]`, `version` |
 
 ---
 

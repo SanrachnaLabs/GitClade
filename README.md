@@ -11,7 +11,7 @@ small apps (internal tools, dashboards, prototypes, generated mini-apps),
 either from scratch or by forking a template.
 
 > **Status: early version.** The commands below work and are tested against
-> real Git, but there is no release yet: build it from source.
+> real Git. Expect changes before 1.0.
 
 ## Why
 
@@ -76,13 +76,46 @@ GitClade keeps one repo but gives every app its own branch:
 
 ## Install
 
+On Linux or macOS (amd64 or arm64):
+
+```bash
+curl -fsSL https://github.com/SanrachnaLabs/GitClade/releases/latest/download/install.sh | sh
+```
+
+The script downloads the right build from the
+[latest release](https://github.com/SanrachnaLabs/GitClade/releases/latest),
+checks its SHA-256 checksum, and installs `clade` into `/usr/local/bin` if
+that's writable, otherwise `~/.local/bin`. It never runs `sudo` itself. Set
+`CLADE_VERSION=v0.1.0` to pin a version, or `CLADE_INSTALL_DIR=<dir>` to pick
+the folder:
+
+```bash
+curl -fsSL https://github.com/SanrachnaLabs/GitClade/releases/latest/download/install.sh | CLADE_VERSION=v0.1.0 CLADE_INSTALL_DIR="$HOME/bin" sh
+```
+
+Or download an archive from the releases page yourself, or use Go:
+
+```bash
+go install github.com/SanrachnaLabs/GitClade/cmd/clade@latest
+```
+
+Or build from source (Go 1.21+):
+
 ```bash
 git clone https://github.com/SanrachnaLabs/GitClade
 cd GitClade
 go build -o clade ./cmd/clade
 ```
 
-Needs Go 1.21+ to build and Git 2.45+ at run time. No other dependencies.
+`clade` needs Git 2.45+ at run time and nothing else. Check what you have with
+`clade version`. On Windows, use WSL2.
+
+Each release has signed build provenance. To check a download came from this
+repository's release workflow:
+
+```bash
+gh attestation verify clade_linux_amd64.tar.gz --repo SanrachnaLabs/GitClade
+```
 
 ## Example
 
@@ -180,6 +213,7 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade branch delete <app> <name> --confirm <name>` | Soft-delete a branch; uncommitted work is kept in a tombstone commit. |
 | `clade merge <app> <branch>` | Merge a branch into `main` (or `--into <branch>`): fast-forward, merge commit, or conflicts to resolve. |
 | `clade maintain` | Repack and compress the store now (`--full` for maximum compression). Also runs automatically. |
+| `clade version` | Show the installed version (also `clade --version`). |
 
 `clade help <command>` (or `--help`) shows every flag with examples.
 
@@ -317,8 +351,8 @@ should go through `clade`, so its safety checks apply.
 ## Requirements
 
 - Git 2.45 or newer
-- macOS or Linux, with the store on a local disk
-- Go 1.21 or newer to build
+- macOS or Linux (amd64 or arm64), with the store on a local disk
+- Go 1.21 or newer, only to build from source
 
 ## License
 
