@@ -427,3 +427,27 @@ func TestConcurrentEvaluations(t *testing.T) {
 	wg.Wait()
 	assertClean(t, store)
 }
+
+func TestEligibleAllMatchesEligible(t *testing.T) {
+	store := newStore(t, "apps/*/\nf1/**/\n!f1/shared/\nf1/shared/x/\n!apps/old/\n")
+	ids := []string{"apps/a", "apps/old", "f1/shared/x", "f1/shared/x/y", "f1/other/x", "other/a", "apps/a", "f1"}
+	all, err := EligibleAll(context.Background(), store, ids)
+	if err != nil || len(all) != len(ids) {
+		t.Fatalf("EligibleAll = %v, %v", all, err)
+	}
+	for i, id := range ids {
+		one, err := Eligible(context.Background(), store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(one, all[i]) {
+			t.Errorf("%s: EligibleAll %+v, Eligible %+v", id, all[i], one)
+		}
+	}
+	if none, err := EligibleAll(context.Background(), store, nil); err != nil || none != nil {
+		t.Fatalf("empty = %v, %v", none, err)
+	}
+	if _, err := EligibleAll(context.Background(), store, []string{"apps/a", "Bad"}); err == nil || clierr.From(err).Code != clierr.InvalidProjectID {
+		t.Fatalf("invalid ID = %v", err)
+	}
+}

@@ -11,7 +11,10 @@ import (
 
 type ObjectStats struct {
 	Loose, Packs int64
-	Bytes        int64
+	// InPack counts packed objects; Loose + InPack is every object.
+	InPack int64
+	// Bytes is LooseBytes + PackBytes.
+	Bytes, LooseBytes, PackBytes int64
 }
 
 func (e *Executor) ObjectStats(ctx context.Context) (ObjectStats, error) {
@@ -31,12 +34,14 @@ func (e *Executor) ObjectStats(ctx context.Context) (ObjectStats, error) {
 		}
 		values[key] = n
 	}
-	for _, key := range []string{"count", "packs", "size", "size-pack"} {
+	for _, key := range []string{"count", "in-pack", "packs", "size", "size-pack"} {
 		if _, ok := values[key]; !ok {
 			return ObjectStats{}, fmt.Errorf("missing object statistic %s", key)
 		}
 	}
-	return ObjectStats{Loose: values["count"], Packs: values["packs"], Bytes: (values["size"] + values["size-pack"]) * 1024}, nil
+	return ObjectStats{Loose: values["count"], InPack: values["in-pack"], Packs: values["packs"],
+		LooseBytes: values["size"] * 1024, PackBytes: values["size-pack"] * 1024,
+		Bytes: (values["size"] + values["size-pack"]) * 1024}, nil
 }
 
 func (e *Executor) Maintain(ctx context.Context, full bool) error {

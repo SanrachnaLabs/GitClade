@@ -103,6 +103,7 @@ For content errors, the detail lines list the offending paths.
 | `UNSUPPORTED_FORMAT` | `clade.json` has an unknown format version |
 | `GIT_UNSUPPORTED` | git is missing or older than 2.45 |
 | `GIT_FAILED` | git exited with an unexpected error. The detail lines show git's stderr. |
+| `STORE_UNHEALTHY` | `verify` found at least one error-severity issue. The issues are on stdout. |
 | `INTERNAL` | An invariant was broken. This is a bug and should be reported. |
 
 ## Atomicity guarantee for errors

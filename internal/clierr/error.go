@@ -53,7 +53,9 @@ const (
 	UnsupportedFormat Code = "UNSUPPORTED_FORMAT"
 	GitUnsupported    Code = "GIT_UNSUPPORTED"
 	GitFailed         Code = "GIT_FAILED"
-	Internal          Code = "INTERNAL"
+	// StoreUnhealthy is verify finding at least one error-severity issue.
+	StoreUnhealthy Code = "STORE_UNHEALTHY"
+	Internal       Code = "INTERNAL"
 )
 
 // Error is safe to print. Cause is retained for errors.Is/As, never printed.

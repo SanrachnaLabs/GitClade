@@ -86,7 +86,7 @@ func TestUsageErrors(t *testing.T) {
 		{"--root"}, {"commit", "apps/demo", "-m"}, {"cat", "apps/demo"},
 		{"list", "--root"}, {"branch"}, {"branch", "rename"}, {"branch", "create", "apps/demo"},
 		{"branch", "delete", "apps/demo"}, {"branch", "list"}, {"merge"}, {"merge", "apps/demo"},
-		{"verify"}, {"stats"},
+		{"verify", "extra"}, {"verify", "--bogus"}, {"stats", "extra"}, {"stats", "--full"},
 		{"maintain", "extra"}, {"maintain", "--prune=now"}, {"maintain", "--expire=1.day.ago"},
 		{"status", "apps/demo", "-b"}, {"fork", "apps/a", "apps/b", "-b", "main"},
 		{"merge", "apps/demo", "x", "--bogus"}, {"help", "branch"},

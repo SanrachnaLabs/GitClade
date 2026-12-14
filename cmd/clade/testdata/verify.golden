@@ -1,0 +1,5 @@
+error    missing_workspace     apps/sales-dash@region-filter  .store/branches/apps/sales-dash/_b/region-filter; recreate it: clade restore apps/sales-dash -b region-filter --rev HEAD --discard
+warning  orphan_project_dir    apps/new-thing                 has .clade-pending, left by an interrupted create or fork
+warning  orphan_workspace      apps/hr-portal@old-idea        .store/branches/apps/hr-portal/_b/old-idea has no branch
+info     untracked_candidate   apps/legacy-crm                eligible by folder (line 3 "apps/**/")
+1 error, 2 warnings, 1 info

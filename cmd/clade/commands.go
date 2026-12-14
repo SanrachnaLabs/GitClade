@@ -317,6 +317,35 @@ CLADE_AUTO_MAINTAIN=0 to disable it. Automatic failures appear only as notes.`,
 			examples: []string{"clade maintain", "clade maintain --full"},
 		},
 		{
+			name: "stats", summary: "Show store size figures for capacity planning.",
+			usage: "clade stats", minArgs: 0, maxArgs: 0,
+			description: `Show how many projects, branches, deleted projects and branches and merges
+in progress the store holds; its object count, pack and loose object sizes;
+the tracked files at every branch head (what the workspaces hold, ignored
+files aside); and what store trash holds. Notes suggest clade maintain when
+loose objects pass 6700, or maintain --full when packs pass 50. Reads only and
+takes no lock; with writers running, figures are a snapshot over a short time.`,
+			examples: []string{"clade stats"},
+		},
+		{
+			name: "verify", summary: "Check the store for problems without repairing them.",
+			usage: "clade verify [--full]", minArgs: 0, maxArgs: 0,
+			description: `Check refs, workspaces, merge states, index caches, ref locks and the
+project layout, printing one line per issue (severity, kind, subject, detail)
+and then a summary. Exit 1 (STORE_UNHEALTHY) if any issue is an error, else 0,
+so a nightly job can alert on the exit code. Warnings and info never fail.
+
+Errors: missing_workspace, nested_projects, stale_ref_lock,
+invalid_pattern_file, fsck. Warnings: orphan_workspace, orphan_project_dir,
+stale_merge_state, corrupt_index. Info: project_excluded, untracked_candidate
+(at most 100 listed). --full also runs git fsck --connectivity-only, which
+reads every object and is slow on a large store.
+
+Verify never repairs anything and takes no lock. A finding that a write in
+flight could cause is checked twice before it is reported.`,
+			examples: []string{"clade verify", "clade verify --full"},
+		},
+		{
 			name: "help", summary: "Show general help or detailed help for one command.",
 			usage: "clade help [command]", minArgs: 0, maxArgs: 2,
 			description: `Show commands, usage, defaults, limits and examples. Help needs no root
@@ -335,6 +364,10 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 		switch cmd.name {
 		case "maintain":
 			cmd.handler = runMaintain
+		case "stats":
+			cmd.handler = runStats
+		case "verify":
+			cmd.handler = runVerify
 		case "init":
 			cmd.handler = runInit
 		case "create":
@@ -379,6 +412,8 @@ func registerFlags(cmd *command) {
 	switch cmd.name {
 	case "maintain":
 		f.BoolVar(&v.full, "full", false, "Recompress all objects; preserve unreachable objects younger than two weeks.")
+	case "verify":
+		f.BoolVar(&v.full, "full", false, "Also run git fsck --connectivity-only (slow on large stores).")
 	case "init":
 		f.Var(&v.patterns, "pattern", "Folder pattern ending in /; repeatable (default: apps/*/ when none given).")
 	case "create":

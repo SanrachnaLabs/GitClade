@@ -78,18 +78,35 @@ Every other command opens the store first, and fails with `STORE_NOT_FOUND`,
 ```text
 projects:           1243
 branches:           2010
+deleted projects:   12
 deleted branches:   88
 merges in progress: 3
 objects:            412093 (loose 1204)
 packs:              6, 312.4 MiB
 loose:              4.1 MiB
-workspaces:         2.1 GiB (tracked files at heads)
+workspaces:         2.1 GiB in 381204 files (tracked files at heads)
+trash:              4 entries, 96.0 MiB
 ```
+
+- Reads only and takes no lock. With writers running, the figures are a
+  snapshot taken over a short time, not one instant.
+- `deleted projects` counts project deletions (deleted refs of `main`);
+  `deleted branches` counts every deleted ref.
+- `merges in progress` counts merge state files.
+- `objects`, `packs` and `loose` come from `git count-objects -v`; sizes are
+  disk usage.
+- `workspaces` sums the tracked files at every branch head (`ls-tree -r -l`,
+  each distinct head once, at most 8 git processes at a time). It is what the
+  workspaces hold without ignored files such as `node_modules`.
+- `trash` is the entries in `.store/trash` and the bytes of their files.
+- A `note:` suggests `clade maintain` above 6700 loose objects (the automatic
+  maintenance threshold), and `clade maintain --full` above 50 packs.
 
 ### `clade verify [--full]`
 
-`--full` also runs `git fsck --connectivity-only`, which is slow. Prints one
-line per issue, then a summary:
+`--full` also runs `git fsck --connectivity-only --no-dangling`, which reads
+every object and is slow. Prints one line per issue (severity, kind, subject,
+detail), sorted by severity, kind and subject, then a summary:
 
 ```text
 error    missing_workspace     apps/hr-portal@old-idea     .store/branches/apps/hr-portal/_b/old-idea
@@ -102,18 +119,29 @@ info     inner_marker          f1/y                     f1/y/data/index.json is 
 2 errors, 2 warnings, 4 info
 ```
 
-Exit code 1 if there is any `error`, otherwise 0. `verify` only reports
-problems; it never repairs them.
+Exit code 1 if there is any `error`, otherwise 0: stdout has the issues and
+the summary, and stderr has `error: STORE_UNHEALTHY: verify found <n>
+errors`. Warnings and info never fail. `verify` only reports problems; it
+never repairs them, and it takes no lock. A write running at the same time
+can look like a problem for a moment (a workspace renamed just before its ref
+transaction), so a finding about a ref, a workspace or a merge state is
+checked a second time against freshly read refs before it is reported.
+
+This version supports folder patterns only (01 §2), so the marker kinds
+(`blocked_candidate`, `marker_missing`, `inner_marker`, and candidates
+"eligible by marker") can't occur yet; the table keeps them for when marker
+patterns are built. Kinds past their listing limit are counted in the
+summary and shown as one `… and <n> more not listed` line.
 
 | Kind | Severity | Meaning |
 |---|---|---|
-| `missing_workspace` | error | A branch ref exists but its workspace directory doesn't. |
-| `orphan_workspace` | warning | A branch workspace exists under `.store/branches/` with no ref. |
+| `missing_workspace` | error | A branch ref exists but its workspace directory doesn't (or its path goes through a symlink). The detail gives the `restore --rev HEAD --discard` that recreates it. |
+| `orphan_workspace` | warning | A folder under `.store/branches/<project>/_b/` is neither a live branch's workspace nor a group of live branches. |
 | `orphan_project_dir` | warning | A folder has a `.clade-pending` file, left by an interrupted `create` or `fork`. |
 | `blocked_candidate` | warning | A folder is selected by a marker but contains an existing project, so it can't become one (the marker was added after the inner project was created). |
 | `stale_merge_state` | warning | A merge state file exists for a branch that no longer exists, or whose head doesn't match it. |
-| `corrupt_index` | warning | An index cache can't be read. It is rebuilt on next use. |
-| `stale_ref_lock` | error | A reftable lock file is older than 10 minutes. |
+| `corrupt_index` | warning | A live branch's index cache has a bad header, version or trailing checksum. It is rebuilt on next use. |
+| `stale_ref_lock` | error | A `*.lock` file in `repo.git/reftable/` is older than 10 minutes. |
 | `nested_projects` | error | Two projects nest. This can only happen if refs were edited by hand. |
 | `project_excluded` | info | An existing project is no longer eligible under `.cladeprojects` because the rules changed. |
 | `marker_missing` | info | A project was created through a marker (per its `Clade-Eligible-By` trailer) and that marker file is gone. The project keeps working. |
