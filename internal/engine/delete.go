@@ -152,6 +152,16 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 	if err := os.Remove(s.IndexPath(project)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		result.Notes = append(result.Notes, "project deleted; could not remove index cache "+s.IndexPath(project))
 	}
+	// Merge states and branch creation records go to trash with the
+	// workspaces, so undelete can bring them back. Branch names can't start
+	// with a dot, so these names never clash with a branch's workspace.
+	for _, kept := range []string{"merges", "branch-created"} {
+		dir := filepath.Join(s.Root, ".store", kept, filepath.FromSlash(project), "_b")
+		if err := os.Rename(dir, filepath.Join(container, "."+kept)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			// Not kept is only a lesser undelete; removal still follows.
+			result.Notes = append(result.Notes, "project deleted; could not keep "+dir+" in trash")
+		}
+	}
 	for _, dir := range []string{
 		filepath.Join(s.Root, ".store", "indexes", filepath.FromSlash(project), "_b"),
 		filepath.Join(s.Root, ".store", "merges", filepath.FromSlash(project), "_b"),

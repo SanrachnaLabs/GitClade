@@ -1,0 +1,3 @@
+error: PROJECT_EXISTS: project apps/sales-dash already exists
+  head: b3e8549aaeea7483fb8a9a8caaf7cd6867187984
+hint: Restore it under another ID: clade undelete apps/sales-dash --at 2026-12-11T09:22:00Z --as apps/sales-dash-restored

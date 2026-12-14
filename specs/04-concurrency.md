@@ -42,8 +42,8 @@ All locks are **`flock(2)` advisory locks** on files under `.store/locks/`.
 
 | Lock | File | Modes | Taken by |
 |---|---|---|---|
-| Creation | `_create.lock` | exclusive | `create`, `fork` and `delete`, only across the nesting check and the ref creation or deletion |
-| Project | `<project>/_p.lock` | shared / exclusive | Shared: every branch-level write. Exclusive: `create`, `fork`, `delete`. |
+| Creation | `_create.lock` | exclusive | `create`, `fork`, `delete` and `undelete`, only across the nesting check and the ref creation or deletion |
+| Project | `<project>/_p.lock` | shared / exclusive | Shared: every branch-level write. Exclusive: `create`, `fork`, `delete`, `undelete`. |
 | Branch | `<project>/_b/<branch>.lock` | exclusive | Every workspace command on that branch |
 | Branch name | `<project>/_n/<first-segment>.lock` | exclusive | `branch create` and `branch delete`, so `agent` and `agent/x` can't be created or removed at the same time |
 | Maintenance | `_maintenance.lock` | exclusive, no waiting | `maintain` |
@@ -76,6 +76,7 @@ Every ref write states the value it expects to replace:
 | `commit` / `restore` / `merge` | `update-ref <branch> <new> <P>` |
 | `branch delete` | transaction: `create <deleted-ref> <head or tombstone>`, then `delete <branch> <P>` |
 | `delete` | one transaction covering every branch: create the deleted ref and delete the head |
+| `undelete` | one transaction covering every branch: create the head (must not exist) and delete the deleted ref, checked against the tombstone |
 
 The locks make a CAS failure impossible between `clade` processes. CAS is
 the second line of defence against anything that skips `clade`, such as an
@@ -135,6 +136,7 @@ documented command. **The ref update is always the commit point.**
 | `fork` | build in `.store/tmp/x` with `.clade-pending` → rename into place → CAS create → remove `.clade-pending` | If before the rename: garbage in `tmp/`, removed by `maintain` after 24 h. If after: the same as `create`. If the CAS fails: the folder is removed. |
 | `branch create` | build in tmp → rename into `.store/branches/...` → ref transaction | An orphan branch workspace. Harmless: the next `branch create` with that name replaces it, and `verify` reports it. |
 | `branch delete` / `delete` | stage → tombstones → rename into trash → ref transaction | If the transaction fails, the renames are undone. On a kill between the rename and the transaction: `missing_workspace`, with the files in `trash/`. Recovery is manual (operator README). |
+| `undelete` | rebuild missing workspaces in `tmp/` → move workspaces and records out of trash → ref transaction | If the transaction fails, every move is undone. On a kill between the moves and the transaction, the folders are in place but the deleted refs are unchanged, so a retry stops at `WORKSPACE_EXISTS`: move each folder back to `trash/<project>-<stamp>/<branch>` and run it again. |
 
 - **Index cache:** a kill can leave a half-written `<branch>.index.lock`. Git
   refuses to write while it exists. Because only the branch-lock holder
