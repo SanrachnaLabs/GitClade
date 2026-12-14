@@ -208,6 +208,8 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade cat <app> <file>` / `clade ls <app>` | Read a file or list files at any commit. |
 | `clade restore <app> --rev <commit>` | Go back to an earlier version, recorded as a new commit. |
 | `clade delete <app> --confirm <app>` | Delete an app and all its branches. This is a soft delete, so the history is kept. |
+| `clade deleted` | List deleted apps: when, by whom, and how many branches. |
+| `clade undelete <app>` | Bring a deleted app back with all its branches and uncommitted work (`--at <time>` picks one deletion, `--as <app>` restores under a new name). |
 | `clade branch create <app> <name>` | Start a branch with its own folder (`--from <rev>`, default `@main`; `--meta key=value` notes). |
 | `clade branch list <app>` | List branches: ahead/behind `main`, creator, workspace folder (`--full` for creation details). |
 | `clade branch delete <app> <name> --confirm <name>` | Soft-delete a branch; uncommitted work is kept in a tombstone commit. |
@@ -274,6 +276,9 @@ so they get it right on the first try:
   prints the command to get them back).
 - **Deletes are soft.** A deleted app's history, including its uncommitted
   changes at the time, is kept, and deleting needs `--confirm <name>`.
+  `clade undelete` brings it back. Its folders, ignored files included, stay
+  in the store's trash for 7 days; after that, undelete rebuilds them from
+  history, without ignored files such as `.env`.
 - **Concurrent writers are safe.** Commands on different apps run in parallel.
   Commands on the same app take turns, and `--expected-head` stops an agent
   from building on a commit it hasn't seen.
@@ -345,7 +350,7 @@ should go through `clade`, so its safety checks apply.
 ## Planned for later
 
 - Pulling template updates into apps that were forked from it.
-- Undelete, backup and restore commands.
+- Backup and restore commands.
 - Store-wide `stats` and `verify` commands.
 
 ## Requirements

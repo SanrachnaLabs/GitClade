@@ -1,0 +1,4 @@
+error: AMBIGUOUS_DELETION: project apps/sales-dash was deleted 2 times
+  --at 2026-12-11T09:22:00Z  deleted by agent:builder-7, 2 branches
+  --at 2026-12-11T09:24:00Z  deleted by agent:builder-7, 1 branch
+hint: Pick one with --at, for example the newest: clade undelete apps/sales-dash --at 2026-12-11T09:24:00Z

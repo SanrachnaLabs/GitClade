@@ -38,6 +38,7 @@ type Store struct {
 	nestedWalkHook func()
 	// Failure-injection boundaries; tests still execute real git operations.
 	beforeDeleteRefs       func()
+	beforeUndeleteRefs     func()
 	beforeRestoreWorkspace func()
 }
 
