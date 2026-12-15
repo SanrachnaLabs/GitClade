@@ -286,6 +286,10 @@ vercel) shrink only 1.5–2×, mostly because their images and lockfiles differ.
 Each commit runs 7 short git processes, so with dozens of agents at once the
 limit is CPU, not locking.
 
+To measure at agent-fleet scale (10,000 projects, 500 concurrent agents,
+50,000 commits, random SIGKILLs) against independent repos, worktrees and a
+monorepo, see [benchmarks/extreme](benchmarks/extreme/README.md).
+
 ## FAQ
 
 **Why not git submodules or worktrees?**
