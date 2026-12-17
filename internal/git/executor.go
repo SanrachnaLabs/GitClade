@@ -81,6 +81,49 @@ func Failure(err error) error {
 // Run passes argv directly to git. Callers must validate user-derived refs and
 // revisions, and put user-derived paths after --. No shell is involved.
 func (e *Executor) Run(ctx context.Context, args []string, opts RunOptions) ([]byte, error) {
+	for attempt := 0; ; attempt++ {
+		out, err := e.run(ctx, args, opts)
+		var commandErr *CommandError
+		if attempt == objectDirRetries || !errors.As(err, &commandErr) || !objectDirRemoved(commandErr) || !rewindStdin(opts.Stdin) {
+			return out, err
+		}
+		timer := time.NewTimer(time.Duration(attempt+1) * 5 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return out, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+// objectDirRetries bounds how often Run repeats a command that lost the race
+// described at objectDirRemoved.
+const objectDirRetries = 5
+
+// objectDirRemoved reports git failing to create a loose object because
+// maintenance (repack -d, prune) removed the empty objects/xx directory in the
+// instant after git created it. Git retries the mkdir only once. Nothing was
+// written, so running the command again is safe.
+func objectDirRemoved(err *CommandError) bool {
+	return strings.Contains(err.Stderr, "unable to create temporary file: No such file or directory")
+}
+
+// rewindStdin makes stdin readable again from the start, and reports whether
+// the command can be run twice. No stdin, or one that can seek, can.
+func rewindStdin(stdin io.Reader) bool {
+	if stdin == nil {
+		return true
+	}
+	seeker, ok := stdin.(io.Seeker)
+	if !ok {
+		return false
+	}
+	_, err := seeker.Seek(0, io.SeekStart)
+	return err == nil
+}
+
+func (e *Executor) run(ctx context.Context, args []string, opts RunOptions) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
