@@ -1,12 +1,15 @@
 # 05 — CLI Conventions
 
 GitClade ships as one binary, `clade`. Its users are AI agents and scripts
-running it from a shell, plus humans. There is no library API, no JSON
-mode and no server. Whatever drives the agent (MCP, HTTP, a workbench backend)
-is outside this project and just runs `clade`.
+running it from a shell, plus humans, and backends that call it as a
+program. There is no library API and no server. Whatever drives the agent
+(MCP, HTTP, a workbench backend) is outside this project and just runs
+`clade`.
 
-The output is **plain text designed to be read by an agent**. It is stable and
-documented here and in 02. Changing it is a breaking change.
+The default output is **plain text designed to be read by an agent**. It is
+stable and documented here and in 02. Changing it is a breaking change.
+Programs pass `--json` instead (§7) and parse the result with a JSON parser
+alone.
 
 ## 1. Global flags and environment
 
@@ -17,6 +20,7 @@ documented here and in 02. Changing it is a breaking change.
 | `--session <id>` | `CLADE_SESSION` | Optional session ID, recorded in commits. |
 | `--lock-timeout <dur>` | `CLADE_LOCK_TIMEOUT` | How long to wait for a lock. Default `30s`. |
 | `-q, --quiet` | | Suppress `note:` lines. Errors and hints are still printed. |
+| `--json` | | Print results, notes and errors as JSON lines (§7). `--json=false` turns it off again. Help stays text. |
 | `--version` | | Print the version line (same as `clade version`) and exit 0. |
 
 - `kind` is `user`, `agent` or `system`. `id` and the session ID match
@@ -37,6 +41,8 @@ Line prefixes on stderr:
 - `error: <CODE>: <message>` is the first line of every failure.
 - `hint: <text>` gives the next step, usually as an exact, copy-pasteable
   `clade` command with the caller's own project, branch and flags filled in.
+  Arguments are shell-quoted where needed. An argument in angle brackets,
+  like `<message>`, is a placeholder to fill in.
 - `note: <text>` is non-fatal information: truncation, more pages, a
   skipped binary file. It is suppressed by `-q`.
 - Indented lines after `error:` carry details, such as file lists, at most 50
@@ -74,7 +80,7 @@ error: DIRTY_WORKSPACE: branch main of apps/sales-dash has 3 uncommitted changes
   M src/App.tsx
   A src/chart.tsx
   D src/old.ts
-hint: keep them:  clade commit apps/sales-dash -m "<message>"
+hint: keep them:  clade commit apps/sales-dash -m <message>
 hint: drop them:  clade restore apps/sales-dash --rev HEAD~2 --discard
 $ echo $?
 1
@@ -140,3 +146,107 @@ examples:
    changes requires `--discard`. Preview with `--dry-run`.
 8. **Audit by default.** Every write records the actor and session in the
    commit trailers, shown by `log --full`.
+
+## 7. JSON output
+
+`--json` is a global flag, so it works before the command or among its
+arguments, like `-q`. It changes only the format: the command does the same
+work and exits with the same code (§3).
+
+### Streams
+
+| Stream | Contains |
+|---|---|
+| stdout | One JSON object per line (NDJSON). A command with one result prints one line. `list`, `log`, `ls` and `branch list` print one line per item; when there is another page, the last line is `{"schema":1,"next_cursor":"…"}`. Pass that value to `--cursor`. |
+| stderr | `{"schema":1,"note":"…"}` lines (dropped by `-q`), and on failure one final `{"schema":1,"error":{…}}` line. |
+
+Notes that describe the result, such as more pages, a truncated window or
+files left out of a patch, are fields of the result instead, so a program
+never needs stderr when the exit code is 0 or 4.
+
+### Stability
+
+- Every top-level object has `"schema": 1`. Within schema 1, fields are only
+  ever **added**: none is renamed, removed or changes type. A program must
+  ignore fields it doesn't know. A breaking change would bump `schema`.
+- Optional fields are left out when they don't apply (for example
+  `forked_from` of a project that isn't a fork). Lists that can be empty are
+  printed as `[]`.
+- Keys are `snake_case`. SHAs are full (40 hex characters, 64 for SHA-256
+  stores). Times are RFC 3339 UTC strings. Counts and sizes are numbers.
+- Strings are UTF-8. Paths, project IDs and messages are given verbatim,
+  never quoted or shortened. Bytes that aren't valid UTF-8 (only possible in
+  a `diff` patch) become U+FFFD; `cat` uses base64 instead (below).
+- Help (`clade help`, `--help`) stays text even with `--json`.
+
+### Errors
+
+```json
+{"schema":1,"error":{"code":"DIRTY_WORKSPACE","message":"project apps/sales-dash has 1 uncommitted change","retryable":false,"exit_code":1,
+ "details":["M src/App.tsx (+2 -1)"],
+ "files":[{"status":"M","path":"src/App.tsx","added":2,"removed":1,"binary":false}],
+ "hints":[{"text":"keep them:  clade commit apps/sales-dash -m <message>","argv":["clade","commit","apps/sales-dash","-m","<message>"]},
+          {"text":"drop them:  clade restore apps/sales-dash --rev HEAD --discard","argv":["clade","restore","apps/sales-dash","--rev","HEAD","--discard"]}]}}
+```
+
+(Shown on several lines here; it is one line.)
+
+| Field | Meaning |
+|---|---|
+| `code`, `message` | As in text mode (03). |
+| `retryable`, `exit_code` | Whether the same command may succeed later (exit 3 or 130), and the process's exit code. |
+| `details` | The detail lines of text mode, at most 1000, with `details_omitted` counting the rest. Left out when there are none. |
+| `hints` | Always present, possibly `[]`. Each has `text`, the `hint:` line, and `argv` when the hint is a command. `argv` starts with `"clade"` and has no global flags: add your own `--root`, `--actor` and so on. An element in angle brackets, like `"<message>"`, is a placeholder; everything else can be run as is, with no shell quoting. |
+| `usage` | Usage errors (exit 2) only: the command's usage line. |
+
+Some codes add fields with the same facts as their detail lines:
+
+| Code | Fields |
+|---|---|
+| `DIRTY_WORKSPACE` | `files`: `{status, path, added, removed, binary}`, at most 1000, then `files_omitted`. |
+| `HEAD_MOVED` | `expected`, `head` (full SHAs). |
+| `LOCKED` | `lock` (path), `waited_ms`, `timeout_ms`. |
+| `PROJECT_EXISTS` | `head`. |
+| `PROJECT_NESTED` | `existing_project`. |
+| `BRANCH_EXISTS` | `head`, `workspace` (when the branch is not `main`). |
+| `MERGE_IN_PROGRESS` | `merging` (branch), `merging_commit`, `started_at`, `started_by`. |
+| `UNRESOLVED_CONFLICTS`, `SYMLINK_NOT_ALLOWED`, `INVALID_PATH` (workspace names), `TOO_MANY_FILES`, `FILE_TOO_LARGE`, `NESTED_REPOSITORY` | `paths`. |
+| `IGNORED_FILES_IN_THE_WAY` | `paths` (at most 20), `paths_omitted`, `workspace`. |
+| `AMBIGUOUS_REVISION` | `candidates` (SHAs). |
+| `MERGE_CONFLICT` | None; the conflicts are in the result on stdout. The exit code is 4. |
+
+### Results
+
+A *change list* is these fields, inside the result object:
+`files_changed`, `added`, `removed` (complete totals), `changes` (a list of
+`{status, path, added, removed, binary}`) and `changes_omitted` when
+`changes` stops early, at the same limit as the text output. A *branch* is
+`{name, head, workspace, updated, ahead, ahead_capped, behind, behind_capped,
+merging, created}`: `ahead` and `behind` count commits against main, and are
+left out for main; past 1000 they stay at 1000 and `ahead_capped` or
+`behind_capped` is `true`. `created` is `{at, actor, session, from,
+from_commit, meta}`, `meta` being an object of the `--meta` notes.
+
+| Command | Fields |
+|---|---|
+| `init` | `root`, `patterns`. |
+| `create` | `project`, `branch` (`main`), `head`, `workspace`, `notes`. |
+| `fork` | As `create`, plus `forked_from`: `{project, branch, commit}`. |
+| `list` | Per project: `project`, `head`, `branches` (count), `updated`. Then `next_cursor`. |
+| `info` | `project`, `branch`, `workspace`, `head`, `updated`, `forked_from`, `workspace_missing`, `branches` (a list of branches, main first), and `hints` with the command that recreates a missing workspace. |
+| `delete` | `project`, `branches`: `{branch, ref, tombstone, trash}` for each, `notes`. |
+| `deleted` | Per deletion: `project`, `deleted_at`, `actor` (left out when unknown), `branches`: `{branch, ref, tombstone}` for each. Then `next_cursor`. |
+| `undelete` | `project` (the restored ID), `source` (the deleted ID), `deleted_at`, `actor`, `head`, `workspace`, `branches`: `{branch, head, workspace, uncommitted, rebuilt}` for each, `notes`. |
+| `status` | `project`, `branch`, `head`, `state` (`clean` or `dirty`), a change list cut at `--limit`, and while a merge is in progress `merging`: `{from, from_commit, base, started_at, started_by, conflicts: [{path, kind}], unresolved: [paths]}` with `hints` to finish or abort it. |
+| `commit` | `project`, `branch`, `committed` (`false` for nothing to commit), `head`, `previous`, `merged`: `{branch, commit}` when it finished a merge, a change list cut at 1000, `notes`. |
+| `log` | Per commit: `sha`, `parents`, `time`, `actor`, `session`, `op`, `branch`, `subject`, `body` (the rest of the message), `meta`, and by operation `forked_from` `{project, branch, commit}`, `restored_from` (SHA) or `merged_from` `{branch, commit}`. With `--stat`, a change list. `--full` changes nothing: JSON always has every field. Then `next_cursor`. |
+| `diff` | `from`, `to` (a SHA or `WORKSPACE`), a change list, `patch` with `--patch`, and `patch_omitted`: the paths cut from the patch by `--max-bytes`. |
+| `cat` | `path`, `size`, `offset`, `end`, `truncated` (continue with `--offset <end>`), `binary`, and unless a binary file was left out (no `--binary`), `encoding` and `content`. `encoding` is `utf-8` when the bytes are valid UTF-8 and `base64` otherwise. |
+| `ls` | Per entry: `path` (no trailing `/`), `type` (`blob`, `tree` or `commit`), `mode`, `sha`, `size` (files only), `executable`. `-l` changes nothing. Then `next_cursor`. |
+| `restore` | `project`, `branch`, `target`, `outcome` (`already_at`, `restored`: a new commit, or `reset`: the workspace went back to the head without a commit), `dry_run`, `new_commit`, `head` (the branch's head afterwards; unchanged by a dry run), a change list, `merge_aborted`, `discarded_tree` and `recover` (the command that gets the discarded files back). |
+| `branch create` | `project`, `branch`, `head`, `workspace`. |
+| `branch list` | Per branch: `project` and a branch. `--full` changes nothing. |
+| `branch delete` | `project`, `branch`, `merged`, `ref`, `tombstone`, `trash`, `notes`. |
+| `merge` | `project`, `from`, `into`, `from_commit`, `outcome` (`up_to_date`, `fast_forward`, `merged` or `conflict`), `dry_run`, `previous`, `head`, a change list for a fast-forward or merge, and for a conflict `conflicts`: `[{path, kind, message}]` and `workspace`. A conflict exits 4, with the `MERGE_CONFLICT` error object on stderr. |
+| `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `duration_ms`. |
+| `version` | `version` (`dev` when the build recorded none), `commit` and `date` when recorded, and `line`, the text output. `--version` prints the same. |

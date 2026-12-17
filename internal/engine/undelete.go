@@ -408,7 +408,7 @@ func parseDeletionTime(at string) (deletionMatch, error) {
 	when, err := time.Parse(time.RFC3339Nano, at)
 	if err != nil {
 		return nil, &clierr.Error{Code: clierr.InvalidArgument, Message: "invalid --at " + strconv.Quote(at),
-			Hints: []string{"Use a DELETED AT time from clade deleted, such as 2026-12-11T09:20:00Z."}, Cause: err}
+			Hints: []clierr.Hint{clierr.Say("Use a DELETED AT time from clade deleted, such as 2026-12-11T09:20:00Z.")}, Cause: err}
 	}
 	if !strings.Contains(at, ".") { // whole seconds, as clade deleted prints them
 		return func(d Deletion) bool { return d.At.Truncate(time.Second).Equal(when) }, nil
@@ -433,10 +433,10 @@ func (s *Store) findDeletion(ctx context.Context, project, at string, match dele
 		return candidates[0], nil
 	case len(candidates) == 0 && at == "":
 		return Deletion{}, &clierr.Error{Code: clierr.DeletionNotFound, Message: "no deleted project " + project,
-			Hints: []string{"clade deleted lists the deleted projects."}}
+			Hints: []clierr.Hint{clierr.Say("clade deleted lists the deleted projects.")}}
 	case len(candidates) == 0:
 		return Deletion{}, &clierr.Error{Code: clierr.DeletionNotFound, Message: "project " + project + " was not deleted at " + at,
-			Hints: []string{"clade deleted --prefix " + project + " lists its deletions."}}
+			Hints: []clierr.Hint{clierr.Say("clade deleted --prefix " + project + " lists its deletions.")}}
 	}
 	failure := &clierr.Error{Code: clierr.AmbiguousDeletion, Message: fmt.Sprintf("project %s was deleted %d times", project, len(candidates))}
 	for _, d := range candidates {
@@ -447,7 +447,7 @@ func (s *Store) findDeletion(ctx context.Context, project, at string, match dele
 		failure.Details = append(failure.Details, fmt.Sprintf("--at %s  deleted by %s, %s", d.At.Format(time.RFC3339Nano), d.Actor, branches))
 	}
 	newest := candidates[len(candidates)-1]
-	failure.Hints = []string{"Pick one with --at, for example the newest: clade undelete " + project + " --at " + newest.At.Format(time.RFC3339Nano)}
+	failure.Hints = []clierr.Hint{clierr.Say("Pick one with --at, for example the newest: clade undelete " + project + " --at " + newest.At.Format(time.RFC3339Nano))}
 	return Deletion{}, failure
 }
 
@@ -459,9 +459,9 @@ func undeleteDestinationError(err error, source, target string, d Deletion) erro
 		return err
 	}
 	wrapped := *e
-	wrapped.Hints = []string{"Restore it under another ID: clade undelete " + source + " --at " + d.At.Format(time.RFC3339Nano) + " --as " + target + "-restored"}
+	wrapped.Hints = []clierr.Hint{clierr.Say("Restore it under another ID: clade undelete " + source + " --at " + d.At.Format(time.RFC3339Nano) + " --as " + target + "-restored")}
 	if e.Code == clierr.WorkspaceExists {
-		wrapped.Hints = append([]string{"Or move the folder " + filepath.ToSlash(target) + " out of the way and run the command again."}, wrapped.Hints...)
+		wrapped.Hints = append([]clierr.Hint{clierr.Say("Or move the folder " + filepath.ToSlash(target) + " out of the way and run the command again.")}, wrapped.Hints...)
 	}
 	return &wrapped
 }

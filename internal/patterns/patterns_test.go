@@ -301,8 +301,8 @@ func TestEligible(t *testing.T) {
 					t.Fatalf("missing no-match explanation: %s", e.Message)
 				}
 				for _, pattern := range got.Includes {
-					if !strings.Contains(e.Hints[0], pattern) {
-						t.Fatalf("missing include %q in hint %q", pattern, e.Hints[0])
+					if !strings.Contains(e.Hints[0].Text, pattern) {
+						t.Fatalf("missing include %q in hint %q", pattern, e.Hints[0].Text)
 					}
 				}
 			}
@@ -327,7 +327,7 @@ func TestInvalidFile(t *testing.T) {
 				t.Fatal("invalid pattern accepted")
 			}
 			e := clierr.From(err)
-			if e.Code != clierr.InvalidPatternFile || !strings.Contains(e.Message, markerReason) || !strings.Contains(e.Message, fmt.Sprintf("line %d", tc.line)) || !strings.Contains(e.Hints[0], fmt.Sprintf("Fix line %d", tc.line)) {
+			if e.Code != clierr.InvalidPatternFile || !strings.Contains(e.Message, markerReason) || !strings.Contains(e.Message, fmt.Sprintf("line %d", tc.line)) || !strings.Contains(e.Hints[0].Text, fmt.Sprintf("Fix line %d", tc.line)) {
 				t.Fatalf("invalid pattern error = %+v", e)
 			}
 			assertClean(t, store)
@@ -347,7 +347,7 @@ func TestInvalidFile(t *testing.T) {
 				}
 			}
 			_, err := Eligible(context.Background(), store, "apps/a")
-			if err == nil || clierr.From(err).Code != clierr.InvalidPatternFile || !strings.Contains(clierr.From(err).Message, path+" line 0") || len(clierr.From(err).Hints) == 0 {
+			if err == nil || clierr.From(err).Code != clierr.InvalidPatternFile || !strings.Contains(clierr.From(err).Message, path+" line 0") || len(clierr.From(err).HintTexts()) == 0 {
 				t.Fatalf("unreadable file = %v", err)
 			}
 			if !unreadable && !errors.Is(err, os.ErrNotExist) {

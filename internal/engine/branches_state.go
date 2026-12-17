@@ -36,6 +36,20 @@ func selectBranch(branch string) (string, error) {
 
 // branchArgs renders "-b <branch>" for hints, or nothing for main, so hints
 // stay exactly copy-pasteable.
+// branchFlag is branchArgs as arguments: nil for main.
+func branchFlag(branch string) []string {
+	if branch == "" || branch == MainBranch {
+		return nil
+	}
+	return []string{"-b", branch}
+}
+
+// branchCommand is the hint "<label>clade <verb> <project> [-b <branch>] <rest>".
+func branchCommand(label, verb, project, branch string, rest ...string) clierr.Hint {
+	args := append(append([]string{verb, project}, branchFlag(branch)...), rest...)
+	return clierr.Command(label, args...)
+}
+
 func branchArgs(branch string) string {
 	if branch == "" || branch == MainBranch {
 		return ""
@@ -87,7 +101,7 @@ func (s *Store) requireWorkspace(project, branch string) error {
 		info, err := os.Lstat(path)
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || (err == nil && !info.IsDir() && info.Mode()&os.ModeSymlink == 0) {
 			return &clierr.Error{Code: clierr.WorkspaceMissing, Message: "workspace is missing for " + branchLabel(project, branch),
-				Hints: []string{"clade restore " + project + branchArgs(branch) + " --rev HEAD --discard"}}
+				Hints: []clierr.Hint{branchCommand("", "restore", project, branch, "--rev", "HEAD", "--discard")}}
 		}
 		if err != nil {
 			return storeIOError("inspect workspace", path, err)
@@ -144,7 +158,7 @@ func (s *Store) readMergeState(project, branch string) (*MergeState, error) {
 	var state MergeState
 	if err := json.Unmarshal(data, &state); err != nil || state.From == "" || state.FromCommit == "" || state.Base == "" {
 		return nil, &clierr.Error{Code: clierr.Internal, Message: "merge state file is corrupt: " + path,
-			Hints: []string{"Abort the merge: clade restore " + project + branchArgs(branch) + " --rev HEAD --discard"}, Cause: err}
+			Hints: []clierr.Hint{branchCommand("Abort the merge: ", "restore", project, branch, "--rev", "HEAD", "--discard")}, Cause: err}
 	}
 	return &state, nil
 }
@@ -179,7 +193,8 @@ func (s *Store) loadMergeState(ctx context.Context, project, branch, head string
 	}
 	return nil, &clierr.Error{Code: clierr.Internal, Message: "merge state for " + branchLabel(project, branch) + " does not match its head",
 		Details: []string{"merge base: " + state.Base, "head: " + head},
-		Hints:   []string{"Abort the merge: clade restore " + project + branchArgs(branch) + " --rev HEAD --discard"}}
+		Data:    map[string]any{"merge_base": state.Base, "head": head},
+		Hints:   []clierr.Hint{branchCommand("Abort the merge: ", "restore", project, branch, "--rev", "HEAD", "--discard")}}
 }
 
 // writeMergeState is atomic: temp file, fsync, rename.

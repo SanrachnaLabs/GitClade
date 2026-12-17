@@ -32,7 +32,7 @@ func ParseActor(value string) (Actor, error) {
 	if !found || (kind != "user" && kind != "agent" && kind != "system") || !identityID.MatchString(id) {
 		return Actor{}, &clierr.Error{
 			Code: clierr.InvalidArgument, Message: "actor must be kind:id with kind user, agent or system",
-			Hints: []string{"Use --actor agent:builder-7; IDs contain 1–64 letters, digits, dots, underscores or hyphens."},
+			Hints: []clierr.Hint{clierr.Say("Use --actor agent:builder-7; IDs contain 1–64 letters, digits, dots, underscores or hyphens.")},
 		}
 	}
 	return Actor{Kind: kind, ID: id}, nil
@@ -61,7 +61,7 @@ func (o Options) RequireActor() error {
 	if o.Actor.String() == "" {
 		return &clierr.Error{
 			Code: clierr.ActorRequired, Message: "an actor is required for this write",
-			Hints: []string{"export CLADE_ACTOR=agent:<your-id>, or pass --actor agent:<your-id>."},
+			Hints: []clierr.Hint{clierr.Say("export CLADE_ACTOR=agent:<your-id>, or pass --actor agent:<your-id>.")},
 		}
 	}
 	_, err := ParseActor(o.Actor.String())

@@ -93,6 +93,14 @@ func runLog(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		for _, entry := range page.Entries {
+			if err := inv.output.JSON(newLogEntryJSON(entry, v.stat)); err != nil {
+				return err
+			}
+		}
+		return nextPageJSON(inv.output, page.NextCursor)
+	}
 	actorWidth, opWidth := 0, 0
 	for _, entry := range page.Entries {
 		if n := utf8.RuneCountInString(logActor(entry.Commit)); n > actorWidth {
@@ -151,6 +159,14 @@ func runDiff(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		out := diffJSON{Schema: schemaVersion, From: result.From, To: result.To, summaryJSON: newSummaryJSON(result.Summary, len(result.Summary.Changes)), PatchOmitted: result.Omitted}
+		if v.patch {
+			patch := string(result.Patch)
+			out.Patch = &patch
+		}
+		return inv.output.JSON(out)
+	}
 	to := result.To
 	if to != "WORKSPACE" {
 		to = to[:12]
@@ -187,6 +203,9 @@ func runCat(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		return inv.output.JSON(newCatJSON(inv.args[1], v.offset, result))
+	}
 	if result.BinaryNotice {
 		inv.output.Result("binary file, %d bytes; use --binary to print it\n", result.Size)
 		return nil
@@ -216,6 +235,14 @@ func runLS(ctx context.Context, inv invocation) error {
 	page, err := inv.store.LS(ctx, inv.args[0], engine.LSOptions{Branch: v.branch, Revision: v.rev, Path: path, Cursor: v.cursor, Recursive: v.recursive, Limit: v.limit})
 	if err != nil {
 		return err
+	}
+	if inv.output.json {
+		for _, entry := range page.Entries {
+			if err := inv.output.JSON(newLSEntryJSON(entry)); err != nil {
+				return err
+			}
+		}
+		return nextPageJSON(inv.output, page.NextCursor)
 	}
 	width := 1
 	for _, entry := range page.Entries {

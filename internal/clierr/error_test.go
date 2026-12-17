@@ -14,14 +14,14 @@ func TestPrint(t *testing.T) {
 	err := &Error{
 		Code: DirtyWorkspace, Message: "apps/demo has uncommitted changes",
 		Details: []string{"M src/app.go", "A src/new.go"},
-		Hints:   []string{"clade commit apps/demo -m '<message>'", "clade restore apps/demo --rev HEAD --discard"},
+		Hints:   []Hint{Command("", "commit", "apps/demo", "-m", "<message>"), Command("", "restore", "apps/demo", "--rev", "HEAD", "--discard")},
 		Cause:   cause,
 	}
 	var out bytes.Buffer
 	Print(&out, fmt.Errorf("wrapped: %w", err))
 	want := "error: DIRTY_WORKSPACE: apps/demo has uncommitted changes\n" +
 		"  M src/app.go\n  A src/new.go\n" +
-		"hint: clade commit apps/demo -m '<message>'\n" +
+		"hint: clade commit apps/demo -m <message>\n" +
 		"hint: clade restore apps/demo --rev HEAD --discard\n"
 	if out.String() != want {
 		t.Fatalf("output:\n%s\nwant:\n%s", out.String(), want)
@@ -39,7 +39,7 @@ func TestDetailLimit(t *testing.T) {
 				details = append(details, fmt.Sprintf("file-%d", i))
 			}
 			var out bytes.Buffer
-			Print(&out, &Error{Code: InvalidPath, Message: "invalid paths", Details: details, Hints: []string{"fix them"}})
+			Print(&out, &Error{Code: InvalidPath, Message: "invalid paths", Details: details, Hints: []Hint{Say("fix them")}})
 			wantLines := count
 			if wantLines > 50 {
 				wantLines = 51
@@ -88,7 +88,7 @@ func TestExitCode(t *testing.T) {
 }
 
 func TestMergeConflictPrintsOnlyHints(t *testing.T) {
-	err := &Error{Code: MergeConflict, Message: "unused", Hints: []string{"resolve, then commit"}}
+	err := &Error{Code: MergeConflict, Message: "unused", Hints: []Hint{Say("resolve, then commit")}}
 	var out strings.Builder
 	Print(&out, err)
 	if out.String() != "hint: resolve, then commit\n" || ExitCode(err) != 4 {

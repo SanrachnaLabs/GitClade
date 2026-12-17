@@ -170,12 +170,13 @@ func rebuildIndex(ctx context.Context, executor *git.Executor, index, head strin
 }
 
 func contentError(code clierr.Code, message string, paths []string, hint string) error {
+	data := map[string]any{"paths": append([]string(nil), paths...)}
 	for i, path := range paths {
 		if strings.ContainsAny(path, "\n\t") {
 			paths[i] = strconv.Quote(path)
 		}
 	}
-	return &clierr.Error{Code: code, Message: message, Details: paths, Hints: []string{hint}}
+	return &clierr.Error{Code: code, Message: message, Details: paths, Data: data, Hints: []clierr.Hint{clierr.Say(hint)}}
 }
 
 // storeIgnoreRules are the rule files that override every .gitignore: the
@@ -253,22 +254,25 @@ func (s *Store) checkNestedRepositories(ctx context.Context, project, branch str
 // main is the project ID itself.
 func nestedRepositoryError(project string, paths []string) error {
 	result := &clierr.Error{Code: clierr.NestedRepository, Message: "workspace of " + project + " contains nested repositories"}
+	folders := make([]string, len(paths))
 	for i, path := range paths {
 		folder := project
 		if path != "." {
 			folder += "/" + path
 		}
+		folders[i] = folder
 		if strings.ContainsAny(folder, "\n\t") {
 			folder = strconv.Quote(folder)
 		}
 		result.Details = append(result.Details, folder)
 		if i < 3 {
-			result.Hints = append(result.Hints, "Delete "+folder+"/.git (projects can't contain git repositories).")
+			result.Hints = append(result.Hints, clierr.Say("Delete "+folder+"/.git (projects can't contain git repositories)."))
 		}
 	}
 	if len(paths) > 3 {
-		result.Hints = append(result.Hints, fmt.Sprintf("Delete the .git paths in the other %d folders listed above, too.", len(paths)-3))
+		result.Hints = append(result.Hints, clierr.Say(fmt.Sprintf("Delete the .git paths in the other %d folders listed above, too.", len(paths)-3)))
 	}
+	result.Data = map[string]any{"paths": folders}
 	return result
 }
 

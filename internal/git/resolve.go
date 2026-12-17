@@ -36,7 +36,7 @@ func (e *Executor) ResolveRevision(ctx context.Context, project string, heads He
 		branchHead, ok := heads.Branches[rev.Branch]
 		if !ok {
 			return "", &clierr.Error{Code: clierr.BranchNotFound, Message: fmt.Sprintf("branch %s of project %s does not exist", rev.Branch, project),
-				Hints: []string{"clade branch list " + project}}
+				Hints: []clierr.Hint{clierr.Command("", "branch", "list", project)}}
 		}
 		start = branchHead
 		if rev.N == 0 {
@@ -69,11 +69,11 @@ func (e *Executor) resolveCandidates(ctx context.Context, project string, heads 
 	}
 	switch len(reachable) {
 	case 0:
-		return "", &clierr.Error{Code: clierr.RevisionNotFound, Message: fmt.Sprintf("revision %q is not reachable in project %s", value, project), Hints: []string{"clade log " + project}}
+		return "", &clierr.Error{Code: clierr.RevisionNotFound, Message: fmt.Sprintf("revision %q is not reachable in project %s", value, project), Hints: []clierr.Hint{clierr.Command("", "log", project)}}
 	case 1:
 		return reachable[0], nil
 	default:
-		return "", &clierr.Error{Code: clierr.AmbiguousRevision, Message: fmt.Sprintf("revision %q matches several commits in project %s", value, project), Details: reachable, Hints: []string{"Use more characters of the SHA."}}
+		return "", &clierr.Error{Code: clierr.AmbiguousRevision, Message: fmt.Sprintf("revision %q matches several commits in project %s", value, project), Details: reachable, Data: map[string]any{"candidates": reachable}, Hints: []clierr.Hint{clierr.Say("Use more characters of the SHA.")}}
 	}
 }
 

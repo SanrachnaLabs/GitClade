@@ -73,6 +73,6 @@ func ParseRevision(value string, allowWorkspace bool) (Revision, error) {
 	}
 	return Revision{}, &clierr.Error{
 		Code: clierr.InvalidRevision, Message: fmt.Sprintf("revision %q: %s", value, reason),
-		Hints: []string{hint},
+		Hints: []clierr.Hint{clierr.Say(hint)},
 	}
 }

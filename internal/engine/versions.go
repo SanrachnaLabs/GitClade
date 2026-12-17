@@ -133,9 +133,10 @@ func (s *Store) Commit(ctx context.Context, opts Options, project string, input 
 		if len(unresolved) > 0 {
 			return CommitResult{}, &clierr.Error{Code: clierr.UnresolvedConflicts,
 				Message: "conflicted files of " + branchLabel(project, branch) + " still contain conflict markers", Details: unresolved,
-				Hints: []string{"Remove the <<<<<<< ||||||| ======= >>>>>>> markers, then commit again.",
-					"If such a line is real content, commit with --allow-conflict-markers.",
-					"To abort the merge: clade restore " + project + branchArgs(branch) + " --rev HEAD --discard"}}
+				Data: map[string]any{"paths": unresolved},
+				Hints: []clierr.Hint{clierr.Say("Remove the <<<<<<< ||||||| ======= >>>>>>> markers, then commit again."),
+					clierr.Say("If such a line is real content, commit with --allow-conflict-markers."),
+					branchCommand("To abort the merge: ", "restore", project, branch, "--rev", "HEAD", "--discard")}}
 		}
 	}
 	tree, err := s.stage(ctx, project, branch, head)
@@ -184,6 +185,7 @@ func headMoved(project, branch, expected, head string) error {
 	}
 	return &clierr.Error{Code: clierr.HeadMoved, Message: subject, Retryable: true,
 		Details: []string{"expected: " + expected, "head: " + head},
-		Hints: []string{"clade diff " + project + branchArgs(branch) + " --from " + expected + " --to " + head,
-			"Retry with --expected-head " + head + "."}}
+		Data:    map[string]any{"expected": expected, "head": head},
+		Hints: []clierr.Hint{branchCommand("", "diff", project, branch, "--from", expected, "--to", head),
+			clierr.Say("Retry with --expected-head " + head + ".")}}
 }

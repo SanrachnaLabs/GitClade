@@ -543,6 +543,7 @@ const globalHelp = `global flags (before or after the command; later flags overr
   --session <id>        Optional audit session (CLADE_SESSION; default: unset).
   --lock-timeout <dur>  Lock wait (CLADE_LOCK_TIMEOUT; default: 30s; minimum: 0).
   -q, --quiet           Suppress note: lines; keep errors/hints.
+  --json                Print JSON instead of text (help stays text).
   -h, --help            Show help.
   --version             Show the clade version.
   Actor IDs and sessions: 1–64 letters, digits, dots, underscores or hyphens.
@@ -552,6 +553,11 @@ environment:
                         (default: enabled above 6700 estimated loose objects).
 
 Results go to stdout; errors, hints and notes go to stderr. No color or progress.
+With --json, stdout has one JSON object per line: the result, or one per list
+item and then {"next_cursor": ...} when there is more. stderr has JSON notes
+and, on failure, one {"error": ...} object with code, message, details and
+hints, each hint with the argv of its command. Every object has "schema": 1;
+later versions only add fields.
 Exit codes: 0 success, 1 error, 2 usage, 3 retryable (LOCKED or HEAD_MOVED),
 4 merge stopped with conflicts (resolve and commit, or abort),
 130 interrupted (INTERRUPTED; retryable).
@@ -601,7 +607,7 @@ func (a *app) printCommandHelp(w io.Writer, cmd *command) {
 
 func isGlobalFlag(name string) bool {
 	switch name {
-	case "root", "actor", "session", "lock-timeout", "q", "quiet", "version":
+	case "root", "actor", "session", "lock-timeout", "q", "quiet", "json", "version":
 		return true
 	}
 	return false
@@ -647,6 +653,9 @@ func runInit(ctx context.Context, inv invocation) error {
 	patterns := []string(inv.flags.patterns)
 	if len(patterns) == 0 {
 		patterns = []string{engine.DefaultPattern}
+	}
+	if inv.output.json {
+		return inv.output.JSON(initJSON{Schema: schemaVersion, Root: store.Root, Patterns: patterns})
 	}
 	inv.output.Result("initialized store at %s\npatterns: %s\n", store.Root, strings.Join(patterns, " "))
 	return nil

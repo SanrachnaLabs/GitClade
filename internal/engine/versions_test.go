@@ -153,8 +153,8 @@ func TestStatusNestedRepositories(t *testing.T) {
 			_, err := s.Status(context.Background(), projectOptions(), p.Project)
 			wantCode(t, err, clierr.NestedRepository)
 			want := "Delete apps/bad/sub/.git (projects can't contain git repositories)."
-			if !reflect.DeepEqual(clierr.From(err).Hints, []string{want}) {
-				t.Fatalf("hint = %v", clierr.From(err).Hints)
+			if !reflect.DeepEqual(clierr.From(err).HintTexts(), []string{want}) {
+				t.Fatalf("hint = %v", clierr.From(err).HintTexts())
 			}
 			if (walks == 0) != committed {
 				t.Fatalf("diagnostic walks = %d, committed=%v", walks, committed)
@@ -240,7 +240,7 @@ func TestVersionErrorsAndLocks(t *testing.T) {
 	expected := strings.Repeat("f", 40)
 	_, err = s.Commit(ctx, projectOptions(), p.Project, CommitOptions{Message: "Stale", ExpectedHead: expected})
 	wantCode(t, err, clierr.HeadMoved)
-	if clierr.ExitCode(err) != 3 || !reflect.DeepEqual(clierr.From(err).Details, []string{"expected: " + expected, "head: " + p.Head}) || clierr.From(err).Hints[0] != "clade diff "+p.Project+" --from "+expected+" --to "+p.Head || !strings.Contains(clierr.From(err).Hints[1], "--expected-head "+p.Head) {
+	if clierr.ExitCode(err) != 3 || !reflect.DeepEqual(clierr.From(err).Details, []string{"expected: " + expected, "head: " + p.Head}) || clierr.From(err).Hints[0].Text != "clade diff "+p.Project+" --from "+expected+" --to "+p.Head || !strings.Contains(clierr.From(err).Hints[1].Text, "--expected-head "+p.Head) {
 		t.Fatalf("HEAD_MOVED = %+v", clierr.From(err))
 	}
 	if indexBefore != readFile(t, s.IndexPath(p.Project)) {
@@ -283,7 +283,7 @@ func TestVersionErrorsAndLocks(t *testing.T) {
 			_, err = s.Status(ctx, projectOptions(), p.Project)
 		}
 		wantCode(t, err, clierr.WorkspaceMissing)
-		if clierr.From(err).Hints[0] != "clade restore "+p.Project+" --rev HEAD --discard" {
+		if clierr.From(err).Hints[0].Text != "clade restore "+p.Project+" --rev HEAD --discard" {
 			t.Fatalf("missing workspace hint = %v", err)
 		}
 	}
