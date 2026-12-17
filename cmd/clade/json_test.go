@@ -110,6 +110,7 @@ func TestJSONEveryCommand(t *testing.T) {
 	check("deleted", 0, "deleted")
 	check("undelete", 0, "undelete", "templates/sales")
 	check("version", 0, "version")
+	check("verify", 0, "verify")
 
 	// Sizes and durations of maintenance vary, so check its shape only.
 	code, out, stderr := run("--json", "maintain")
@@ -118,6 +119,13 @@ func TestJSONEveryCommand(t *testing.T) {
 		t.Fatalf("maintain = %d, %q, %q", code, out, stderr)
 	}
 	covered["maintain"] = true
+	// Object and byte counts depend on the git version, so check stats' shape only.
+	code, out, stderr = run("--json", "stats")
+	stats := jsonLines(t, out)
+	if code != 0 || stderr != "" || len(stats) != 1 || stats[0]["projects"] != float64(2) || stats[0]["deleted_branches"] != float64(1) || stats[0]["objects"].(map[string]any)["loose"] == nil || stats[0]["workspace_files"] == nil {
+		t.Fatalf("stats = %d, %q, %q", code, out, stderr)
+	}
+	covered["stats"] = true
 	code, out, stderr = runCLI(context.Background(), []string{"--json", "--root", filepath.Join(t.TempDir(), "s"), "init"}, nil)
 	if init := jsonLines(t, out); code != 0 || stderr != "" || !reflect.DeepEqual(init[0]["patterns"], []any{"apps/*/"}) {
 		t.Fatalf("init = %d, %q, %q", code, out, stderr)

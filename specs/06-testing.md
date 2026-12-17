@@ -82,6 +82,23 @@ return**.
 - The deleted refs exist, and the path can be reused immediately.
 - Deleted objects survive `maintain`.
 
+**`stats` / `verify`**
+- `stats` counts projects, branches, deleted projects and branches, merges in
+  progress, tracked workspace files and bytes at heads, and trash; object
+  counts change after `maintain`.
+- A clean store verifies with no issues, with and without `--full`.
+- Each kind is reported with the right severity and subject:
+  `missing_workspace` (main and branch), `orphan_workspace` (next to a live
+  branch group, a whole orphan group, a project with no refs),
+  `orphan_project_dir`, `stale_merge_state` (missing branch, moved head; a
+  merge in progress is not reported), `corrupt_index` (garbage and a flipped
+  checksum byte), `stale_ref_lock` (old, not fresh), `nested_projects`,
+  `project_excluded`, `untracked_candidate` (outermost only, never inside
+  workspaces, `node_modules` or dot-folders, at most 100 listed),
+  `invalid_pattern_file`, and `fsck` with `--full` only.
+- Exit 1 with `STORE_UNHEALTHY` only when an error is found.
+- `EligibleAll` gives the same results as `Eligible` for every ID.
+
 **`deleted` / `undelete`**
 - `deleted` lists project deletions with time, actor and branch count, skips
   branch-only deletions, and pages with `--prefix` and cursors.

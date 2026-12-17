@@ -112,42 +112,73 @@ type Result struct {
 }
 
 func Eligible(ctx context.Context, store Store, projectID string) (Result, error) {
-	if err := ctx.Err(); err != nil {
+	results, err := EligibleAll(ctx, store, []string{projectID})
+	if err != nil {
 		return Result{}, err
 	}
-	if err := validate.ProjectID(projectID); err != nil {
-		return Result{}, err
+	return results[0], nil
+}
+
+// EligibleAll evaluates many project IDs against one reading of the pattern
+// file, with a single git process. Results are in the order of projectIDs.
+func EligibleAll(ctx context.Context, store Store, projectIDs []string) ([]Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range projectIDs {
+		if err := validate.ProjectID(id); err != nil {
+			return nil, err
+		}
+	}
+	if len(projectIDs) == 0 {
+		return nil, nil
 	}
 	root := store.StoreRoot()
 	file, err := Read(filepath.Join(root, ".cladeprojects"))
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
-	segments := strings.Split(projectID, "/")
-	candidates := make([]string, len(segments))
-	for i := range segments {
-		candidates[i] = strings.Join(segments[:i+1], "/") + "/"
+	// Every ancestor of every ID is a candidate, each evaluated once.
+	index := map[string]int{}
+	var candidates []string
+	for _, id := range projectIDs {
+		segments := strings.Split(id, "/")
+		for i := range segments {
+			candidate := strings.Join(segments[:i+1], "/") + "/"
+			if _, seen := index[candidate]; !seen {
+				index[candidate] = len(candidates)
+				candidates = append(candidates, candidate)
+			}
+		}
 	}
 	matches, err := file.evaluate(ctx, root, candidates)
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
-	result := Result{State: None}
+	var includes []string
 	for _, rule := range file.Rules {
 		if !strings.HasPrefix(rule.Text, "!") {
-			result.Includes = append(result.Includes, trimTrailingSpaces(rule.Text))
+			includes = append(includes, trimTrailingSpaces(rule.Text))
 		}
 	}
-	for i, match := range matches {
-		if i == len(matches)-1 {
-			result.State, result.Rule = match.State, match.Rule
+	results := make([]Result, len(projectIDs))
+	for n, id := range projectIDs {
+		result := Result{State: None, Includes: includes}
+		segments := strings.Split(id, "/")
+		for i := range segments {
+			candidate := strings.Join(segments[:i+1], "/") + "/"
+			match := matches[index[candidate]]
+			if i == len(segments)-1 {
+				result.State, result.Rule = match.State, match.Rule
+			}
+			if match.State == Exclude && result.Blocked == nil {
+				result.Blocked = &BlockedAncestor{Path: strings.TrimSuffix(candidate, "/"), Rule: *match.Rule}
+			}
 		}
-		if match.State == Exclude && result.Blocked == nil {
-			result.Blocked = &BlockedAncestor{Path: strings.TrimSuffix(candidates[i], "/"), Rule: *match.Rule}
-		}
+		result.Eligible = result.State == Include && result.Blocked == nil
+		results[n] = result
 	}
-	result.Eligible = result.State == Include && result.Blocked == nil
-	return result, nil
+	return results, nil
 }
 
 // NotAllowed builds the creation error from the same snapshot used to decide
