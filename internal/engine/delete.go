@@ -35,7 +35,7 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 	}
 	if input.Confirm != project {
 		return DeleteResult{}, &clierr.Error{Code: clierr.ConfirmationRequired, Message: "deleting " + project + " requires exact confirmation",
-			Hints: []string{"clade delete " + project + " --confirm " + project}}
+			Hints: []clierr.Hint{clierr.Command("", "delete", project, "--confirm", project)}}
 	}
 	if err := opts.RequireActor(); err != nil {
 		return DeleteResult{}, err
@@ -121,7 +121,7 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 			b := result.Branches[moved[i]]
 			if rollbackErr := os.Rename(b.Trash, s.BranchWorkspace(project, b.Branch)); rollbackErr != nil {
 				wrapped := *clierr.From(failure)
-				wrapped.Hints = append(append([]string(nil), wrapped.Hints...), "Move "+b.Trash+" back to "+s.BranchWorkspace(project, b.Branch)+" to recover the workspace.")
+				wrapped.Hints = append(append([]clierr.Hint(nil), wrapped.Hints...), clierr.Say("Move "+b.Trash+" back to "+s.BranchWorkspace(project, b.Branch)+" to recover the workspace."))
 				failure = &wrapped
 			}
 		}

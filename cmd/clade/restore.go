@@ -25,6 +25,9 @@ func runRestore(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		return inv.output.JSON(newRestoreJSON(inv, result))
+	}
 	short := result.Target[:12]
 	switch {
 	case result.DryRun:
@@ -53,9 +56,30 @@ func runRestore(ctx context.Context, inv invocation) error {
 	}
 	if !result.DryRun && result.DiscardedTree != "" {
 		inv.output.Result("discarded uncommitted changes: tree %s\n", result.DiscardedTree)
-		inv.output.Result("recover with: git --git-dir=%s archive %s | tar -x -C <dir>\n", shellArgument(inv.store.GitDir), result.DiscardedTree)
+		inv.output.Result("recover with: %s\n", recoverCommand(inv, result.DiscardedTree))
 	}
 	return nil
+}
+
+func recoverCommand(inv invocation, tree string) string {
+	return "git --git-dir=" + shellArgument(inv.store.GitDir) + " archive " + tree + " | tar -x -C <dir>"
+}
+
+func newRestoreJSON(inv invocation, result engine.RestoreResult) restoreJSON {
+	out := restoreJSON{Schema: schemaVersion, Project: result.Project, Branch: result.Branch, Target: result.Target, DryRun: result.DryRun,
+		NewCommit: result.NewCommit, Head: result.Head, summaryJSON: newSummaryJSON(result.Summary, len(result.Summary.Changes)), MergeAborted: result.MergeAborted}
+	switch {
+	case result.AlreadyAt:
+		out.Outcome = "already_at"
+	case result.NewCommit:
+		out.Outcome = "restored"
+	default:
+		out.Outcome = "reset"
+	}
+	if !result.DryRun && result.DiscardedTree != "" {
+		out.DiscardedTree, out.Recover = result.DiscardedTree, recoverCommand(inv, result.DiscardedTree)
+	}
+	return out
 }
 
 func runDelete(ctx context.Context, inv invocation) error {
@@ -67,6 +91,13 @@ func runDelete(ctx context.Context, inv invocation) error {
 	result, err := inv.store.Delete(ctx, inv.options, inv.args[0], engine.DeleteOptions{Confirm: inv.flags.confirm, Message: inv.flags.message})
 	if err != nil {
 		return err
+	}
+	if inv.output.json {
+		out := deleteJSON{Schema: schemaVersion, Project: result.Project, Branches: []deletedBranchJSON{}, Notes: result.Notes}
+		for _, b := range result.Branches {
+			out.Branches = append(out.Branches, deletedBranchJSON{Branch: b.Branch, Ref: b.Ref, Tombstone: b.Tombstone, Trash: b.Trash})
+		}
+		return inv.output.JSON(out)
 	}
 	if len(result.Branches) > 1 {
 		inv.output.Result("deleted %s (%d branches)\n", result.Project, len(result.Branches))

@@ -99,7 +99,7 @@ func (e *Executor) ProjectBranches(ctx context.Context, project string) ([]Branc
 }
 
 func projectNotFound(project string) error {
-	return &clierr.Error{Code: clierr.ProjectNotFound, Message: "project " + project + " does not exist", Hints: []string{"clade list"}}
+	return &clierr.Error{Code: clierr.ProjectNotFound, Message: "project " + project + " does not exist", Hints: []clierr.Hint{clierr.Command("", "list")}}
 }
 
 func (e *Executor) ProjectRefs(ctx context.Context) ([]ProjectRef, error) {
@@ -157,7 +157,7 @@ func (e *Executor) BranchHead(ctx context.Context, project, branch string) (stri
 		}
 		if main != "" {
 			return "", &clierr.Error{Code: clierr.BranchNotFound, Message: "branch " + branch + " of project " + project + " does not exist",
-				Hints: []string{"clade branch list " + project}}
+				Hints: []clierr.Hint{clierr.Command("", "branch", "list", project)}}
 		}
 	}
 	return "", projectNotFound(project)
@@ -197,7 +197,7 @@ func (e *Executor) UpdateRef(ctx context.Context, ref, new, old, op, actor strin
 	out, lookupErr := e.Run(ctx, []string{"rev-parse", "--verify", "--quiet", ref}, RunOptions{ReadOnly: true, AllowedExitCodes: []int{1}})
 	current := strings.TrimSpace(string(out))
 	if lookupErr == nil && ((current == "" && strings.Trim(old, "0") != "") || (current != "" && current != old)) {
-		return &clierr.Error{Code: clierr.HeadMoved, Message: "project head moved during " + op, Retryable: true, Hints: []string{"Review the current head with clade info, then retry."}, Cause: err}
+		return &clierr.Error{Code: clierr.HeadMoved, Message: "project head moved during " + op, Retryable: true, Hints: []clierr.Hint{clierr.Say("Review the current head with clade info, then retry.")}, Cause: err}
 	}
 	return Failure(err)
 }

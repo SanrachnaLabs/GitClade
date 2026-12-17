@@ -44,7 +44,7 @@ func TestRequireActor(t *testing.T) {
 	if err == nil || clierr.From(err).Code != clierr.ActorRequired {
 		t.Fatalf("missing actor error = %v", err)
 	}
-	if !strings.Contains(strings.Join(clierr.From(err).Hints, "\n"), "export CLADE_ACTOR=agent:<your-id>") {
+	if !strings.Contains(strings.Join(clierr.From(err).HintTexts(), "\n"), "export CLADE_ACTOR=agent:<your-id>") {
 		t.Fatal("missing actor hint")
 	}
 	if err := (Options{Actor: Actor{Kind: "agent", ID: "builder-7"}}).RequireActor(); err != nil {

@@ -71,11 +71,18 @@ func TestRestoreDiscardAndArchiveRecovery(t *testing.T) {
 		_, err := s.Restore(ctx, projectOptions(), p.Project, RestoreOptions{Revision: "HEAD", DryRun: dry})
 		wantCode(t, err, clierr.DirtyWorkspace)
 		e := clierr.From(err)
-		if !strings.Contains(e.Message, "3 uncommitted changes") || !reflect.DeepEqual(e.Hints, []string{
-			"keep them:  clade commit " + p.Project + " -m \"<message>\"",
+		if !strings.Contains(e.Message, "3 uncommitted changes") || !reflect.DeepEqual(e.HintTexts(), []string{
+			"keep them:  clade commit " + p.Project + " -m <message>",
 			"drop them:  clade restore " + p.Project + " --rev HEAD --discard",
 		}) || !reflect.DeepEqual(e.Details, []string{"A added (+1 -0)", "D deleted (+0 -1)", "M file (+1 -1)"}) {
 			t.Fatalf("dirty error: %+v", e)
+		}
+		if !reflect.DeepEqual(e.Hints[1].Argv, []string{"clade", "restore", p.Project, "--rev", "HEAD", "--discard"}) {
+			t.Fatalf("hint argv = %q", e.Hints[1].Argv)
+		}
+		files, _ := e.Data["files"].([]map[string]any)
+		if len(files) != 3 || files[2]["path"] != "file" || files[2]["status"] != "M" || files[2]["added"] != int64(1) {
+			t.Fatalf("dirty error data = %v", e.Data)
 		}
 	}
 	result, err := s.Restore(ctx, projectOptions(), p.Project, RestoreOptions{Revision: "HEAD", Discard: true})
@@ -211,7 +218,7 @@ func TestRestoreFailurePreservesRefAndGivesRecovery(t *testing.T) {
 	s.beforeRestoreWorkspace = func() { putFile(t, s.IndexPath(p.Project)+".lock", "blocked") }
 	_, err := s.Restore(ctx, projectOptions(), p.Project, RestoreOptions{Revision: "HEAD~1", Discard: true})
 	wantCode(t, err, clierr.GitFailed)
-	if runGit(t, s.Executor(), "rev-parse", s.MainRef(p.Project)) != head || !strings.Contains(strings.Join(clierr.From(err).Hints, "\n"), "clade restore "+p.Project+" --rev HEAD --discard") {
+	if runGit(t, s.Executor(), "rev-parse", s.MainRef(p.Project)) != head || !strings.Contains(strings.Join(clierr.From(err).HintTexts(), "\n"), "clade restore "+p.Project+" --rev HEAD --discard") {
 		t.Fatalf("failed restore: %+v", clierr.From(err))
 	}
 }

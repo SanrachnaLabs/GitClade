@@ -42,7 +42,7 @@ func TestParseRevision(t *testing.T) {
 					t.Fatal("invalid revision accepted")
 				}
 				e := clierr.From(err)
-				if e.Code != clierr.InvalidRevision || !strings.Contains(e.Message, "revision") || len(e.Details) != 0 || len(e.Hints) == 0 || !strings.Contains(e.Hints[0], "@<branch>") {
+				if e.Code != clierr.InvalidRevision || !strings.Contains(e.Message, "revision") || len(e.Details) != 0 || len(e.Hints) == 0 || !strings.Contains(e.Hints[0].Text, "@<branch>") {
 					t.Fatalf("error = %+v", e)
 				}
 			} else if err != nil {

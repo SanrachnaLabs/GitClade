@@ -228,6 +228,19 @@ matcher, if one is used. The parent-exclusion rule has its own cases.
   and at least two examples, and each example runs successfully in a fixture
   store.
 - **No terminal differences:** output is identical with and without a TTY.
+- **JSON output (05 §7):**
+  - Every command in the command table runs with `--json` in one workflow,
+    and its stdout is kept as a golden file. The test fails when a command
+    has no JSON coverage, so a new command can't ship without it.
+  - Every stdout and stderr line parses as a JSON object with `"schema": 1`.
+  - Paged lists end with a `next_cursor` line; `cat --binary` round-trips
+    through base64; a merge conflict prints its result and exits 4 with a
+    `MERGE_CONFLICT` object.
+  - Errors: usage errors (exit 2, whether `--json` comes before or after the
+    bad flag) carry `usage` and a `clade help` hint; `HEAD_MOVED` (exit 3)
+    has `retryable`, `expected` and `head`; `DIRTY_WORKSPACE` has `files`
+    and hints whose `argv` matches their text.
+  - `--json=false` turns it off; help stays text; `-q` drops JSON notes.
 
 ## 5. Security tests (required)
 

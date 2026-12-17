@@ -98,5 +98,7 @@ func reftableContention(err *CommandError) bool {
 	// the process boundary. Both are safe to retry with a fresh table snapshot.
 	return err.ExitCode == 251 || err.ExitCode == 244 ||
 		strings.Contains(err.Stderr, "error: unable to compact stack: data is locked") ||
-		strings.Contains(err.Stderr, "error: unable to compact stack: outdated reftable stack")
+		strings.Contains(err.Stderr, "error: unable to compact stack: outdated reftable stack") ||
+		// Newer Git words the outdated-snapshot error this way.
+		strings.Contains(err.Stderr, "error: unable to compact stack: data concurrently modified")
 }

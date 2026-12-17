@@ -1,0 +1,1 @@
+{"schema":1,"project":"apps/sales-dash","from":"region-filter","into":"main","from_commit":"578ee6cc55e11a2a2238ebb9374343d0370a0273","outcome":"conflict","dry_run":false,"previous":"7a95ec5fa72a56ddfc5b7e340e130d74d0a7b9eb","head":"7a95ec5fa72a56ddfc5b7e340e130d74d0a7b9eb","conflicts":[{"path":"src/App.tsx","kind":"content"}],"workspace":"<ROOT>/apps/sales-dash"}

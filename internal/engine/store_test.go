@@ -150,7 +150,7 @@ func TestInitInvalidPatternsWritesNothing(t *testing.T) {
 					root = parent
 				}
 				_, err := Init(context.Background(), Options{Root: root}, []string{"apps/*/", line})
-				if err == nil || clierr.From(err).Code != clierr.InvalidPatternFile || !strings.Contains(clierr.From(err).Message, "line ") || len(clierr.From(err).Hints) == 0 {
+				if err == nil || clierr.From(err).Code != clierr.InvalidPatternFile || !strings.Contains(clierr.From(err).Message, "line ") || len(clierr.From(err).HintTexts()) == 0 {
 					t.Fatalf("invalid init pattern = %v", err)
 				}
 				entries, err := os.ReadDir(parent)
@@ -264,7 +264,7 @@ func TestOpenStoreErrors(t *testing.T) {
 				}
 			}
 			_, err := OpenStore(context.Background(), Options{Root: root})
-			if err == nil || clierr.From(err).Code != clierr.StoreNotFound || !strings.Contains(strings.Join(clierr.From(err).Hints, " "), "clade init") {
+			if err == nil || clierr.From(err).Code != clierr.StoreNotFound || !strings.Contains(strings.Join(clierr.From(err).HintTexts(), " "), "clade init") {
 				t.Fatalf("OpenStore = %v", err)
 			}
 		})

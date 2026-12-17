@@ -146,6 +146,6 @@ func (e *Executor) saveVersion(cached versionCache) {
 func unsupportedVersion(message string) error {
 	return &clierr.Error{
 		Code: clierr.GitUnsupported, Message: message,
-		Hints: []string{"Install git 2.45 or newer and put it on PATH."},
+		Hints: []clierr.Hint{clierr.Say("Install git 2.45 or newer and put it on PATH.")},
 	}
 }

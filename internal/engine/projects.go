@@ -42,8 +42,10 @@ type ProjectPage struct {
 type ProjectInfo struct {
 	Project, Workspace, Head string
 	Updated                  time.Time
-	ForkedFrom               string
-	WorkspaceMissing         bool
+	// ForkedFrom is <source>@<short sha>; Origin is the full trailer value,
+	// <source>@<branch>@<sha>.
+	ForkedFrom, Origin string
+	WorkspaceMissing   bool
 	// Branch and its workspace are what -b selected (main by default).
 	Branch   string
 	Branches []BranchInfo
@@ -70,12 +72,12 @@ func (s *Store) checkDestination(ctx context.Context, project string, adopt bool
 	}
 	for _, other := range projects {
 		if strings.HasPrefix(project, other.Project+"/") || strings.HasPrefix(other.Project, project+"/") {
-			return false, &clierr.Error{Code: clierr.ProjectNested, Message: fmt.Sprintf("project %s overlaps existing project %s", project, other.Project), Hints: []string{"Choose a path outside project " + other.Project + "."}}
+			return false, &clierr.Error{Code: clierr.ProjectNested, Message: fmt.Sprintf("project %s overlaps existing project %s", project, other.Project), Data: map[string]any{"existing_project": other.Project}, Hints: []clierr.Hint{clierr.Say("Choose a path outside project " + other.Project + ".")}}
 		}
 	}
 	for _, other := range projects {
 		if other.Project == project {
-			return false, &clierr.Error{Code: clierr.ProjectExists, Message: "project " + project + " already exists", Details: []string{"head: " + other.Head}, Hints: []string{"clade info " + project}}
+			return false, &clierr.Error{Code: clierr.ProjectExists, Message: "project " + project + " already exists", Details: []string{"head: " + other.Head}, Data: map[string]any{"head": other.Head}, Hints: []clierr.Hint{clierr.Command("", "info", project)}}
 		}
 	}
 	// Ref paths are safe by grammar; filesystem components must also stay
@@ -104,7 +106,7 @@ func (s *Store) checkDestination(ctx context.Context, project string, adopt bool
 }
 
 func workspaceExists(project string) error {
-	return &clierr.Error{Code: clierr.WorkspaceExists, Message: "workspace already exists for " + project, Hints: []string{"clade create " + project + " --adopt"}}
+	return &clierr.Error{Code: clierr.WorkspaceExists, Message: "workspace already exists for " + project, Hints: []clierr.Hint{clierr.Command("", "create", project, "--adopt")}}
 }
 
 func (s *Store) Create(ctx context.Context, opts Options, project string, input CreateOptions) (ProjectResult, error) {
@@ -377,7 +379,7 @@ func (s *Store) InfoBranch(ctx context.Context, project, branch string) (Project
 	}
 	if !found {
 		return ProjectInfo{}, &clierr.Error{Code: clierr.BranchNotFound, Message: "branch " + branch + " of project " + project + " does not exist",
-			Hints: []string{"clade branch list " + project}}
+			Hints: []clierr.Hint{clierr.Command("", "branch", "list", project)}}
 	}
 	for _, b := range info.Branches {
 		if b.Name == branch {
@@ -388,6 +390,7 @@ func (s *Store) InfoBranch(ctx context.Context, project, branch string) (Project
 		parts := strings.Split(origin.ForkedFrom, "@")
 		if len(parts) == 3 && len(parts[2]) >= 12 {
 			info.ForkedFrom = parts[0] + "@" + parts[2][:12]
+			info.Origin = origin.ForkedFrom
 		}
 	}
 	stat, err := os.Stat(info.Workspace)

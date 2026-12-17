@@ -203,6 +203,6 @@ func invalid(code clierr.Code, field, value, reason, hint string) error {
 	}
 	return &clierr.Error{
 		Code: code, Message: field + ": " + reason,
-		Hints: []string{hint},
+		Hints: []clierr.Hint{clierr.Say(hint)},
 	}
 }

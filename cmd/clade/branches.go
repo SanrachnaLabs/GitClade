@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
@@ -20,6 +21,9 @@ func runBranchCreate(ctx context.Context, inv invocation) error {
 	result, err := inv.store.CreateBranch(ctx, inv.options, inv.args[0], inv.args[1], engine.BranchCreateOptions{From: inv.flags.from, Metadata: metadata})
 	if err != nil {
 		return err
+	}
+	if inv.output.json {
+		return inv.output.JSON(branchCreateJSON{Schema: schemaVersion, Project: result.Project, Branch: result.Branch, Head: result.Head, Workspace: result.Workspace})
 	}
 	inv.output.Result("created branch %s of %s at %s\nhead: %s\nworkspace: %s\n", result.Branch, result.Project, shortSHA(result.Head), result.Head, result.Workspace)
 	return nil
@@ -96,6 +100,16 @@ func runBranchList(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		for _, b := range branches {
+			out := newBranchJSON(b)
+			out.Schema, out.Project = schemaVersion, inv.args[0]
+			if err := inv.output.JSON(out); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if inv.flags.full {
 		printBranchBlocks(inv.output, branches)
 	} else {
@@ -114,6 +128,10 @@ func runBranchDelete(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		return inv.output.JSON(branchDeleteJSON{Schema: schemaVersion, Project: result.Project, Branch: result.Branch, Merged: result.Merged,
+			Ref: result.Ref, Tombstone: result.Tombstone, Trash: result.Trash, Notes: result.Notes})
+	}
 	merged := "NOT merged into main"
 	if result.Merged {
 		merged = "merged into main"
@@ -129,6 +147,60 @@ func runBranchDelete(ctx context.Context, inv invocation) error {
 		inv.output.Note("%s", note)
 	}
 	return nil
+}
+
+// mergeConflictError is merge's exit-4 result: hints to resolve or abort, or
+// for --dry-run, to merge for real or update the branch first.
+func mergeConflictError(project, from string, result engine.MergeResult, v *commandFlags) error {
+	if result.DryRun {
+		return &clierr.Error{Code: clierr.MergeConflict, Message: conflictMessage(result, project), Hints: []clierr.Hint{
+			clierr.Say("merging would stop with conflicts. Run it without --dry-run to resolve them in " + onTarget(project, result.Into) + "'s workspace,"),
+			clierr.Command("or update "+from+" from "+result.Into+" first: ", "merge", project, result.Into, "--into", from)}}
+	}
+	message := engine.MergeSubject(result.From, result.Into)
+	if v.messageSet {
+		message = v.message
+	}
+	target := append([]string{project}, branchArgv(result.Into)...)
+	return &clierr.Error{Code: clierr.MergeConflict, Message: conflictMessage(result, project), Hints: []clierr.Hint{
+		clierr.Say("edit the files above to resolve the <<<<<<< ||||||| ======= >>>>>>> markers, then run:"),
+		clierr.Command("  ", append(append([]string{"commit"}, target...), "-m", message)...),
+		clierr.Command("to abort: ", append(append([]string{"restore"}, target...), "--rev", "HEAD", "--discard")...)}}
+}
+
+func newMergeJSON(result engine.MergeResult) mergeJSON {
+	out := mergeJSON{Schema: schemaVersion, Project: result.Project, From: result.From, Into: result.Into, FromCommit: result.FromCommit,
+		Outcome: strings.ReplaceAll(result.Outcome, "-", "_"), DryRun: result.DryRun, Previous: result.Previous, Head: result.Head}
+	switch result.Outcome {
+	case engine.MergeFastForward, engine.MergeMerged:
+		summary := newSummaryJSON(result.Summary, 1000)
+		out.summaryJSON = &summary
+	case engine.MergeConflicted:
+		for _, c := range result.Conflicts {
+			out.Conflicts = append(out.Conflicts, conflictJSON{Path: c.Path, Kind: c.Kind, Message: conflictDetail(c)})
+		}
+		if !result.DryRun {
+			out.Workspace = result.Workspace
+		}
+	}
+	return out
+}
+
+// conflictMessage is the MERGE_CONFLICT message. Text output doesn't print
+// it (the conflicts are on stdout); --json gives it in the error object.
+func conflictMessage(result engine.MergeResult, project string) string {
+	verb := "stopped"
+	if result.DryRun {
+		verb = "would stop"
+	}
+	return fmt.Sprintf("merging %s into %s %s with %d conflicted %s", result.From, onTarget(project, result.Into), verb, len(result.Conflicts), plural(len(result.Conflicts), "file", "files"))
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // conflictDetail adds git's own message where the kind alone says too little.
@@ -159,6 +231,14 @@ func runMerge(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		if err := inv.output.JSON(newMergeJSON(result)); err != nil {
+			return err
+		}
+		if result.Outcome != engine.MergeConflicted {
+			return nil
+		}
+	}
 	fromLabel := fmt.Sprintf("%s (%s)", result.From, shortSHA(result.FromCommit))
 	prefix := ""
 	if result.DryRun {
@@ -181,6 +261,9 @@ func runMerge(ctx context.Context, inv invocation) error {
 			inv.output.Result("merged %s into %s: new head %s\n", fromLabel, result.Into, result.Head)
 		}
 	case engine.MergeConflicted:
+		if inv.output.json {
+			return mergeConflictError(project, from, result, v)
+		}
 		inv.output.Result("%sCONFLICT merging %s into %s\n", prefix, fromLabel, result.Into)
 		width := 0
 		for _, c := range result.Conflicts {
@@ -197,19 +280,10 @@ func runMerge(ctx context.Context, inv invocation) error {
 		}
 		if result.DryRun {
 			inv.output.Result("%d conflicted files; nothing was changed\n", len(result.Conflicts))
-			return &clierr.Error{Code: clierr.MergeConflict, Hints: []string{
-				"merging would stop with conflicts. Run it without --dry-run to resolve them in " + onTarget(project, result.Into) + "'s workspace,",
-				"or update " + from + " from " + result.Into + " first: clade merge " + project + " " + result.Into + " --into " + from}}
+			return mergeConflictError(project, from, result, v)
 		}
 		inv.output.Result("workspace: %s\n", result.Workspace)
-		message := engine.MergeSubject(result.From, result.Into)
-		if v.messageSet {
-			message = v.message
-		}
-		return &clierr.Error{Code: clierr.MergeConflict, Hints: []string{
-			"edit the files above to resolve the <<<<<<< ||||||| ======= >>>>>>> markers, then run:",
-			"  clade commit " + project + branchArgs(result.Into) + " -m " + shellArgument(message),
-			"to abort: clade restore " + project + branchArgs(result.Into) + " --rev HEAD --discard"}}
+		return mergeConflictError(project, from, result, v)
 	}
 	if len(result.Summary.Changes) > 0 {
 		inv.output.Result("%s\n", formatTotals(result.Summary))

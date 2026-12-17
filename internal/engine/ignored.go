@@ -132,6 +132,7 @@ func (s *Store) checkIgnoredObstructions(ctx context.Context, project, branch, c
 	return &clierr.Error{Code: clierr.IgnoredFilesInTheWay,
 		Message: fmt.Sprintf("%s would overwrite %d ignored %s in %s", operation, len(paths), noun, branchLabel(project, branch)),
 		Details: details,
-		Hints: []string{"These files are ignored, so clade never saves or replaces them. Move or delete them, then run the command again.",
-			"Workspace: " + strings.TrimSuffix(workspace, string(filepath.Separator))}}
+		Data:    map[string]any{"paths": details[:min(len(paths), maxObstructionDetails)], "paths_omitted": max(0, len(paths)-maxObstructionDetails), "workspace": strings.TrimSuffix(workspace, string(filepath.Separator))},
+		Hints: []clierr.Hint{clierr.Say("These files are ignored, so clade never saves or replaces them. Move or delete them, then run the command again."),
+			clierr.Say("Workspace: " + strings.TrimSuffix(workspace, string(filepath.Separator)))}}
 }

@@ -113,7 +113,7 @@ func TestDeleteValidationAndStagingFailures(t *testing.T) {
 	for _, confirm := range []string{"", "apps/other", "APPS/errors", p.Project + "/"} {
 		_, err := s.Delete(ctx, projectOptions(), p.Project, DeleteOptions{Confirm: confirm})
 		wantCode(t, err, clierr.ConfirmationRequired)
-		if !reflect.DeepEqual(clierr.From(err).Hints, []string{"clade delete " + p.Project + " --confirm " + p.Project}) {
+		if !reflect.DeepEqual(clierr.From(err).HintTexts(), []string{"clade delete " + p.Project + " --confirm " + p.Project}) {
 			t.Fatalf("confirmation hint: %v", err)
 		}
 	}

@@ -226,7 +226,7 @@ func TestUndeleteAtAsAndDestination(t *testing.T) {
 
 	_, err = s.Undelete(ctx, projectOptions(), p.Project, UndeleteOptions{})
 	wantCode(t, err, clierr.AmbiguousDeletion)
-	if e := clierr.From(err); len(e.Details) != 2 || !strings.Contains(e.Hints[0], "--at "+page.Deletions[1].At.Format(time.RFC3339Nano)) {
+	if e := clierr.From(err); len(e.Details) != 2 || !strings.Contains(e.Hints[0].Text, "--at "+page.Deletions[1].At.Format(time.RFC3339Nano)) {
 		t.Fatalf("ambiguous error = %+v", e)
 	}
 	_, err = s.Undelete(ctx, projectOptions(), p.Project, UndeleteOptions{At: "2020-01-01T00:00:00Z"})
@@ -239,7 +239,7 @@ func TestUndeleteAtAsAndDestination(t *testing.T) {
 	firstAt := page.Deletions[0].At.Format(time.RFC3339)
 	_, err = s.Undelete(ctx, projectOptions(), p.Project, UndeleteOptions{At: firstAt})
 	wantCode(t, err, clierr.ProjectExists)
-	if hints := clierr.From(err).Hints; len(hints) != 1 || !strings.Contains(hints[0], "--as "+p.Project+"-restored") {
+	if hints := clierr.From(err).Hints; len(hints) != 1 || !strings.Contains(hints[0].Text, "--as "+p.Project+"-restored") {
 		t.Fatalf("hints = %v", hints)
 	}
 	// A leftover folder at the --as path: WORKSPACE_EXISTS.

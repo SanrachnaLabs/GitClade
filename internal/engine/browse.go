@@ -15,7 +15,7 @@ import (
 
 func pathNotFound(project, path, revision string) error {
 	return &clierr.Error{Code: clierr.PathNotFound, Message: fmt.Sprintf("path %q not found in project %s at %s", path, project, revision),
-		Hints: []string{"clade ls " + project + " --rev " + revision}}
+		Hints: []clierr.Hint{clierr.Command("", "ls", project, "--rev", revision)}}
 }
 
 func (s *Store) treeEntry(ctx context.Context, project, sha, path, revision string) (git.TreeEntry, error) {
@@ -63,18 +63,14 @@ func (s *Store) Cat(ctx context.Context, project, path string, input CatOptions)
 		return CatResult{}, err
 	}
 	if entry.Type == "tree" {
-		// Quote arbitrary path text as a single POSIX shell argument in hints.
-		quoted := path
-		if strings.IndexFunc(path, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._/-", r))
-		}) >= 0 {
-			quoted = "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
-		}
-		hint := "clade ls " + project + " " + quoted + branchArgs(input.Branch) + " --rev " + input.Revision
+		args := append([]string{"ls", project}, branchFlag(input.Branch)...)
+		args = append(args, "--rev", input.Revision)
 		if strings.HasPrefix(path, "-") {
-			hint = "clade ls " + project + branchArgs(input.Branch) + " --rev " + input.Revision + " -- " + quoted
+			args = append(args, "--", path)
+		} else {
+			args = append(args[:2], append([]string{path}, args[2:]...)...)
 		}
-		return CatResult{}, &clierr.Error{Code: clierr.NotAFile, Message: fmt.Sprintf("path %q is a directory", path), Hints: []string{hint}}
+		return CatResult{}, &clierr.Error{Code: clierr.NotAFile, Message: fmt.Sprintf("path %q is a directory", path), Hints: []clierr.Hint{clierr.Command("", args...)}}
 	}
 	if input.Offset > entry.Size {
 		return CatResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("cat offset must be at most the file size (%d bytes)", entry.Size)}
@@ -93,7 +89,7 @@ func (s *Store) Cat(ctx context.Context, project, path string, input CatOptions)
 	}
 	if !binary && input.Offset < entry.Size && !utf8.RuneStart(data[input.Offset]) {
 		return CatResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("cat offset %d is inside a UTF-8 character", input.Offset),
-			Hints: []string{"Use the --offset value from the previous truncation note."}}
+			Hints: []clierr.Hint{clierr.Say("Use the --offset value from the previous truncation note.")}}
 	}
 	end := entry.Size
 	if input.MaxBytes < entry.Size-input.Offset {

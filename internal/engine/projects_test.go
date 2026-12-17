@@ -154,7 +154,7 @@ func TestCreateErrors(t *testing.T) {
 	putFile(t, filepath.Join(s.WorkspacePath("apps/untracked"), "keep"), "keep")
 	_, err = s.Create(ctx, opts, "apps/untracked", CreateOptions{Message: "Create project"})
 	wantCode(t, err, clierr.WorkspaceExists)
-	if !strings.Contains(strings.Join(clierr.From(err).Hints, ""), "clade create apps/untracked --adopt") {
+	if !strings.Contains(strings.Join(clierr.From(err).HintTexts(), ""), "clade create apps/untracked --adopt") {
 		t.Fatal("adopt hint missing")
 	}
 	_, err = s.Create(ctx, Options{}, "apps/no-actor", CreateOptions{Message: "Create project"})
