@@ -235,6 +235,8 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `list` | Per project: `project`, `head`, `branches` (count), `updated`. Then `next_cursor`. |
 | `info` | `project`, `branch`, `workspace`, `head`, `updated`, `forked_from`, `workspace_missing`, `branches` (a list of branches, main first), and `hints` with the command that recreates a missing workspace. |
 | `delete` | `project`, `branches`: `{branch, ref, tombstone, trash}` for each, `notes`. |
+| `deleted` | Per deletion: `project`, `deleted_at`, `actor` (left out when unknown), `branches`: `{branch, ref, tombstone}` for each. Then `next_cursor`. |
+| `undelete` | `project` (the restored ID), `source` (the deleted ID), `deleted_at`, `actor`, `head`, `workspace`, `branches`: `{branch, head, workspace, uncommitted, rebuilt}` for each, `notes`. |
 | `status` | `project`, `branch`, `head`, `state` (`clean` or `dirty`), a change list cut at `--limit`, and while a merge is in progress `merging`: `{from, from_commit, base, started_at, started_by, conflicts: [{path, kind}], unresolved: [paths]}` with `hints` to finish or abort it. |
 | `commit` | `project`, `branch`, `committed` (`false` for nothing to commit), `head`, `previous`, `merged`: `{branch, commit}` when it finished a merge, a change list cut at 1000, `notes`. |
 | `log` | Per commit: `sha`, `parents`, `time`, `actor`, `session`, `op`, `branch`, `subject`, `body` (the rest of the message), `meta`, and by operation `forked_from` `{project, branch, commit}`, `restored_from` (SHA) or `merged_from` `{branch, commit}`. With `--stat`, a change list. `--full` changes nothing: JSON always has every field. Then `next_cursor`. |
@@ -247,3 +249,4 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `branch delete` | `project`, `branch`, `merged`, `ref`, `tombstone`, `trash`, `notes`. |
 | `merge` | `project`, `from`, `into`, `from_commit`, `outcome` (`up_to_date`, `fast_forward`, `merged` or `conflict`), `dry_run`, `previous`, `head`, a change list for a fast-forward or merge, and for a conflict `conflicts`: `[{path, kind, message}]` and `workspace`. A conflict exits 4, with the `MERGE_CONFLICT` error object on stderr. |
 | `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `duration_ms`. |
+| `version` | `version` (`dev` when the build recorded none), `commit` and `date` when recorded, and `line`, the text output. `--version` prints the same. |

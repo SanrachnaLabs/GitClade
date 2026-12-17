@@ -107,6 +107,9 @@ func TestJSONEveryCommand(t *testing.T) {
 	check("merge-up-to-date", 0, "merge", p, "region-filter")
 	check("branch-delete", 0, "branch", "delete", p, "region-filter", "--confirm", "region-filter")
 	check("delete", 0, "delete", "templates/sales", "--confirm", "templates/sales")
+	check("deleted", 0, "deleted")
+	check("undelete", 0, "undelete", "templates/sales")
+	check("version", 0, "version")
 
 	// Sizes and durations of maintenance vary, so check its shape only.
 	code, out, stderr := run("--json", "maintain")

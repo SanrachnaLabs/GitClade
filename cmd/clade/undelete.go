@@ -13,6 +13,14 @@ func runDeleted(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		for _, d := range page.Deletions {
+			if err := inv.output.JSON(newDeletionJSON(d)); err != nil {
+				return err
+			}
+		}
+		return nextPageJSON(inv.output, page.NextCursor)
+	}
 	width, actorWidth := 26, 16
 	for _, d := range page.Deletions {
 		width, actorWidth = max(width, len(d.Project)), max(actorWidth, len(d.Actor))
@@ -43,6 +51,9 @@ func runUndelete(ctx context.Context, inv invocation) error {
 	if err != nil {
 		return err
 	}
+	if inv.output.json {
+		return inv.output.JSON(newUndeleteJSON(result))
+	}
 	line := "undeleted " + result.Source
 	if result.Project != result.Source {
 		line += " as " + result.Project
@@ -70,4 +81,48 @@ func runUndelete(ctx context.Context, inv invocation) error {
 		inv.output.Note("%s", note)
 	}
 	return nil
+}
+
+type deletionJSON struct {
+	Schema    int                 `json:"schema"`
+	Project   string              `json:"project"`
+	DeletedAt string              `json:"deleted_at"`
+	Actor     string              `json:"actor,omitempty"`
+	Branches  []deletedBranchJSON `json:"branches"`
+}
+
+func newDeletionJSON(d engine.Deletion) deletionJSON {
+	out := deletionJSON{Schema: schemaVersion, Project: d.Project, DeletedAt: timeJSON(d.At), Actor: d.Actor, Branches: []deletedBranchJSON{}}
+	for _, b := range d.Branches {
+		out.Branches = append(out.Branches, deletedBranchJSON{Branch: b.Branch, Ref: b.Ref, Tombstone: b.Tombstone})
+	}
+	return out
+}
+
+type undeletedBranchJSON struct {
+	Branch      string `json:"branch"`
+	Head        string `json:"head"`
+	Workspace   string `json:"workspace"`
+	Uncommitted bool   `json:"uncommitted"`
+	Rebuilt     bool   `json:"rebuilt"`
+}
+
+type undeleteJSON struct {
+	Schema    int                   `json:"schema"`
+	Project   string                `json:"project"`
+	Source    string                `json:"source"`
+	DeletedAt string                `json:"deleted_at"`
+	Actor     string                `json:"actor,omitempty"`
+	Head      string                `json:"head"`
+	Workspace string                `json:"workspace"`
+	Branches  []undeletedBranchJSON `json:"branches"`
+	Notes     []string              `json:"notes,omitempty"`
+}
+
+func newUndeleteJSON(r engine.UndeleteResult) undeleteJSON {
+	out := undeleteJSON{Schema: schemaVersion, Project: r.Project, Source: r.Source, DeletedAt: timeJSON(r.Deletion.At), Actor: r.Deletion.Actor, Head: r.Head, Workspace: r.Workspace, Branches: []undeletedBranchJSON{}, Notes: r.Notes}
+	for _, b := range r.Branches {
+		out.Branches = append(out.Branches, undeletedBranchJSON{Branch: b.Branch, Head: b.Head, Workspace: b.Workspace, Uncommitted: b.Uncommitted, Rebuilt: b.Rebuilt})
+	}
+	return out
 }

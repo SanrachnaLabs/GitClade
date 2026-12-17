@@ -116,8 +116,7 @@ func (a *app) run(ctx context.Context, args []string) int {
 	}
 	remaining := globalSet.Args()
 	if globals.version && len(remaining) == 0 {
-		a.Result("%s\n", versionLine())
-		return a.fail(ctx, nil, nil)
+		return a.fail(ctx, a.printVersion(), nil)
 	}
 	if len(remaining) == 0 {
 		return a.fail(ctx, clierr.Usage("a command is required"), nil)
@@ -171,15 +170,13 @@ func (a *app) run(ctx context.Context, args []string) int {
 		return a.fail(ctx, nil, cmd)
 	}
 	if globals.version {
-		a.Result("%s\n", versionLine())
-		return a.fail(ctx, nil, cmd)
+		return a.fail(ctx, a.printVersion(), cmd)
 	}
 	if len(positional) < cmd.minArgs || len(positional) > cmd.maxArgs {
 		return a.fail(ctx, clierr.Usage("wrong number of arguments for "+cmd.name), cmd)
 	}
 	if cmd.name == "version" {
-		a.Result("%s\n", versionLine())
-		return a.fail(ctx, nil, cmd)
+		return a.fail(ctx, a.printVersion(), cmd)
 	}
 	if cmd.name == "help" {
 		if len(positional) == 0 {
