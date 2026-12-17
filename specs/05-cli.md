@@ -21,6 +21,7 @@ alone.
 | `--lock-timeout <dur>` | `CLADE_LOCK_TIMEOUT` | How long to wait for a lock. Default `30s`. |
 | `-q, --quiet` | | Suppress `note:` lines. Errors and hints are still printed. |
 | `--json` | | Print results, notes and errors as JSON lines (§7). `--json=false` turns it off again. Help stays text. |
+| `--version` | | Print the version line (same as `clade version`) and exit 0. |
 
 - `kind` is `user`, `agent` or `system`. `id` and the session ID match
   `^[A-Za-z0-9._-]{1,64}$`.
@@ -97,6 +98,10 @@ $ echo $?
 
   The help text is part of the spec and is reviewed like code. It is the
   agent's main way of discovering the tool.
+- `clade version` and `clade --version` print one line to stdout, for example
+  `clade 0.1.0 (commit abc1234, built 2026-12-12)`. Release builds get the
+  values from the build; source builds without a tag say `dev`. Like help, it
+  needs no root or actor and does not run git.
 
 Example, `clade help commit`:
 

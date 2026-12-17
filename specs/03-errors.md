@@ -58,11 +58,13 @@ hint: <next step>            # one or more lines
 | Code | Retry | When | Hint |
 |---|---|---|---|
 | `PROJECT_NOT_FOUND` | | No main ref for the path | "`clade list` shows existing projects." |
-| `PROJECT_EXISTS` | | `create` or `fork` onto an existing path | "Choose another path, or use the existing project: `clade info <project>`." |
+| `PROJECT_EXISTS` | | `create`, `fork` or `undelete` onto an existing path | "Choose another path, or use the existing project: `clade info <project>`." |
 | `BRANCH_NOT_FOUND` | | No such branch | "`clade branch list <project>` shows its branches." |
 | `BRANCH_EXISTS` | | `branch create` on an existing name, or on `main` | "Choose another name, or use the existing branch." |
 | `BRANCH_NAME_CONFLICT` | | `branch create` of `agent/x` while `agent` exists, or the reverse | "A name can't be both a branch and a group of branches (like `agent` and `agent/x`). Choose another name." |
 | `CANNOT_DELETE_MAIN` | | `branch delete` on `main` | "To delete the whole project: `clade delete <project> --confirm <project>`." |
+| `DELETION_NOT_FOUND` | | `undelete` of a path with no project deletion, or none at `--at` | "`clade deleted` lists the deleted projects." |
+| `AMBIGUOUS_DELETION` | | `undelete` without `--at` of a path deleted more than once | Lists each deletion with its exact `--at` value, then: "Pick one with --at." |
 | `WORKSPACE_EXISTS` | | The main workspace folder exists without a ref | "To track it: `clade create <project> --adopt`. Otherwise remove the folder." |
 | `WORKSPACE_MISSING` | | Ref exists but the workspace folder is gone | "Recreate it: `clade restore <project> -b <branch> --rev HEAD --discard`." |
 | `REVISION_NOT_FOUND` | | Rev doesn't resolve, or isn't reachable from this project's branches | "`clade log <project> -b <branch>` lists commits." |

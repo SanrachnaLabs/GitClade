@@ -18,7 +18,7 @@ clade [global flags] <command> [args] [flags]
 - **Read commands** never modify anything visible. Read commands that look at
   a workspace (`status`, and `diff` with `--to WORKSPACE`) take the branch lock
   because they refresh the index cache.
-- **Write commands** (`create`, `fork`, `delete`, `branch create`,
+- **Write commands** (`create`, `fork`, `delete`, `undelete`, `branch create`,
   `branch delete`, `merge`, `commit`, `restore`) require an actor
   (`--actor` or `CLADE_ACTOR`, see 05).
 - **Safe to repeat.** Running a write again after it succeeded either changes
@@ -41,10 +41,10 @@ clade [global flags] <command> [args] [flags]
 | Group | Commands |
 |---|---|
 | Store | `init`, `stats`, `verify`, `maintain` |
-| Projects | `create`, `fork`, `list`, `info`, `delete` |
+| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
-| Help | `help [command]` |
+| Help | `help [command]`, `version` |
 
 ---
 
@@ -293,10 +293,14 @@ until an operator removes it. The default message is "Delete project".
 5. In one ref transaction (`update-ref --stdin`): for each branch, create its
    deleted ref and delete its head ref, checked against the old head. If the
    transaction fails, rename the workspaces back and fail.
-6. Remove the index caches and merge state files.
+6. Move the merge state files and branch creation records into the trash
+   container as `.merges/` and `.branch-created/` (branch names can't start
+   with a dot, so these never clash with a workspace), and remove the index
+   caches.
 
-Afterwards the path is free to reuse. Phase 1 has no undelete command;
-recovery is manual from the deleted refs.
+Afterwards the path is free to reuse. `clade deleted` lists deleted projects
+and `clade undelete` brings one back. `clade maintain` removes trash older
+than 7 days; after that, undelete rebuilds workspaces from the tombstones.
 
 Output:
 
@@ -305,6 +309,79 @@ deleted apps/sales-dash (3 branches)
 refs: refs/clade/deleted/apps/sales-dash/_b/{main,region-filter,agent/run-12}/1765443292000000000
 trash: /srv/clade/.store/trash/apps%2Fsales-dash-1765443292000000000
 ```
+
+### `clade deleted`
+
+```text
+clade deleted [--prefix <path-prefix>] [--limit <n>] [--cursor <cursor>]
+```
+
+Lists project deletions, by project path and then oldest first. A deletion
+is the set of deleted refs of one project that share one `<unixNano>` stamp
+and include `main`; branches deleted on their own with `branch delete` are
+not listed. `BY` is the author of main's tombstone, which is the deleting
+actor. Reads refs only and takes no lock. `--limit` is 1–1000 (default 100);
+paging works as in `list`.
+
+```text
+PROJECT                     DELETED AT            BY                BRANCHES
+apps/sales-dash             2026-12-11T09:20:00Z  agent:builder-7   3
+apps/sales-dash             2026-12-12T14:05:31Z  user:sahil        1
+```
+
+### `clade undelete`
+
+```text
+clade undelete <project> [--at <time>] [--as <project>]
+```
+
+Brings back one deletion of `<project>`, under its own ID or under `--as`.
+
+1. Pick the deletion. With one deletion of the path, that one. With several,
+   `--at` is required: a `DELETED AT` time from `clade deleted` (whole
+   seconds match the second; a fractional time must match exactly) or the
+   refs' `<unixNano>` stamp. No match gives `DELETION_NOT_FOUND`; several
+   give `AMBIGUOUS_DELETION`, listing each with its exact `--at` value.
+2. Take the creation lock, then the target's project lock and every branch
+   lock in sorted order, as `delete` does. The creation lock also keeps a
+   concurrent `delete` or `undelete` from changing the deleted refs.
+3. Check the target like `fork` does: eligible under `.cladeprojects`, not
+   nested, not an existing project (`PROJECT_EXISTS`), and no folder at the
+   main workspace path (`WORKSPACE_EXISTS`). The hint suggests `--as`.
+4. For each branch: the head is the tombstone's parent, and the tombstone's
+   tree is the workspace at the time of the delete. If
+   `.store/trash/<project>-<stamp>/<branch>` exists, it is the workspace
+   (ignored files included). If not (removed by `maintain`, or the workspace
+   was already missing at delete time), the tombstone's tree is checked out
+   into `tmp/` with a fresh index.
+5. Move each workspace into place, and move its kept merge state and branch
+   creation record back. Leftover index caches are dropped, so staging
+   rebuilds them.
+6. In one ref transaction: for each branch, create its head at the old head
+   and delete its deleted ref, checked against the tombstone. If the
+   transaction fails, every move is undone and the deleted refs are
+   unchanged.
+
+No commit is written; the reflog records `clade undelete <actor>`.
+Uncommitted work from before the delete is back as uncommitted work, so
+`status` shows it, and a merge that was in progress is still in progress.
+
+Output:
+
+```text
+undeleted apps/sales-dash as apps/sales-dash-restored (2 branches)
+deleted: 2026-12-11T09:20:00Z by agent:builder-7
+head: 7fd51b73d17142f6124d2fc670bec2568025d0f8
+workspace: /srv/clade/apps/sales-dash-restored
+branches:
+  BRANCH         HEAD          WORKSPACE
+  main           7fd51b73d171  /srv/clade/apps/sales-dash-restored
+  region-filter  7fd51b73d171  /srv/clade/.store/branches/apps/sales-dash-restored/_b/region-filter
+note: uncommitted changes from before the delete are back in the workspace of main; review them: clade status apps/sales-dash-restored
+```
+
+A `note:` also names any workspace rebuilt from its tombstone, whose ignored
+files are gone.
 
 ---
 

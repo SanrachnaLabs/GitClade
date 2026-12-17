@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 // RefDeletion moves one branch head to its deleted ref: the deleted ref is
@@ -39,4 +40,74 @@ func (e *Executor) DeleteRefs(ctx context.Context, deletions []RefDeletion, acto
 		}
 	}
 	return Failure(err)
+}
+
+// DeletedRef is one soft-deleted branch head:
+// refs/clade/deleted/<project>/_b/<branch>/<unixNano>. Author is the
+// tombstone's author name, which is the deleting actor (01 §5).
+type DeletedRef struct {
+	Ref, Project, Branch, Stamp, Commit, Author string
+}
+
+const deletedRefPrefix = "refs/clade/deleted/"
+
+// DeletedRefs lists deleted refs under prefix, which must start with
+// refs/clade/deleted/. A ref that doesn't parse as a clade deleted ref (for
+// example one an operator added by hand) is skipped, not an error.
+func (e *Executor) DeletedRefs(ctx context.Context, prefix string) ([]DeletedRef, error) {
+	out, err := e.Run(ctx, []string{"for-each-ref", "--format=%(refname)%00%(objectname)%00%(authorname)", prefix}, RunOptions{ReadOnly: true})
+	if err != nil {
+		return nil, Failure(err)
+	}
+	var refs []DeletedRef
+	for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+		fields := strings.Split(line, "\x00")
+		if len(fields) != 3 {
+			continue
+		}
+		project, rest, found := strings.Cut(strings.TrimPrefix(fields[0], deletedRefPrefix), "/_b/")
+		slash := strings.LastIndex(rest, "/")
+		if !found || slash < 0 {
+			continue
+		}
+		branch, stamp := rest[:slash], rest[slash+1:]
+		if validate.ProjectID(project) != nil || validate.BranchName(branch) != nil || !isStamp(stamp) {
+			continue
+		}
+		refs = append(refs, DeletedRef{Ref: fields[0], Project: project, Branch: branch, Stamp: stamp, Commit: fields[1], Author: fields[2]})
+	}
+	return refs, nil
+}
+
+func isStamp(value string) bool {
+	if value == "" || len(value) > 19 {
+		return false
+	}
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// RefRestore brings one branch back: Ref is created at Head and the deleted
+// ref, checked against Tombstone, is removed.
+type RefRestore struct {
+	Ref, Head, Deleted, Tombstone string
+}
+
+// RestoreRefs applies every restore in one ref transaction: all or nothing.
+func (e *Executor) RestoreRefs(ctx context.Context, restores []RefRestore, actor string) error {
+	var input strings.Builder
+	for _, r := range restores {
+		input.WriteString("create " + r.Ref + "\x00" + r.Head + "\x00delete " + r.Deleted + "\x00" + r.Tombstone + "\x00")
+	}
+	_, err := e.Run(ctx, []string{"update-ref", "-m", "clade undelete " + actor, "--stdin", "-z"}, RunOptions{
+		Stdin: strings.NewReader(input.String()), ConfigOverrides: []string{"reftable.lockTimeout=30000"},
+	})
+	if err != nil {
+		return Failure(err)
+	}
+	return nil
 }

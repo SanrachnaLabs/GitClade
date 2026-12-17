@@ -31,6 +31,8 @@ const (
 	BranchExists          Code = "BRANCH_EXISTS"
 	BranchNameConflict    Code = "BRANCH_NAME_CONFLICT"
 	CannotDeleteMain      Code = "CANNOT_DELETE_MAIN"
+	DeletionNotFound      Code = "DELETION_NOT_FOUND"
+	AmbiguousDeletion     Code = "AMBIGUOUS_DELETION"
 	MergeInProgress       Code = "MERGE_IN_PROGRESS"
 	UnresolvedConflicts   Code = "UNRESOLVED_CONFLICTS"
 	IgnoredFilesInTheWay  Code = "IGNORED_FILES_IN_THE_WAY"

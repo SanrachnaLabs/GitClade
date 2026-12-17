@@ -1,0 +1,8 @@
+undeleted apps/sales-dash as apps/sales-dash-restored (2 branches)
+deleted: 2026-12-11T09:22:00Z by agent:builder-7
+head: 7fd51b73d17142f6124d2fc670bec2568025d0f8
+workspace: <ROOT>/apps/sales-dash-restored
+branches:
+  BRANCH         HEAD          WORKSPACE
+  main           7fd51b73d171  <ROOT>/apps/sales-dash-restored
+  region-filter  7fd51b73d171  <ROOT>/.store/branches/apps/sales-dash-restored/_b/region-filter
