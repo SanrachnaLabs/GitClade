@@ -32,10 +32,11 @@ type invocation struct {
 // Each invocation gets fresh flag storage; no parsed state survives a run.
 type commandFlags struct {
 	help, adopt, allowEmpty, full, stat, patch, binary bool
-	recursive, long, discard, dryRun                   bool
+	recursive, long, discard, dryRun, gitDir           bool
 	noFF, allowConflictMarkers                         bool
 	message, rev, prefix, cursor, path, confirm        string
 	expectedHead, from, to, branch, into, at, as       string
+	format                                             string
 	limit, context                                     int
 	offset, maxBytes                                   int64
 	patterns, metadata, paths                          stringList
@@ -154,6 +155,43 @@ time from clade deleted, or the unixNano suffix of its deleted refs. If the
 path is in use again, --as restores under another project ID, which must be
 eligible like any new project. An actor is required.`,
 			examples: []string{"clade undelete apps/sales-dash", "clade undelete apps/sales-dash --at 2026-12-11T09:20:00Z --as apps/sales-dash-restored"},
+		},
+		{
+			name: "export", summary: "Write one commit's tracked files to a folder or archive.",
+			usage: "clade export <project> [-b <branch>] [--rev <rev>] --to <path>\n             [--format dir|tar|tgz]", minArgs: 1, maxArgs: 1,
+			requiredFlags: []string{"to"},
+			description: `Write exactly the tracked files of one committed revision (default: the head
+of main) so a build or deploy can use them. Uncommitted workspace changes,
+ignored files and clade internals are never included; the output names the
+exported commit so a deploy can record it. Takes no lock and needs no actor.
+
+--format dir (the default) needs --to to be absent or an empty directory;
+anything else fails with EXPORT_TARGET_EXISTS. Files are written to a sibling
+<path>.clade-tmp-<random> folder and moved into place, so a reader never sees
+half an export. A killed export can leave that folder behind; the next export
+to the same path removes ones older than 24 hours. --format tar or tgz writes
+one archive file, which must not exist; --to - writes the archive to stdout and
+the summary to stderr (--json cannot be combined with --to -). Any other --to
+must be outside the store root: a path inside it would land in a project
+workspace or in clade's own folder, and is refused with INVALID_ARGUMENT.
+
+Files are 0644 (0755 when executable), folders 0755, and every time is the
+commit's time. Symlinks are written as symlinks and never followed. Git's
+export-ignore and export-subst attributes are not applied.`,
+			examples: []string{"clade export apps/sales-dash --to /deploy/sales-dash", "clade export apps/sales-dash -b region-filter --rev HEAD~2 --to build/src --format dir", "clade export apps/sales-dash --format tgz --to sales-dash.tgz", "clade export apps/sales-dash --format tar --to - | tar -x -C out"},
+		},
+		{
+			name: "ref", summary: "Print the git ref of a branch, or the store's git directory.",
+			usage: "clade ref <project> [-b <branch>]\n          clade ref --git-dir", minArgs: 0, maxArgs: 1,
+			description: `Print the stable ref name of a project branch (default main), so CI can read
+the store with plain git. The project and branch must exist. With --git-dir,
+print the path of the store's bare repository instead; that form takes no
+project and no branch. The ref layout is part of the CLI contract: if it ever
+changes, ref keeps printing a name that works.
+
+Reading the store with plain git is fine. Writing to it with plain git is not
+supported: that skips every check. Takes no lock.`,
+			examples: []string{"clade ref apps/sales-dash", "clade ref apps/sales-dash -b region-filter", "clade ref --git-dir", `git --git-dir="$(clade ref --git-dir)" archive "$(clade ref apps/sales-dash)" | tar -x -C out`},
 		},
 		{
 			name: "status", summary: "Compare a project's workspace with its head.",
@@ -421,6 +459,10 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 			cmd.handler = runDeleted
 		case "undelete":
 			cmd.handler = runUndelete
+		case "export":
+			cmd.handler = runExport
+		case "ref":
+			cmd.handler = runRef
 		case "status":
 			cmd.handler = runStatus
 		case "commit":
@@ -480,6 +522,14 @@ func registerFlags(cmd *command) {
 		f.StringVar(&v.as, "as", "", "Restore under this project ID instead of the original one.")
 	case "info":
 		branchFlag(f, &v.branch)
+	case "export":
+		branchFlag(f, &v.branch)
+		revisionFlag(f, &v.rev)
+		f.StringVar(&v.to, "to", "", "Required target: a new or empty folder (dir), a new archive file, or - for an archive on stdout.")
+		f.StringVar(&v.format, "format", "dir", "Output format: dir, tar or tgz.")
+	case "ref":
+		branchFlag(f, &v.branch)
+		f.BoolVar(&v.gitDir, "git-dir", false, "Print the path of the store's bare git repository instead; takes no project.")
 	case "status":
 		branchFlag(f, &v.branch)
 		f.IntVar(&v.limit, "limit", 1000, "Maximum changed files to list; 1–10000.")
@@ -625,7 +675,7 @@ func (a *app) printCommandHelp(w io.Writer, cmd *command) {
 			prefix = "-"
 		}
 		name := prefix + f.Name
-		if valueName := flagPlaceholder(f.Name); valueName != "" {
+		if valueName := flagPlaceholder(cmd.name, f.Name); valueName != "" {
 			name += " <" + valueName + ">"
 		}
 		fmt.Fprintf(w, "  %s\n      %s", name, f.Usage)
@@ -648,7 +698,10 @@ func isGlobalFlag(name string) bool {
 	return false
 }
 
-func flagPlaceholder(name string) string {
+func flagPlaceholder(command, name string) string {
+	if command == "export" && name == "to" {
+		return "path"
+	}
 	switch name {
 	case "m":
 		return "message"
@@ -672,6 +725,8 @@ func flagPlaceholder(name string) string {
 		return "name"
 	case "pattern":
 		return "line"
+	case "format":
+		return "format"
 	case "at":
 		return "time"
 	case "as":

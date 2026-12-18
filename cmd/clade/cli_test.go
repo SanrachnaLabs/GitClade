@@ -313,6 +313,8 @@ func TestHelpPlaceholdersAndDefaults(t *testing.T) {
 		{"delete", []string{"--confirm <project>"}},
 		{"cat", []string{"--offset <n>", "--max-bytes <n>"}},
 		{"init", []string{"--pattern <line>"}},
+		{"export", []string{"--to <path>", "--format <format>", "--rev <rev>", "-b <branch>", "(default dir)"}},
+		{"ref", []string{"--git-dir", "-b <branch>"}},
 	} {
 		_, stdout, _ := runCLI(context.Background(), []string{"help", test.command}, nil)
 		for _, flag := range test.flags {

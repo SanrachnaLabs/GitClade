@@ -131,6 +131,14 @@ func TestJSONEveryCommand(t *testing.T) {
 		t.Fatalf("init = %d, %q, %q", code, out, stderr)
 	}
 	covered["init"] = true
+	// The export target is outside the store, so check the shape only.
+	code, out, stderr = run("--json", "export", p, "--to", filepath.Join(t.TempDir(), "out"))
+	if export := jsonLines(t, out); code != 0 || stderr != "" || len(export) != 1 || export[0]["project"] != p || export[0]["files"] != float64(2) || export[0]["format"] != "dir" {
+		t.Fatalf("export = %d, %q, %q", code, out, stderr)
+	}
+	covered["export"] = true
+	check("ref", 0, "ref", p)
+	check("ref-git-dir", 0, "ref", "--git-dir")
 
 	for _, cmd := range commandTable() {
 		if !covered[cmd.name] {

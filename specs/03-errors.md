@@ -65,6 +65,7 @@ hint: <next step>            # one or more lines
 | `CANNOT_DELETE_MAIN` | | `branch delete` on `main` | "To delete the whole project: `clade delete <project> --confirm <project>`." |
 | `DELETION_NOT_FOUND` | | `undelete` of a path with no project deletion, or none at `--at` | "`clade deleted` lists the deleted projects." |
 | `AMBIGUOUS_DELETION` | | `undelete` without `--at` of a path deleted more than once | Lists each deletion with its exact `--at` value, then: "Pick one with --at." |
+| `EXPORT_TARGET_EXISTS` | | `export --to` exists and isn't an empty directory (`--format dir`), or exists at all (`tar`, `tgz`) | "Choose a new path, or remove `<to>` first." |
 | `WORKSPACE_EXISTS` | | The main workspace folder exists without a ref | "To track it: `clade create <project> --adopt`. Otherwise remove the folder." |
 | `WORKSPACE_MISSING` | | Ref exists but the workspace folder is gone | "Recreate it: `clade restore <project> -b <branch> --rev HEAD --discard`." |
 | `REVISION_NOT_FOUND` | | Rev doesn't resolve, or isn't reachable from this project's branches | "`clade log <project> -b <branch>` lists commits." |

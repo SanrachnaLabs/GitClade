@@ -237,6 +237,8 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `delete` | `project`, `branches`: `{branch, ref, tombstone, trash}` for each, `notes`. |
 | `deleted` | Per deletion: `project`, `deleted_at`, `actor` (left out when unknown), `branches`: `{branch, ref, tombstone}` for each. Then `next_cursor`. |
 | `undelete` | `project` (the restored ID), `source` (the deleted ID), `deleted_at`, `actor`, `head`, `workspace`, `branches`: `{branch, head, workspace, uncommitted, rebuilt}` for each, `notes`. |
+| `export` | `project`, `branch`, `commit` (full SHA), `format`, `to`, `files`, `bytes`. |
+| `ref` | `project`, `branch`, `ref`, `head`; with `--git-dir`: `git_dir` only. |
 | `status` | `project`, `branch`, `head`, `state` (`clean` or `dirty`), a change list cut at `--limit`, and while a merge is in progress `merging`: `{from, from_commit, base, started_at, started_by, conflicts: [{path, kind}], unresolved: [paths]}` with `hints` to finish or abort it. |
 | `commit` | `project`, `branch`, `committed` (`false` for nothing to commit), `head`, `previous`, `merged`: `{branch, commit}` when it finished a merge, a change list cut at 1000, `notes`. |
 | `log` | Per commit: `sha`, `parents`, `time`, `actor`, `session`, `op`, `branch`, `subject`, `body` (the rest of the message), `meta`, and by operation `forked_from` `{project, branch, commit}`, `restored_from` (SHA) or `merged_from` `{branch, commit}`. With `--stat`, a change list. `--full` changes nothing: JSON always has every field. Then `next_cursor`. |

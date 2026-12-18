@@ -60,6 +60,9 @@ const (
 	// StoreUnhealthy is verify finding at least one error-severity issue.
 	StoreUnhealthy Code = "STORE_UNHEALTHY"
 	Internal       Code = "INTERNAL"
+
+	// ExportTargetExists is export refusing to write over an existing path.
+	ExportTargetExists Code = "EXPORT_TARGET_EXISTS"
 )
 
 // Error is safe to print. Cause is retained for errors.Is/As, never printed.

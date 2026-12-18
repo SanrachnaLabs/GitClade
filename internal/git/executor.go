@@ -127,6 +127,54 @@ func (e *Executor) run(ctx context.Context, args []string, opts RunOptions) ([]b
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	cmd := e.command(ctx, args, opts)
+	cmd.Stdin = opts.Stdin
+	var stdout bytes.Buffer
+	stderr := &limitedBuffer{limit: maxStderrBytes}
+	cmd.Stdout, cmd.Stderr = &stdout, stderr
+	err := cmd.Run()
+	// A git process that exited 0 finished its work, even if an interrupt
+	// arrived meanwhile. Reporting that as a failure would make callers roll
+	// back state (a workspace, a trash rename) that the committed ref needs.
+	if err == nil {
+		return stdout.Bytes(), nil
+	}
+	if ctx.Err() != nil {
+		return stdout.Bytes(), ctx.Err()
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		code := exitErr.ExitCode()
+		for _, allowed := range opts.AllowedExitCodes {
+			if code == allowed {
+				return stdout.Bytes(), nil
+			}
+		}
+		return stdout.Bytes(), &CommandError{ExitCode: code, Stderr: stderr.String(), Cause: err}
+	}
+	if unavailable := gitUnavailable(err); unavailable != nil {
+		return stdout.Bytes(), unavailable
+	}
+	return stdout.Bytes(), &clierr.Error{Code: clierr.GitFailed, Message: "could not run git", Cause: err}
+}
+
+// gitUnavailable reports a missing git executable as GIT_UNSUPPORTED. It
+// returns nil for any other error.
+func gitUnavailable(err error) error {
+	var executableErr *exec.Error
+	if !errors.As(err, &executableErr) {
+		return nil
+	}
+	return &clierr.Error{
+		Code: clierr.GitUnsupported, Message: "git is unavailable",
+		Hints: []clierr.Hint{clierr.Say("Install git 2.45 or newer and put it on PATH.")}, Cause: err,
+	}
+}
+
+// command builds a hardened git process without starting it. The caller
+// attaches stdin, stdout and stderr. Cancelling ctx kills the whole process
+// group.
+func (e *Executor) command(ctx context.Context, args []string, opts RunOptions) *exec.Cmd {
 	if observe, ok := ctx.Value(invocationObserverKey{}).(func([]string)); ok {
 		observe(append([]string(nil), args...))
 	}
@@ -149,10 +197,6 @@ func (e *Executor) run(ctx context.Context, args []string, opts RunOptions) ([]b
 	if e.config.WorkTree != "" {
 		cmd.Dir = e.config.WorkTree
 	}
-	cmd.Stdin = opts.Stdin
-	var stdout bytes.Buffer
-	stderr := &limitedBuffer{limit: maxStderrBytes}
-	cmd.Stdout, cmd.Stderr = &stdout, stderr
 	// Git's helpers inherit its process group. Kill the whole group so a helper
 	// cannot outlive an interrupted operation or keep its output pipes open.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -167,34 +211,7 @@ func (e *Executor) run(ctx context.Context, args []string, opts RunOptions) ([]b
 		return err
 	}
 	cmd.WaitDelay = time.Second
-	err := cmd.Run()
-	// A git process that exited 0 finished its work, even if an interrupt
-	// arrived meanwhile. Reporting that as a failure would make callers roll
-	// back state (a workspace, a trash rename) that the committed ref needs.
-	if err == nil {
-		return stdout.Bytes(), nil
-	}
-	if ctx.Err() != nil {
-		return stdout.Bytes(), ctx.Err()
-	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		code := exitErr.ExitCode()
-		for _, allowed := range opts.AllowedExitCodes {
-			if code == allowed {
-				return stdout.Bytes(), nil
-			}
-		}
-		return stdout.Bytes(), &CommandError{ExitCode: code, Stderr: stderr.String(), Cause: err}
-	}
-	var executableErr *exec.Error
-	if errors.As(err, &executableErr) {
-		return stdout.Bytes(), &clierr.Error{
-			Code: clierr.GitUnsupported, Message: "git is unavailable",
-			Hints: []clierr.Hint{clierr.Say("Install git 2.45 or newer and put it on PATH.")}, Cause: err,
-		}
-	}
-	return stdout.Bytes(), &clierr.Error{Code: clierr.GitFailed, Message: "could not run git", Cause: err}
+	return cmd
 }
 
 type invocationObserverKey struct{}
