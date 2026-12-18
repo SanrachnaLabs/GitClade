@@ -41,7 +41,7 @@ clade [global flags] <command> [args] [flags]
 | Group | Commands |
 |---|---|
 | Store | `init`, `stats`, `verify`, `maintain` |
-| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete` |
+| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
 | Help | `help [command]`, `version` |
@@ -410,6 +410,93 @@ note: uncommitted changes from before the delete are back in the workspace of ma
 
 A `note:` also names any workspace rebuilt from its tombstone, whose ignored
 files are gone.
+
+### `clade export`
+
+```text
+clade export <project> [-b <branch>] [--rev <rev>] --to <path>
+             [--format dir|tar|tgz]
+```
+
+Writes **exactly the tracked files** of one commit, so a build or deploy gets
+a project at a known version. Ignored files, the workspace and clade
+internals are never included, and uncommitted changes are never exported.
+
+- `--rev` defaults to `HEAD` of `-b` (default `main`). The revision grammar
+  and the reachability rule (01 §4) apply: a commit that isn't reachable
+  from this project's live branches is `REVISION_NOT_FOUND`.
+- `--to` is required. Except for `-` (stdout), it must be **outside the
+  store root**. A path equal to the root or inside it (a project's own
+  workspace, or `.store`) is `INVALID_ARGUMENT`, because the files would be
+  versioned by the next `commit`, or would land in clade's own folder. Real
+  paths are compared, so a symlinked parent can't get around it. This is
+  checked before anything is created or removed.
+- `--format dir` (default): `--to` must not exist, or be an empty directory;
+  anything else is `EXPORT_TARGET_EXISTS`. Missing parent folders are
+  created. Files are written to a sibling temporary folder
+  (`<to>.clade-tmp-<random>`) and renamed into place, so a reader never sees
+  half an export. On failure the temporary folder is removed. A killed
+  export can leave it behind (it is outside the store, so `maintain` can't
+  see it); the next export to the same `--to` removes ones older than 24
+  hours.
+- `--format tar` / `tgz`: `--to <file>` must not exist
+  (`EXPORT_TARGET_EXISTS`); the file is written to a sibling temporary file
+  and linked into place, so an existing file is never overwritten. `--to -`
+  writes the archive to stdout, and then the archive is the only thing on
+  stdout and the summary goes to stderr. `--json` with `--to -` is
+  `INVALID_ARGUMENT`, as is `--format dir` with `--to -`.
+- Content is read with `ls-tree -r -z` and one `cat-file --batch` process,
+  and the archive is written by clade itself (Go `archive/tar`). `git
+  archive` is **not** used, because it applies in-tree `.gitattributes`
+  (`export-ignore`, `export-subst`), which would make the export differ from
+  the commit.
+- **Modes and times.** Regular files are `0644`, executables `0755`,
+  directories `0755`. Every time is the commit's committer time. The `tgz`
+  stream carries the same time, so the same commit gives the same bytes.
+- **Symlinks** are written as symlinks and never followed.
+- **Nested repositories.** A gitlink in the commit can't be exported and
+  fails with `NESTED_REPOSITORY`.
+- Read-only. Takes **no lock**, so it runs while agents commit. Not a write
+  command: no actor is required.
+
+Output:
+
+```text
+exported apps/sales-dash@main (7fd51b73d17142f6124d2fc670bec2568025d0f8) to /deploy/sales-dash
+128 files, 1.4 MiB
+```
+
+The summary names the exported commit in full (40 hex), so a deploy can
+record it. With `--to -` it goes to stderr and ends `to stdout`. The counts
+cover files and symlinks.
+
+### `clade ref`
+
+```text
+clade ref <project> [-b <branch>]
+clade ref --git-dir
+```
+
+Prints the stable ref name of a branch, or the path of the store's bare
+repository, so CI can use plain git:
+
+```bash
+git --git-dir="$(clade ref --git-dir)" archive "$(clade ref apps/sales-dash)" | tar -x -C out
+git fetch "$(clade ref --git-dir)" "$(clade ref apps/sales-dash):refs/heads/main"
+```
+
+```text
+refs/heads/projects/apps/sales-dash/_b/main
+```
+
+- The branch must exist (`PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`).
+- `--git-dir` takes no project and no branch.
+- Read-only, no lock, no actor.
+- **Stability promise:** the ref layout in 01 §3 is part of the CLI
+  contract. If it ever changes, `clade ref` keeps printing a name that
+  works, and the change is called out in the release notes.
+- Plain git reading the store is fine (01 FAQ). Writing to it with plain git
+  is not supported: that skips every check.
 
 ---
 

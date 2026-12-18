@@ -206,6 +206,8 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade commit <app> -m "…"` | Snapshot the app's folder. |
 | `clade log <app>` | Show the app's history. |
 | `clade cat <app> <file>` / `clade ls <app>` | Read a file or list files at any commit. |
+| `clade export <app> --to <path>` | Write the tracked files of one commit to a folder, or to a `tar`/`tgz` archive (`--format`, `--to -` for stdout). |
+| `clade ref <app>` / `clade ref --git-dir` | Print the git ref of a branch, or the store's git directory, for plain git. |
 | `clade restore <app> --rev <commit>` | Go back to an earlier version, recorded as a new commit. |
 | `clade delete <app> --confirm <app>` | Delete an app and all its branches. This is a soft delete, so the history is kept. |
 | `clade deleted` | List deleted apps: when, by whom, and how many branches. |
@@ -221,6 +223,36 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 
 `clade help <command>` (or `--help`) shows every flag with examples. Add
 `--json` to any command for machine-readable output.
+
+## Getting apps out
+
+`clade export` writes exactly the files of one commit, so a build or deploy
+never sees uncommitted work, ignored files or clade's own folders:
+
+```bash
+clade export apps/sales-dash --to /deploy/sales-dash            # a folder (new or empty)
+clade export apps/sales-dash --rev HEAD~2 --to /tmp/old-version
+clade export apps/sales-dash --format tgz --to sales-dash.tgz   # an archive
+clade export apps/sales-dash --format tar --to - | tar -x -C out
+```
+
+It prints which commit it exported, so a deploy can record it, and it never
+overwrites an existing path (`EXPORT_TARGET_EXISTS`). Export outside the
+store root: a path inside it is refused. A folder export appears
+all at once, never half-written. It takes no lock, so it is safe while agents
+commit.
+
+For plain git, `clade ref` prints the stable ref of a branch and
+`clade ref --git-dir` the path of the store's repository. Reading with plain
+git is fine; writing to the store with plain git is not supported.
+
+```bash
+git --git-dir="$(clade ref --git-dir)" archive "$(clade ref apps/sales-dash)" | tar -x -C out
+git fetch "$(clade ref --git-dir)" "$(clade ref apps/sales-dash):refs/heads/main"
+```
+
+Note that `git archive` applies `.gitattributes` (`export-ignore`); `clade export`
+does not, so its output always equals the commit.
 
 ## Choosing which folders are apps
 

@@ -1,0 +1,219 @@
+# 30 — Git-native view: `clade clone` and the `clade::` remote
+
+Status: **planned** · Size: **L** · Depends on: 20 (for `upstream`), 23 (owned-path check) · Milestone 3
+
+## Why
+
+Agents already know plain git very well, and they don't know `clade`. Each
+project should feel like an ordinary repo to the agent working on it:
+`git status`, `diff`, `log`, `commit`, `checkout -b`, `pull` and `push` just
+work. Behind it, the shared store still holds everything, and every push
+goes through the same checks as a `clade` command.
+
+**This is a convenience and a guardrail, not a security boundary.** An
+agent on the same machine with file access to the store can read all of it.
+Real isolation between agents needs `clade serve` (spec 31).
+
+## What the agent gets
+
+```bash
+clade clone apps/sales-dash ~/work/sales-dash
+cd ~/work/sales-dash
+git branch -a        # main, region-filter, remotes/origin/*, remotes/upstream/main
+git log --oneline    # the app's history, then the template's
+git checkout -b fix && …edit… && git commit -am "Fix chart" && git push -u origin fix
+git fetch upstream && git merge upstream/main && git push      # take the template's fixes
+```
+
+- `origin` is the project. Its branches have their plain names: `main`,
+  `region-filter`. Other projects don't exist as far as the agent can tell.
+- `upstream` is the parent's branch (spec 20), read-only. It's missing when
+  the project has no parent or is emancipated.
+
+## `clade clone`
+
+```text
+clade clone <project> <dir> [-b <branch>]
+```
+
+1. `<dir>` must not exist or be empty (`CLONE_TARGET_EXISTS`), and must not
+   be inside the store root (`CLONE_TARGET_NOT_ALLOWED`): a clone inside a
+   project folder would be versioned as a nested repo.
+2. `git init <dir>`, then write `<dir>/.git/objects/info/alternates`
+   containing `<root>/.store/repo.git/objects`. **No objects are copied.**
+   The clone reads the store's objects directly.
+3. Config in the clone:
+
+   ```text
+   remote.origin.url      = clade::apps/sales-dash
+   remote.origin.fetch    = +refs/heads/*:refs/remotes/origin/*
+   remote.upstream.url    = clade::templates/react
+   remote.upstream.fetch  = +refs/heads/main:refs/remotes/upstream/main
+   clade.root             = /srv/clade
+   clade.project          = apps/sales-dash
+   user.name              = agent:builder-7          # the actor, in clade's format
+   user.email             = builder-7@agent.clade.invalid
+   ```
+
+   The actor comes from `--actor`/`CLADE_ACTOR` as usual. It's written so the
+   agent's own commits carry it as their author.
+4. `git fetch origin` (and `upstream`), then check out `-b` (default `main`)
+   with tracking set.
+
+Not a write to the store: it needs an actor only to fill `user.name`; with
+none, `user.*` is left unset and the first `git commit` will ask for it.
+
+## The `clade::` remote helper
+
+git runs `git-remote-clade` for any `clade::` URL. It is the `clade`
+binary itself: `install.sh` and release archives add a `git-remote-clade`
+link to it, and `clade` acts as the helper when started under that name.
+The store root comes from `clade.root` in the clone's config, else
+`CLADE_ROOT`. A `clade::` URL naming any project other than the clone's
+`clade.project` is **read-only** for that clone: that's how `upstream` stays
+read-only without extra config. The actor for pushes comes from `CLADE_ACTOR`, else
+`user.name` if it is a valid actor.
+
+The helper implements git's remote-helper protocol with the capabilities
+`list`, `list for-push`, `fetch`, `push` and `option`:
+
+- **`list`**: the project's branches as `refs/heads/<branch>`, with
+  `@refs/heads/main HEAD`. For an upstream URL, only the parent branch, as
+  `refs/heads/<branch>`.
+- **`fetch`**: the objects are already reachable through alternates, so
+  this only checks that each wanted commit exists and is reachable from the
+  listed refs. Then it answers. Nothing is copied.
+- **`push`**: see below.
+
+The helper never runs `git receive-pack` or hooks in the store. A push is
+applied by clade's own code, under clade's own locks, like any other write.
+
+## Applying a push
+
+For each `push <src>:<dst>` line, the helper reports `ok` or
+`error <dst> <CODE>: <message>` per ref, which git prints to the agent. Each
+ref is applied on its own. There is no all-or-nothing `--atomic` push.
+
+### 1. Ref rules
+
+| Push | Meaning | Rule |
+|---|---|---|
+| `X:refs/heads/main` | Update main | Fast-forward only |
+| `X:refs/heads/<b>`, `<b>` exists | Update that branch | Fast-forward only |
+| `X:refs/heads/<b>`, new name | `branch create` at `X` | Name grammar as 01 §4 |
+| `:refs/heads/<b>` | `branch delete` (soft, with tombstone) | Not `main` (`CANNOT_DELETE_MAIN`) |
+| anything to `upstream` | | `UPSTREAM_READ_ONLY` |
+| tags, notes, other refs | | `REF_NOT_ALLOWED` |
+
+- **No forced pushes.** A `+` refspec or `--force` that isn't a fast-forward
+  is `NON_FAST_FORWARD`, hint `git pull` then push. History is never
+  rewritten.
+- **Expected old value:** the head the helper listed. If the store moved
+  since then, the push fails with `HEAD_MOVED` (retryable) and the hint
+  `git pull`, then push again. Same guarantee as `--expected-head`.
+
+### 2. New commits are checked
+
+"New commits" are those in `rev-list X --not <all refs of this project>
+<upstream head>`. Each must pass:
+
+| Check | Error |
+|---|---|
+| Every parent is a new commit, or reachable from this project's refs, or (if not emancipated) from the upstream branch | `CROSS_PROJECT_HISTORY` |
+| Author name is a valid actor (`<kind>:<id>`, 01 §5) | `INVALID_AUTHOR` (hint: `git config user.name agent:<id>`) |
+| No `Clade-*` trailers in the message: only clade writes those | `TRAILER_NOT_ALLOWED` |
+| Message rules of 01 §4 (non-empty subject, size, no NUL) | `INVALID_ARGUMENT` |
+| Every path **added or changed** by the commit (vs its first parent; for merges, vs each parent) passes 01 §4 path rules, isn't matched by the store's ignore rules (01 §8 sources 2 and 3), isn't a symlink escaping the project (spec 41), a gitlink (`NESTED_REPOSITORY`), larger than `MaxFileBytes`; and the tree has at most `MaxFiles` files | `IGNORED_FILE_PUSHED`, `SYMLINK_NOT_ALLOWED`, `NESTED_REPOSITORY`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `INVALID_PATH` |
+| A merge whose second parent is in the upstream's history leaves owned paths (spec 23) as in its first parent | `OWNED_PATH_CHANGED` |
+
+Every commit is checked, not just the last one: a secret committed and then
+deleted would otherwise sit in history forever. The error lists the commit
+and paths, and the hint gives the git commands to fix history **locally**
+before pushing (for example
+`git rm --cached .env && git commit --amend`, or an interactive rebase for
+older commits). Rewriting unpushed local history is the agent's business;
+the store only ever receives clean commits.
+
+### 3. Objects are copied, then the branch is updated
+
+1. Copy the new objects into the store: in the clone,
+   `git pack-objects --revs --stdout` with `X` and `^<every listed ref>`,
+   piped to `git index-pack --stdin --fix-thin` in the store. Objects first
+   is always safe: unreferenced objects are protected for 2 weeks (04 §5).
+2. Take the project lock shared and the branch lock exclusive (04 §2).
+3. Check the expected old value again under the lock (`HEAD_MOVED`).
+4. The branch workspace must be clean against the old head
+   (`DIRTY_WORKSPACE`) with no merge in progress (`MERGE_IN_PROGRESS`).
+   Someone may be using the `clade` CLI on the same branch; their unsaved
+   work always wins.
+5. `IGNORED_FILES_IN_THE_WAY` check against the new tree (01 §8).
+6. Update the workspace from old to new tree (`read-tree -m -u`), then
+   compare-and-swap (CAS) the ref, with reflog message
+   `clade push <actor>`. On a CAS failure, put the workspace back. For a new
+   branch: build its workspace in `tmp/`, write the branch creation record
+   (`from: "push"`), then create the ref, exactly as `branch create` does.
+
+This is the same order as a fast-forward `merge` (04 §6), with the same
+recovery: `restore --rev HEAD --discard`.
+
+## How the rest of clade sees pushed commits
+
+- `clade log` shows a pushed commit with op `commit`, actor = its author
+  name, and `pushed by <actor>` when the reflog says someone else pushed it.
+  JSON adds `pushed: true` for commits without a `Clade-Op` trailer.
+- A pushed merge from `upstream` is an update for every lineage purpose
+  (spec 20): "behind" and `--missing` use ancestry, not trailers.
+- `clade changes` (spec 12) shows these ref moves with op `push`.
+
+## Errors (new)
+
+| Code | Retry | When | Hint |
+|---|---|---|---|
+| `CLONE_TARGET_EXISTS` | | `<dir>` exists and isn't empty | "Choose a new folder." |
+| `CLONE_TARGET_NOT_ALLOWED` | | `<dir>` is inside the store root | "Clone outside `<root>`, for example `~/work/<name>`." |
+| `NON_FAST_FORWARD` | | Push isn't a fast-forward | "Run `git pull`, then push again. clade never rewrites history." |
+| `UPSTREAM_READ_ONLY` | | Push to `upstream` | "`upstream` is the template and is read-only here. Change it in its own project." |
+| `REF_NOT_ALLOWED` | | Tag, note or other ref pushed | "Only branches can be pushed." |
+| `CROSS_PROJECT_HISTORY` | | A parent comes from outside this project and its upstream | "This commit builds on history from another project. Recreate the change on top of `origin/<branch>`." |
+| `INVALID_AUTHOR` | | Author isn't `<kind>:<id>` | "`git config user.name agent:<your-id>`, then `git commit --amend --reset-author`." |
+| `TRAILER_NOT_ALLOWED` | | A `Clade-*` trailer in a pushed message | "Remove the `Clade-…` lines from the commit message: `git commit --amend`." |
+| `IGNORED_FILE_PUSHED` | | A pushed commit adds a file the store ignores | Lists commits and paths, then the local fix commands. |
+
+## JSON
+
+`clone`: `project`, `dir`, `branch`, `origin`, `upstream` (or absent),
+`actor`. Pushes are reported through git's own output (the helper protocol
+has no JSON); the store side is visible in `changes` and `log`.
+
+## Changes to existing specs
+
+- 00: command table gains `clone`; "Push, pull, fetch and remote sync" moves
+  out of the out-of-scope list for the git-native view.
+- 01 §9: the helper's git calls use the same hardened environment.
+- README: a "Working with plain git" section; install adds `git-remote-clade`.
+
+## Open questions
+
+- Should `clade clone` also install a `pre-push` hook in the clone that runs
+  the content checks locally, so agents learn about a secret before
+  pushing? (The store still checks; the hook only saves a round trip.)
+- Push throughput: copying objects with `pack-objects` costs a few
+  processes per push. Measure before optimising.
+
+## Tests
+
+- Clone shows only this project's branches; `upstream` present for a fork
+  and absent for an emancipated or non-fork project.
+- Commit and push to main: ref moves, workspace updated, `log` shows author
+  as actor.
+- `git push -u origin new-branch` creates a clade branch with a workspace.
+- Push deleting a branch makes a tombstone; deleting main refused.
+- Force push refused; push after someone else's commit gives `HEAD_MOVED`.
+- `.env` added in an old commit then deleted: refused, nothing in store refs.
+- Pushed commit with a `Clade-Op` trailer: refused.
+- `git merge upstream/main` then push: accepted; `forks --behind` drops to 0.
+- Same merge changing an owned path: `OWNED_PATH_CHANGED`.
+- Dirty clade workspace on that branch: push refused, workspace untouched.
+- Kill during push after object copy, before CAS: ref unchanged; retry works.
+- `git gc` in the clone and `clade maintain` in the store: the clone keeps
+  working.

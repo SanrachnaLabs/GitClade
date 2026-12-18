@@ -405,3 +405,27 @@ type maintainJSON struct {
 	TmpRemoved   int         `json:"tmp_removed"`
 	DurationMS   int64       `json:"duration_ms"`
 }
+
+type exportJSON struct {
+	Schema  int    `json:"schema"`
+	Project string `json:"project"`
+	Branch  string `json:"branch"`
+	Commit  string `json:"commit"`
+	Format  string `json:"format"`
+	To      string `json:"to"`
+	Files   int    `json:"files"`
+	Bytes   int64  `json:"bytes"`
+}
+
+type refJSON struct {
+	Schema  int    `json:"schema"`
+	Project string `json:"project"`
+	Branch  string `json:"branch"`
+	Ref     string `json:"ref"`
+	Head    string `json:"head"`
+}
+
+type gitDirJSON struct {
+	Schema int    `json:"schema"`
+	GitDir string `json:"git_dir"`
+}

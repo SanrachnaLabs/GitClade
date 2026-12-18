@@ -106,11 +106,11 @@ remote works because everything is ordinary git data.
 | Group | Commands |
 |---|---|
 | Store | `init`, `stats`, `verify`, `maintain` |
-| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete` |
+| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
 
-There are 22 commands, plus `help`. Every version command takes
+There are 24 commands, plus `help`. Every version command takes
 `-b <branch>`, which defaults to `main`.
 
 ## Typical agent session

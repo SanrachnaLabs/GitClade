@@ -198,6 +198,11 @@ conformance tests (06 §3).
 | `refs/clade/deleted/<project>/_b/<branch>/<unixNano>` | A soft-deleted branch's tombstone commit. A project deletion is every such ref of one project with one `<unixNano>`, `main` included; `undelete` removes them. |
 
 - **A project exists exactly when `.../<project>/_b/main` exists.**
+- **Stability promise.** The ref layout above is part of the CLI contract,
+  because CI reads the store with plain git. If it ever changes, `clade ref`
+  keeps printing a name that works, and the change is called out in the
+  release notes. Reading the store with plain git is fine; writing to it
+  with plain git is not supported, because that skips every check.
 - Projects and branches are listed by enumerating `refs/heads/projects/` and
   splitting each name at the `/_b/` segment.
 - The repository's own `HEAD` points at `refs/heads/clade-unused`, which never
