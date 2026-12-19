@@ -216,24 +216,24 @@ func TestPushBranchAndAs(t *testing.T) {
 	r := newPushRig(t)
 	_, fork := forkedProject(t, r.s)
 	remote, url := newRemote(t)
-	if _, err := r.s.CreateBranch(context.Background(), actorOptions("agent:builder-7"), fork.Project, "region-filter", BranchCreateOptions{}); err != nil {
+	if _, err := r.s.CreateBranch(context.Background(), actorOptions("agent:builder-7"), fork.Project, "refs/region-filter", BranchCreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	putFile(t, filepath.Join(r.s.BranchWorkspace(fork.Project, "region-filter"), "region.txt"), "r\n")
-	if _, err := r.s.Commit(context.Background(), actorOptions("agent:builder-7"), fork.Project, CommitOptions{Branch: "region-filter", Message: "Region"}); err != nil {
+	putFile(t, filepath.Join(r.s.BranchWorkspace(fork.Project, "refs/region-filter"), "region.txt"), "r\n")
+	if _, err := r.s.Commit(context.Background(), actorOptions("agent:builder-7"), fork.Project, CommitOptions{Branch: "refs/region-filter", Message: "Region"}); err != nil {
 		t.Fatal(err)
 	}
-	branchHead, _ := r.s.Executor().BranchHead(context.Background(), fork.Project, "region-filter")
+	branchHead, _ := r.s.Executor().BranchHead(context.Background(), fork.Project, "refs/region-filter")
 
-	result, err := r.push(t, fork.Project, PushOptions{Remote: url, Branch: "region-filter"})
-	if err != nil || result.As != "region-filter" || result.Branch != "region-filter" || result.Head != branchHead {
+	result, err := r.push(t, fork.Project, PushOptions{Remote: url, Branch: "refs/region-filter"})
+	if err != nil || result.As != "refs/region-filter" || result.Branch != "refs/region-filter" || result.Head != branchHead {
 		t.Fatalf("branch push = %+v, %v", result, err)
 	}
-	result, err = r.push(t, fork.Project, PushOptions{Remote: url, Branch: "region-filter", As: "release/v1"})
+	result, err = r.push(t, fork.Project, PushOptions{Remote: url, Branch: "refs/region-filter", As: "release/v1"})
 	if err != nil || result.As != "release/v1" || !result.FirstPush {
 		t.Fatalf("--as push = %+v, %v", result, err)
 	}
-	if refs := refsOf(t, remote); !strings.Contains(refs, "refs/heads/region-filter "+branchHead) || !strings.Contains(refs, "refs/heads/release/v1 "+branchHead) || strings.Count(refs, "\n") != 1 {
+	if refs := refsOf(t, remote); !strings.Contains(refs, "refs/heads/refs/region-filter "+branchHead) || !strings.Contains(refs, "refs/heads/release/v1 "+branchHead) || strings.Count(refs, "\n") != 1 {
 		t.Fatalf("remote refs = %q", refs)
 	}
 	if _, err := r.push(t, fork.Project, PushOptions{Remote: url, Branch: "nope"}); clierr.From(err).Code != clierr.BranchNotFound {
@@ -241,6 +241,31 @@ func TestPushBranchAndAs(t *testing.T) {
 	}
 	if _, err := r.push(t, "apps/nope", PushOptions{Remote: url}); clierr.From(err).Code != clierr.ProjectNotFound {
 		t.Fatalf("missing project = %v", err)
+	}
+}
+
+// The name on the outside remote is the outside repository's own: dots,
+// capitals and underscores are fine, as git itself allows them.
+func TestPushAsAcceptsOrdinaryGitBranchNames(t *testing.T) {
+	r := newPushRig(t)
+	_, fork := forkedProject(t, r.s)
+	remote, url := newRemote(t)
+	head, err := r.s.Executor().BranchHead(context.Background(), fork.Project, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, as := range []string{"release/v1.2", "Main", "feature/x-y_z"} {
+		result, err := r.push(t, fork.Project, PushOptions{Remote: url, As: as})
+		if err != nil || result.As != as || !result.FirstPush {
+			t.Fatalf("--as %s = %+v, %v", as, result, err)
+		}
+		if got := gitIn(t, remote, "rev-parse", "refs/heads/"+as); got != head {
+			t.Fatalf("remote %s = %s, want %s", as, got, head)
+		}
+	}
+	// Once more: the same name is found again, so it is already up to date.
+	if result, err := r.push(t, fork.Project, PushOptions{Remote: url, As: "release/v1.2"}); err != nil || result.Outcome != PushUpToDate {
+		t.Fatalf("repeat = %+v, %v", result, err)
 	}
 }
 
@@ -420,22 +445,30 @@ func TestPushValidatesBeforeAnyProcessStarts(t *testing.T) {
 	good := "https://github.com/acme/sales-dash.git"
 
 	for name, in := range map[string]PushOptions{
-		"ext helper":       {Remote: "ext::sh -c touch% /tmp/pwned"},
-		"fd helper":        {Remote: "fd::3"},
-		"local path":       {Remote: "/tmp/some/repo.git"},
-		"relative path":    {Remote: "../repo.git"},
-		"option":           {Remote: "-oProxyCommand=touch /tmp/pwned"},
-		"upload-pack":      {Remote: "--upload-pack=touch /tmp/pwned"},
-		"ssh option host":  {Remote: "ssh://-oProxyCommand=x/p"},
-		"control chars":    {Remote: "https://github.com/a/b\nhttps://evil/x"},
-		"http":             {Remote: "http://github.com/acme/x"},
-		"empty":            {Remote: ""},
-		"bad as":           {Remote: good, As: "Bad Name"},
-		"as dash":          {Remote: good, As: "-delete"},
-		"as dots":          {Remote: good, As: "../../etc"},
-		"as colon":         {Remote: good, As: "main:other"},
-		"negative timeout": {Remote: good, Timeout: -time.Second},
-		"newline token":    {Remote: good, Auth: git.RemoteAuth{Token: "a\nb"}},
+		"ext helper":        {Remote: "ext::sh -c touch% /tmp/pwned"},
+		"fd helper":         {Remote: "fd::3"},
+		"local path":        {Remote: "/tmp/some/repo.git"},
+		"relative path":     {Remote: "../repo.git"},
+		"option":            {Remote: "-oProxyCommand=touch /tmp/pwned"},
+		"upload-pack":       {Remote: "--upload-pack=touch /tmp/pwned"},
+		"ssh option host":   {Remote: "ssh://-oProxyCommand=x/p"},
+		"control chars":     {Remote: "https://github.com/a/b\nhttps://evil/x"},
+		"http":              {Remote: "http://github.com/acme/x"},
+		"empty":             {Remote: ""},
+		"bad as":            {Remote: good, As: "Bad Name"},
+		"as dash":           {Remote: good, As: "-delete"},
+		"as dots":           {Remote: good, As: "../../etc"},
+		"as colon":          {Remote: good, As: "main:other"},
+		"as full ref":       {Remote: good, As: "refs/heads/main"},
+		"as HEAD":           {Remote: good, As: "HEAD"},
+		"as reflog":         {Remote: good, As: "main@{1}"},
+		"as lock":           {Remote: good, As: "x.lock"},
+		"as trailing slash": {Remote: good, As: "x/"},
+		"as empty part":     {Remote: good, As: "a//b"},
+		"as glob":           {Remote: good, As: "rel*"},
+		"as control":        {Remote: good, As: "a\x01b"},
+		"negative timeout":  {Remote: good, Timeout: -time.Second},
+		"newline token":     {Remote: good, Auth: git.RemoteAuth{Token: "a\nb"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// A real binary has no hooks; the rig's only allow file://, so check both.

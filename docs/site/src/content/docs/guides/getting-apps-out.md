@@ -111,14 +111,14 @@ cursor: 8f2c0d1e9a7b4c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5
 ```
 
 - **Without `--since`**, only a fresh cursor is printed: the starting point.
-- **With `--since`**, one line per changed branch, oldest first, then the next cursor. A poll with nothing new returns the same cursor and writes nothing.
+- **With `--since`**, one line per changed branch, oldest first, then the next cursor. A poll with nothing new returns the same cursor without creating another snapshot.
 - Only `main` branches unless you add `--all-branches`. `--project <pattern>` (repeatable) filters by gitignore-style pattern.
 - `-` in `old..new` means the branch did not exist (created) or no longer exists (deleted).
 - The **op** is what clade recorded (`create`, `fork`, `commit`, `merge`, `restore`, `branch-create`, `delete`, `undelete`, `push`). `external` means something other than clade moved the branch. `unknown` means its log entry is missing. The change itself is never lost.
 - `--wait <dur>` (at most 5 minutes) holds the call open, re-checking every second, until something changes. A service can long-poll.
 - `--limit` (default 1000) cuts a long list. The cursor then stops **before** the cut changes, so the next call continues with them and none is skipped. A poller can follow the cursor through any backlog.
-- A cursor not used for 7 days stops working (`CURSOR_EXPIRED`). Start again with `clade changes` and use `clade list` once to catch up.
-- No lock and no actor. It is read from the refs, so a killed command can not hide a change.
+- Maintenance removes snapshots unused for 7 days and evicts the least recently used snapshots when their total exceeds 256 MiB. If you get `CURSOR_EXPIRED`, start again with `clade changes` and use `clade list` once to catch up.
+- No actor is required. Ref reads and waiting run without locks. Snapshot writes share a lock with maintenance eviction.
 
 ### A deploy loop
 

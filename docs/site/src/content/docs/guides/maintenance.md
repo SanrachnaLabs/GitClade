@@ -49,11 +49,11 @@ It:
 - repacks objects, compacts refs and prunes unreachable objects **older than two weeks**,
 - removes **trash** entries older than 7 days (after that, `undelete` rebuilds workspaces from history, without ignored files),
 - removes temporary entries (`.store/tmp/`) older than 24 hours,
-- removes change-feed snapshots unused for 7 days (a cursor whose snapshot is gone is `CURSOR_EXPIRED`),
+- removes change-feed snapshots unused for 7 days and evicts the least recently used snapshots until they total at most 256 MiB. A cursor whose snapshot is gone returns `CURSOR_EXPIRED`,
 - removes rollout records older than 90 days,
 - rewrites missing or wrong lineage caches.
 
-Soft-deleted history stays reachable, so it is never pruned. `maintain` takes only the maintenance lock and fails at once with `LOCKED` (exit 3) if another run holds it. It is safe alongside readers and writers.
+Soft-deleted history stays reachable, so it is never pruned. `maintain` fails at once with `LOCKED` (exit 3) if another run holds the maintenance lock. Snapshot eviction shares a separate lock with snapshot writes.
 
 ### Automatic repacking
 

@@ -561,35 +561,38 @@ func indexProblem(data []byte, format string) string {
 }
 
 // snapshots checks the change feed's cursors: each .snap file must parse and
-// match its name. A bad one only costs its consumers a CURSOR_EXPIRED.
+// match its name, and a delta must have its base and rebuild to its name. A
+// bad one only costs its consumers a CURSOR_EXPIRED.
 func (v *verifier) snapshots(ctx context.Context, _ map[string]string, _ map[string]bool) error {
-	entries, err := os.ReadDir(v.s.changesDir())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	nodes, _, err := v.s.scanSnapshots(ctx)
 	if err != nil {
-		return storeIOError("read change snapshots", v.s.changesDir(), err)
+		return err
 	}
-	for _, entry := range entries {
+	ids := make([]string, 0, len(nodes))
+	for id := range nodes {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		id, ok := strings.CutSuffix(entry.Name(), snapshotSuffix)
-		if !ok || entry.IsDir() {
-			continue
-		}
-		subject := ".store/changes/" + entry.Name()
-		data, err := os.ReadFile(filepath.Join(v.s.changesDir(), entry.Name()))
-		if errors.Is(err, os.ErrNotExist) {
-			continue // maintain removed it
-		}
-		if err != nil {
-			return storeIOError("read change snapshot", subject, err)
-		}
+		subject := ".store/changes/" + id + snapshotSuffix
 		if !cursorPattern.MatchString(id) {
 			v.add(IssueBadSnapshot, subject, "the name is not a 64-character cursor")
-		} else if _, err := ParseSnapshot(data, id); err != nil {
-			v.add(IssueBadSnapshot, subject, err.Error()+"; the cursor "+id+" will report CURSOR_EXPIRED")
+			continue
+		}
+		if _, err := v.s.loadSnapshot(id); err != nil {
+			var bad *snapshotError
+			if !errors.As(err, &bad) {
+				return err
+			}
+			if bad.gone {
+				if _, err := os.Stat(v.s.snapshotPath(id)); errors.Is(err, os.ErrNotExist) {
+					continue // maintain removed the cursor during verification
+				}
+			}
+			v.add(IssueBadSnapshot, subject, bad.msg+"; the cursor "+id+" will report CURSOR_EXPIRED")
 		}
 	}
 	return nil

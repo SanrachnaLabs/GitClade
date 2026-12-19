@@ -59,4 +59,38 @@ func BenchmarkChangesPoll10000(b *testing.B) {
 			}
 		}
 	})
+
+	rolling, err := s.Changes(ctx, ChangesOptions{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	// Keep stepping forward across testing's calibration runs too. This
+	// exercises growing chains and full checkpoints, with a fresh cursor
+	// written by each timed poll.
+	iteration := 0
+	b.Run("RollingOneChange", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			b.StopTimer()
+			if iteration%10000 == 4242 {
+				iteration++
+			}
+			index := iteration % 10000
+			head := other.Head
+			if iteration/10000%2 == 1 {
+				head = seed.Head
+			}
+			iteration++
+			project := fmt.Sprintf("apps/bench-%05d", index)
+			ref := "refs/heads/projects/" + project + "/_b/main"
+			if _, err := s.Executor().Run(ctx, []string{"update-ref", "-m", "clade commit agent:bench", ref, head}, git.RunOptions{}); err != nil {
+				b.Fatal(git.Failure(err))
+			}
+			b.StartTimer()
+			result, err := s.Changes(ctx, ChangesOptions{Since: rolling.Cursor})
+			if err != nil || len(result.Changes) != 1 || result.Changes[0].Project != project {
+				b.Fatalf("poll = %+v, %v", result, err)
+			}
+			rolling = result
+		}
+	})
 }

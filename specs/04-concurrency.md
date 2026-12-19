@@ -185,12 +185,13 @@ documented command. **The ref update is always the commit point.**
   the old or the new table list, never a mix. A leftover `tables.list.lock`
   older than 10 minutes is reported by `verify` as `stale_ref_lock`. Phase 1
   doesn't delete it automatically.
-- **Change feed:** `clade changes` takes no lock. Its only write, a snapshot
-  under `.store/changes/`, goes temp file, `fsync`, rename, so a reader sees
-  a whole file or none; two processes writing the same state write the same
-  bytes. The feed is computed from the refs, so a kill of a writer after its
-  ref update (before anything else) can't hide a change: the next call
-  reports it (`unknown` if the reflog entry is missing too).
+- **Change feed:** `clade changes` reads refs and waits for changes without
+  locks. Snapshot writers and `maintain` take `_snapshots.lock` for writes and
+  eviction so a delta cannot be added to a base being removed. Snapshots use a
+  temporary file, `fsync` and rename. A reader sees a whole file or an expired
+  cursor. The feed is computed from refs; a process killed after its ref update
+  has still changed the ref seen by the next poll (`unknown` if the reflog
+  entry is missing).
 - **Rollout records:** `.store/rollouts/<template>/<unixNano>.json` is
   written temp file, `fsync`, rename, at the start of a rollout and after each
   project, by that rollout only (the name is made unique). `forks --missing`

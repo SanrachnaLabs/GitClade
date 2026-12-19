@@ -152,6 +152,9 @@ func TestJSONEveryCommand(t *testing.T) {
 	if maintain[0]["snapshots_removed"] != float64(0) {
 		t.Fatalf("maintain snapshots_removed = %v", maintain[0]["snapshots_removed"])
 	}
+	if maintain[0]["snapshot_bytes_removed"] != float64(0) {
+		t.Fatalf("maintain snapshot_bytes_removed = %v", maintain[0]["snapshot_bytes_removed"])
+	}
 	if maintain[0]["rollouts_removed"] != float64(0) {
 		t.Fatalf("maintain rollouts_removed = %v", maintain[0]["rollouts_removed"])
 	}

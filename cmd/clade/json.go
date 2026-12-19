@@ -439,8 +439,10 @@ type maintainJSON struct {
 	After        objectsJSON `json:"after"`
 	TrashRemoved int         `json:"trash_removed"`
 	TmpRemoved   int         `json:"tmp_removed"`
-	// SnapshotsRemoved counts change-feed snapshots expired by maintain.
+	// SnapshotsRemoved counts change-feed snapshots expired or evicted by maintain.
 	SnapshotsRemoved int `json:"snapshots_removed"`
+	// SnapshotBytesRemoved is the size on disk of those snapshots.
+	SnapshotBytesRemoved int64 `json:"snapshot_bytes_removed"`
 	// RolloutsRemoved counts rollout records older than 90 days (spec 22).
 	RolloutsRemoved int `json:"rollouts_removed"`
 	// LineageRefreshed counts lineage cache files maintain wrote (spec 20).

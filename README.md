@@ -286,7 +286,8 @@ The new repo has the app's files at its root and all of its history,
 including the template it was forked from. It is a one-way copy, and it is
 never forced: if the remote branch has commits the store doesn't (or the
 remote moves while pushing), you get `REMOTE_REJECTED` and nothing changes
-there; push to a new branch with `--as`. Running it again is safe: `already up
+there; push to a new branch with `--as`, which takes any ordinary git
+branch name such as `release/v1.2` or `Main`. Running it again is safe: `already up
 to date`, or only the newer commits. Uncommitted work, tags and other branches
 are not pushed, the store is not changed, and no lock is taken. Because it
 writes to the outside world, it needs an actor, and the output names it.
@@ -436,9 +437,11 @@ stops before the cut changes, so the next call continues with them and none is
 skipped. A poller can follow the cursor through any backlog.
 
 For a deploy service: poll, and for each line `clade export` the new commit
-(its `new` value) to a fresh folder. Keep the last cursor you handled. A
-cursor not used for 7 days stops working (`CURSOR_EXPIRED`); start again with
-`clade changes` and use `clade list` once to catch up. A line with op
+(its `new` value) to a fresh folder. Keep the last cursor you handled.
+`CURSOR_EXPIRED` means the cursor's snapshot is unavailable. Maintenance
+removes snapshots unused for 7 days and evicts the least recently used
+snapshots when they exceed 256 MiB. Start again with `clade changes` and
+use `clade list` once to catch up. A line with op
 `external` means something other than `clade` moved the branch.
 
 ## Families of apps
@@ -676,11 +679,36 @@ should go through `clade`, so its safety checks apply: either its commands, or
   like `.env.local.example`; only `.env.example` is let through. Add
   `!.env.local.example` to `.store/ignore` to keep one (an app's `.gitignore`
   can't override the store's rules).
-- **Tested on macOS only so far.** Linux should work; Windows is not supported.
+- **Windows is not supported.** Linux and macOS are tested on every change
+  (CI runs the full suite, with the race detector, on both); on Windows use
+  WSL2.
+- **Symlinks are refused.** A commit that would include one fails with
+  `SYMLINK_NOT_ALLOWED`, so a template that contains symlinks has to be
+  edited before it can be imported.
+- **`main` is not protected.** Anyone with an actor name can commit to `main`
+  directly; actors are self-declared, so `clade` has nothing to enforce a
+  review rule with.
 
-## Planned for later
+## Not built yet
 
-- Backup and restore commands.
+Ideas, most of them written down in
+[`specs/roadmap/50-later.md`](specs/roadmap/50-later.md). None is scheduled,
+and each needs its own spec first:
+
+- **`clade propose`:** send a fork's fix up to its template as a branch to
+  review, so it can reach every sibling through a rollout.
+- **Spotting shared changes:** `clade forks --common-changes`, to find the
+  same edit made in many forks.
+- **Re-parenting:** moving an app to a different template. For now, fork the
+  new template and move the work over.
+- **A remote CLI:** running `forks`, `update --all-forks-of` and the rest
+  against a `clade serve` from another machine. Only `clone`, `fetch` and
+  `push` work over the network today.
+- **Plain `git clone https://…` without the `clade` binary.**
+
+Dropped for now, with the specs kept in [`specs/roadmap/`](specs/roadmap/)
+for reference: a protected `main` (spec 40), symlinks inside an app (41), a
+commit-speed pass (42), and Linux/network-filesystem checks (43).
 
 ## Requirements
 

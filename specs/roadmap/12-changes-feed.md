@@ -30,17 +30,25 @@ second write that could be skipped.
   writing.
 - Written with temp file (in `.store/tmp`), `fsync`, rename, then the folder
   is synced. Readers need no lock.
-- `maintain` deletes snapshots **not written or used for 7 days** (`--keep`
-  in `.store/clade.json` later if needed). Using a snapshot as `--since`
-  refreshes its modification time, at most once an hour, so a service that
-  keeps polling a quiet store never loses its cursor. (The first draft said
-  "older than 7 days"; a cursor handed out once and polled for a week with no
-  change would have expired under a poller.) A cursor whose snapshot is
-  gone, or damaged, is `CURSOR_EXPIRED`.
+- `maintain` removes snapshots unused for 7 days. Polling refreshes the
+  cursor's modification time, which counts toward the age of every snapshot
+  it depends on. A missing or damaged snapshot returns `CURSOR_EXPIRED`.
 - Size: about 90 bytes per ref before gzip. 10,000 branches are about
   860 KB, and about 280 KB gzipped (the first draft said 200 KiB; SHAs
   hardly compress). Every state a poll sees change leaves one file for a
-  week.
+  week. **What is built** (the first version stored every state in full, which
+  could reach many GB in a week on a busy store): a state is stored as a
+  **delta** against the snapshot of the cursor it was computed from, when it is
+  at least 4 KiB, the delta is at most a quarter of it and the chain of deltas
+  is under 8 long; otherwise in full. The id and the cursor are unchanged (the
+  SHA-256 of the full state), so reading a cursor rebuilds the state from its
+  chain and checks each link against its hash. A missing or damaged link
+  returns `CURSOR_EXPIRED`. `maintain` enforces a **256 MiB** cap by evicting the
+  least recently used snapshots, with dependents removed before their bases.
+  A poll that writes a full snapshot also checks the cap and may evict older
+  snapshots. `maintain --json` has
+  `snapshot_bytes_removed`. Format: 01 §1. On the benchmark: polling 120 single
+  changes on 400 branches takes about 150 KB instead of about 1.3 MB.
 
 ## Command
 
@@ -68,7 +76,8 @@ clade changes [--since <cursor>] [--project <pattern>]... [--all-branches]
 - `--wait <dur>` (max 5 min, needs `--since`): if nothing that passes the
   filters changed, re-check every second until something does or the time is
   up. Lets a deploy service long-poll. Cancellation ends it at once.
-- Read-only, no lock, no actor. (Its one write is the snapshot file.)
+- No actor. Snapshot writes share a lock with eviction. Ref queries and
+  waiting run without locks.
 
 Each line describes one branch:
 
@@ -119,7 +128,7 @@ ref again (at the head it had) with a fresh log whose first entry is
 
 | Code | Retry | When | Hint |
 |---|---|---|---|
-| `CURSOR_EXPIRED` | | The cursor's snapshot was deleted (unused for more than 7 days), is damaged, or never existed | "Start again; this prints a new cursor: `clade changes`", then "Catch up once with: `clade list`" (two hints, so each has an `argv` in JSON). |
+| `CURSOR_EXPIRED` | | A snapshot in the cursor's chain was evicted, is damaged, or never existed | "Start again; this prints a new cursor: `clade changes`", then "Catch up once with: `clade list`" (two hints, so each has an `argv` in JSON). |
 
 A cursor that isn't 64 lowercase hex characters is `INVALID_ARGUMENT`, as
 are `--wait` without `--since`, a wait over 5 minutes, a `--limit` outside
@@ -136,14 +145,14 @@ last line is `{"schema":1,"cursor":"…"}` (and `omitted` when cut; that cursor 
 ## Changes to existing specs
 
 - 00: command table gains `changes` (group "Store").
-- `maintain` (02): also expires old snapshots; result gains
-  `snapshots_removed`.
+- `maintain` (02) expires old snapshots and enforces the size cap. Its JSON
+  reports `snapshots_removed` and `snapshot_bytes_removed`.
 - `verify`: reports a snapshot file that fails to parse (`bad_snapshot`,
   warning).
 - 01: `.store/changes/` in the layout, and the reftable fact that deleting a
-  ref drops its reflog. 03: `CURSOR_EXPIRED`. 04: the feed takes no lock.
-  05 §7: the `changes` JSON rows, `snapshots_removed`. 06: tests and the
-  benchmark.
+  ref drops its reflog. 03: `CURSOR_EXPIRED`. 04: snapshot writes and eviction
+  share a lock. 05 §7: the `changes` JSON rows and maintenance removal counts.
+  06: tests and the benchmark.
 
 ## Tests
 
@@ -156,10 +165,19 @@ last line is `{"schema":1,"cursor":"…"}` (and `omitted` when cut; that cursor 
   it. (Tested as: a ref moved with its reflog entry gone, which reports
   `unknown`; the feed never looks at anything but refs and reflogs, so a
   kill at that point is exactly this state.)
-- 10,000 branches, one changed: a poll finishes in under 200 ms on the
-  benchmark machine. (`BenchmarkChangesPoll10000`, in-process: 28 ms with no
-  change, 47 ms with one; a whole `clade` process takes about 30 and 50 ms,
-  on an Apple M1.)
+- Polling 10,000 branches with one change should finish within 200 ms on
+  the benchmark machine.
+
+### 10,000-branch benchmark
+
+Medians of three 64-poll runs of `BenchmarkChangesPoll10000` on an Apple M1.
+The benchmark times the in-process poll.
+
+| Scenario | Full snapshots | Delta snapshots |
+| --- | ---: | ---: |
+| Unchanged | 24.7 ms | 24.3 ms |
+| One changed branch, same starting cursor | 39.8 ms | 40.9 ms |
+| One changed branch per poll, advancing cursor | 51.8 ms | 51.9 ms |
 
 ## Done when
 

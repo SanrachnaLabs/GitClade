@@ -40,6 +40,8 @@ type Store struct {
 	// Called only when a failed git add triggers the diagnostic walk. Set
 	// before use in tests; production leaves it nil.
 	nestedWalkHook func()
+	// Set before use in tests; nil uses the snapshot defaults (feed_snapshots.go).
+	snapshotTuning *snapshotTuning
 	// Set before use in tests; nil makes changes --wait re-check every second.
 	changesPoll time.Duration
 	// Failure-injection boundaries; tests still execute real git operations.

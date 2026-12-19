@@ -177,6 +177,10 @@ func MaintenancePath(root string) string {
 	return filepath.Join(root, ".store", "locks", "_maintenance.lock")
 }
 
+func SnapshotsPath(root string) string {
+	return filepath.Join(root, ".store", "locks", "_snapshots.lock")
+}
+
 // ProjectPath and BranchPath require an already validated project ID.
 func ProjectPath(root, project string) string {
 	return filepath.Join(root, ".store", "locks", filepath.FromSlash(project), "_p.lock")

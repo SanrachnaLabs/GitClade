@@ -198,8 +198,8 @@ URL, is `INVALID_ARGUMENT`.
 | `REMOTE_AUTH_FAILED` | | Authentication failed or was requested | "For SSH, load a key into ssh-agent. For HTTPS, set `CLADE_REMOTE_TOKEN`." |
 | `REMOTE_UNREACHABLE` | **yes** | DNS, network, HTTP 5xx or the `--timeout` | "Check the URL and network, then retry." |
 
-A URL, `--as` or token that isn't allowed is `INVALID_ARGUMENT` or
-`INVALID_BRANCH_NAME`, before any process starts.
+An invalid URL or token is `INVALID_ARGUMENT`. An invalid `-b` or `--as`
+name is `INVALID_BRANCH_NAME`. Both checks happen before any process starts.
 
 ### Concurrency
 

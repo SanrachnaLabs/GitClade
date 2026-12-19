@@ -16,11 +16,12 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache, §7)
 │   ├── merges/<project>/_b/<branch>.json     # merge-in-progress state (02, `clade merge`)
 │   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why (§6)
-│   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor (02, `clade changes`); created on first use
+│   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor (02, `clade changes`); created on first use. Full (gzip) or a delta against another snapshot (§1 "Change-feed snapshots"); capped at 256 MiB by `maintain`
 │   ├── lineage/<project>.json          # lineage cache: a project's parent and whether it follows it (§5, 02 `clade forks`); a cache of history, rebuilt when missing
 │   ├── rollouts/<template>/<unixNano>.json   # one record per `update --all-forks-of` run (02 `clade update`); advisory, pruned by `maintain` after 90 days
 │   ├── locks/_create.lock              # project creation/deletion lock
 │   ├── locks/_maintenance.lock
+│   ├── locks/_snapshots.lock           # held during snapshot writes and eviction
 │   ├── locks/_serve-tokens.lock        # held while `serve token add|remove` rewrites the token file
 │   ├── serve/tokens.json               # tokens of `clade serve` (02): SHA-256 of each secret, actor, project patterns; mode 0600 in a 0700 folder; created by `serve token add`; never served by any API
 │   ├── locks/<project>/_p.lock         # project lock
@@ -56,6 +57,38 @@ Every command MUST refuse a store whose `format` is unknown (`UNSUPPORTED_FORMAT
 **There is no project registry file.** The set of projects and branches is
 exactly the set of refs under `refs/heads/projects/` (§3). Workspace paths are
 always derived from IDs.
+
+### Change-feed snapshots
+
+`.store/changes/<id>.snap` holds one state of the change feed: every ref under
+`refs/heads/projects/` and `refs/clade/deleted/` with its value. `<id>` is the
+SHA-256 of the state written as sorted `<ref> <sha>` lines (the cursor), so the
+file name says exactly what state it must rebuild to. A file is one of two
+kinds:
+
+- **Full:** `gzip("<ref> <sha>\n"…)`. The only kind before delta snapshots.
+- **Delta:** a plain text line `#clade-delta <base-id>`, a newline, then
+  `gzip(ops)`, where `ops` are sorted lines `+<ref> <sha>` (new or moved ref)
+  and `-<ref>` (gone). Applied to the state `<base-id>` it gives this state.
+  Ref names start with `refs/`, so the `#` line can't be mistaken for a full
+  snapshot. Maintenance can read the base from the first line without
+  decompressing the snapshot.
+
+A state is stored as a delta against the snapshot its poll started from (the
+`--since` cursor) when the state has at least 4 KiB of lines, the delta's lines
+take at most a quarter of that, and the chain under it (deltas down to a full
+snapshot) would be at most 8 deltas long. Otherwise it is stored in full.
+New snapshots with no `--since` are full.
+Reading a cursor follows the base links to the full snapshot, then applies the
+deltas and checks each resulting state against its file name. A missing,
+damaged, swapped or looping link produces `CURSOR_EXPIRED`. Polling refreshes
+the cursor's modification time. Maintenance counts that time for every
+snapshot it depends on, and removes dependents before their bases.
+
+`maintain` evicts the least recently used snapshots until the files total at
+most 256 MiB. A poll that writes a full snapshot also checks the cap and can
+evict older states while keeping the new one. Snapshot writes and evictions
+share `_snapshots.lock` so the dependency graph stays consistent.
 
 ## 2. Project pattern file: `.cladeprojects`
 
