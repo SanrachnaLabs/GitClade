@@ -493,6 +493,55 @@ Cover every row of the table in 04 §6. Also cover `SIGINT` during each write:
 the command exits `CANCELLED`, every ref is unchanged, and no lock is left
 held.
 
+### Git-native view (clone and the `clade::` remote, roadmap 30)
+
+`test/integration/clone_test.go` builds `clade` once, puts a `git-remote-clade`
+link beside it, and drives **real git** against it. The helper's folder is put
+in front of `PATH` for the spawned git processes only, with `HOME` and git's
+global and system config isolated. Covered:
+
+- Clone shows only this project's branches; the exact config and alternates
+  file; no objects of its own; `upstream` for a fork, absent for an
+  emancipated project and for a non-fork; target rules (`CLONE_TARGET_EXISTS`,
+  `CLONE_TARGET_NOT_ALLOWED` also through a symlink); no actor leaves
+  `user.name` unset; `ls-remote` with only `CLADE_ROOT`.
+- Commit and push to `main`: ref moves, workspace updated, reflog
+  `clade push <actor>`, `log` shows the author as actor, op `commit` and
+  `pushed: true`, `pushed by` when the pusher differs, `changes` shows op
+  `push`. New branch (`push -u`) with its workspace, branch deletion with a
+  tombstone, `main` refused, force push refused, tags and other refs refused,
+  a push after someone else's commit refused and then accepted after
+  `git pull --no-rebase`.
+- Content: `.env` added in an old commit and deleted again is refused with the
+  store's refs unchanged, and the hint's commands fix it; pushed `Clade-*`
+  trailers, authors that aren't actors, symlinks, files over 10 MiB, ignored
+  folders and empty subjects are refused.
+- Lineage: a pushed `git merge upstream/main` is accepted and `forks --behind`
+  and `--missing` see the fork up to date; the same merge changing an owned path
+  is `OWNED_PATH_CHANGED` and the hint fixes it; a commit built on another
+  project's history is `CROSS_PROJECT_HISTORY`, and a retry after an earlier
+  refused push of the same project is fine; any push to `upstream` is refused.
+  A merge with the upstream as its first parent (`git checkout -b x
+  upstream/main && git merge main`, also behind a plain commit of its own) is
+  `CROSS_PROJECT_HISTORY` with the store unchanged, while `git merge
+  upstream/main` on the project's branch, a branch at an upstream commit and a
+  plain commit on top of one are accepted.
+- Objects: a push of fewer than 100 objects leaves loose objects and no new
+  pack; a push of 120 files adds exactly one pack; with 49 packs in the store,
+  the second large push takes it over 50 and the helper's automatic maintenance
+  repacks it (note on stderr, the push whole); `CLADE_AUTO_MAINTAIN=0` and a push
+  that moves no ref don't run it.
+- A dirty clade workspace refuses the push and is left untouched.
+- `git gc --prune=now` in the clone and `clade maintain --full` in the store:
+  the clone keeps working and can push.
+
+`internal/engine/receive_test.go` also checks the loose/pack split (thin packs included) and `AutoMaintain`'s pack count, and covers what git can't provoke: a kill after
+the object copy and before the compare-and-swap (ref and workspace unchanged,
+objects present, retry succeeds), a failure between the workspace update and
+the swap (workspace put back), `HEAD_MOVED` from a stale expected head, and the
+ref rules. These use Go-only failure points on `Store`, which no flag or
+variable reaches.
+
 ## 8. Benchmarks
 
 Each benchmark uses a fixture **template**: a realistic small React/Vite app

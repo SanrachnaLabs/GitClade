@@ -109,8 +109,8 @@ never `ROLLOUT_INCOMPLETE`; skips come first when both happen.
 `emancipate` also uses `INVALID_ARGUMENT` (no `-m`, or a message with a
 `Clade-*` line), `HEAD_MOVED` (`--expected-head`) and `MERGE_IN_PROGRESS`;
 `rejoin` the last two and `INVALID_ARGUMENT` for a bad `-m`.
-`OWNED_PATH_CHANGED` (a pushed upstream merge that changed owned paths) is
-defined by roadmap 30 and not used yet.
+`OWNED_PATH_CHANGED` (a pushed upstream merge that changed owned paths) is a
+push error: see "Push through git" below.
 
 `update` also uses `INVALID_ARGUMENT` (`--skip` without `-m`, or a path given
 to both `--take-upstream` and `--keep-own`), `PATH_NOT_FOUND` (a named path is
@@ -130,6 +130,38 @@ one the update in progress brings.
 | `TOO_MANY_FILES` | More than `MaxFiles` files (default 20,000) | "A dependency or build folder is probably not ignored. Add it to `.gitignore`." |
 
 For content errors, the detail lines list the offending paths.
+
+### Git-native view (`clade clone` and the `clade::` remote)
+
+`clone` uses `CLONE_TARGET_EXISTS` and `CLONE_TARGET_NOT_ALLOWED`, plus
+`PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND` and `GIT_FAILED` (no
+`git-remote-clade`). A push through git (02, "The `clade::` remote") reports
+each ref as `error <ref> <CODE>: <message>`, which git prints as
+`! [remote rejected] … (<CODE>: <message>)`; the full text, with detail lines and
+hints, is on the helper's stderr. Besides the codes above (`HEAD_MOVED`,
+`CANNOT_DELETE_MAIN`, `INVALID_BRANCH_NAME`, `DIRTY_WORKSPACE`,
+`MERGE_IN_PROGRESS`, `IGNORED_FILES_IN_THE_WAY`, `INVALID_ARGUMENT`,
+`INVALID_PATH`, `NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`,
+`TOO_MANY_FILES`, `INVALID_OWN_FILE`, `ACTOR_REQUIRED`, `LOCKED`):
+
+| Code | Retry | When | Hint |
+|---|---|---|---|
+| `CLONE_TARGET_EXISTS` | | `<dir>` exists and isn't an empty folder | "Choose a new folder." |
+| `CLONE_TARGET_NOT_ALLOWED` | | `<dir>` is the store root or inside it (real paths) | "Clone outside `<root>`, for example `~/work/<name>`." |
+| `NON_FAST_FORWARD` | | The push isn't a fast-forward, even with `+` or `--force` | "Run `git pull --no-rebase`, then push again. clade never rewrites history." |
+| `UPSTREAM_READ_ONLY` | | Any push to `upstream` (a URL that isn't the clone's project) | "`upstream` is the template and is read-only here. Change it in its own project." |
+| `REF_NOT_ALLOWED` | | A tag, note or any ref outside `refs/heads/` | "Only branches can be pushed." |
+| `CROSS_PROJECT_HISTORY` | | A new commit is another project's | "This commit builds on history from another project. Recreate the change on top of `origin/<branch>`." |
+| `INVALID_AUTHOR` | | A new commit's author name isn't `<kind>:<id>` | "`git config user.name agent:<your-id>`, then `git commit --amend --reset-author`." |
+| `TRAILER_NOT_ALLOWED` | | A `Clade-*` line in a pushed message | "Remove the `Clade-…` lines from the commit message: `git commit --amend`." |
+| `IGNORED_FILE_PUSHED` | | A new commit adds or changes a file the store ignores (01 §8) | Lists commits and paths, then the local fix commands (`git rm --cached … && git commit --amend --no-edit`, or `git reset --soft origin/<branch>` and one clean commit). |
+| `OWNED_PATH_CHANGED` | | A pushed merge from the upstream changed owned paths (spec 23) | "Keep your own version, then amend the merge: `git checkout HEAD^1 -- <paths> && git commit --amend --no-edit`." |
+
+`HEAD_MOVED` of a push is retryable and says "Run `git pull --no-rebase`, then
+push again." Content errors of a push (`INVALID_PATH`, `NESTED_REPOSITORY`,
+`SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`) list the commits
+(and, where it helps, the paths) and give the local fix commands; at most 50 detail
+lines are listed. There is one error per ref, the first rule that failed.
 
 ### Remote (`clade push`)
 

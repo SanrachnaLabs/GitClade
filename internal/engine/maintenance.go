@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
@@ -126,31 +127,25 @@ func (s *Store) removeOldEntries(ctx context.Context, name string, cutoff time.T
 	return removed, nil
 }
 
+// autoPackLimit is git's gc.autoPackLimit default: more packs than this make a
+// repack due, however few loose objects there are. Pushes through git (spec 30)
+// each leave one pack when they are large, and every git command pays for each
+// pack it has to search.
+const autoPackLimit = 50
+
 // AutoMaintain returns at most one note; its caller must have released every
 // command lock and must preserve the already successful command's exit code.
-// Sampling one fanout directory avoids both a git process and an object walk.
+// Sampling one fanout directory and counting the pack files avoids both a git
+// process and an object walk.
 func (s *Store) AutoMaintain(ctx context.Context) string {
 	if os.Getenv("CLADE_AUTO_MAINTAIN") == "0" {
 		return ""
 	}
-	entries, err := os.ReadDir(filepath.Join(s.GitDir, "objects", "17"))
-	if errors.Is(err, os.ErrNotExist) {
-		return ""
-	}
+	due, err := s.autoMaintainDue()
 	if err != nil {
-		return "automatic maintenance check failed: " + clierr.From(storeIOError("sample loose objects", s.GitDir, err)).Error()
+		return "automatic maintenance check failed: " + clierr.From(err).Error()
 	}
-	threshold := 6700
-	if s.autoMaintainThreshold != nil {
-		threshold = *s.autoMaintainThreshold
-	}
-	count := 0
-	for _, entry := range entries {
-		if !entry.IsDir() && (len(entry.Name()) == 38 || len(entry.Name()) == 62) && isHex(entry.Name()) {
-			count++
-		}
-	}
-	if count*256 <= threshold {
+	if !due {
 		return ""
 	}
 	result, err := s.maintain(ctx, false, false)
@@ -161,6 +156,47 @@ func (s *Store) AutoMaintain(ctx context.Context) string {
 		return "automatic maintenance failed: " + clierr.From(err).Error()
 	}
 	return fmt.Sprintf("automatic maintenance ran (default): %d loose objects, %d packs; took %s", result.After.Loose, result.After.Packs, result.Duration.Round(100*time.Millisecond))
+}
+
+// autoMaintainDue is true when the store has about as many loose objects as
+// git's gc.auto (estimated from one fanout directory) or more packs than
+// autoPackLimit.
+func (s *Store) autoMaintainDue() (bool, error) {
+	packs, err := os.ReadDir(filepath.Join(s.GitDir, "objects", "pack"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, storeIOError("count packs", s.GitDir, err)
+	}
+	packLimit := autoPackLimit
+	if s.autoPackLimit != nil {
+		packLimit = *s.autoPackLimit
+	}
+	count := 0
+	for _, entry := range packs {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".pack") {
+			count++
+		}
+	}
+	if count > packLimit {
+		return true, nil
+	}
+	entries, err := os.ReadDir(filepath.Join(s.GitDir, "objects", "17"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, storeIOError("sample loose objects", s.GitDir, err)
+	}
+	threshold := 6700
+	if s.autoMaintainThreshold != nil {
+		threshold = *s.autoMaintainThreshold
+	}
+	loose := 0
+	for _, entry := range entries {
+		if !entry.IsDir() && (len(entry.Name()) == 38 || len(entry.Name()) == 62) && isHex(entry.Name()) {
+			loose++
+		}
+	}
+	return loose*256 > threshold, nil
 }
 
 func isHex(value string) bool {

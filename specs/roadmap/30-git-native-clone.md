@@ -1,6 +1,75 @@
 # 30 — Git-native view: `clade clone` and the `clade::` remote
 
-Status: **planned** · Size: **L** · Depends on: 20 (for `upstream`), 23 (owned-path check) · Milestone 3
+Status: **done** · Size: **L** · Depends on: 20 (for `upstream`), 23 (owned-path check) · Milestone 3
+
+**What is built.** Everything below. The merged text is in `02-commands.md`
+(`clade clone` and "The `clade::` remote"), with `00`, `01` §9, `03`
+(the "Git-native view" errors), `04` §6, `05` (JSON rows for `clone` and `log`),
+`06` and the README ("Working with plain git"). The code is
+`internal/engine/clone.go` (clone), `receive.go` (ref rules and the update
+under locks), `receive_check.go` (the checks of new commits),
+`receive_view.go` (what `list` and `fetch` show), `internal/git/receive.go`
+(the git calls), `internal/remotehelper` (the protocol) and `cmd/clade/clone.go`.
+The side that takes a push is called **receive** in code and docs, because
+`clade push` (spec 11) already means pushing *out*; the two share nothing.
+Decisions where the plan was silent:
+
+- **The checks run in the clone, before any object is copied**, through the
+  hardened executor pointed at the clone's git directory (its objects include the
+  store's through alternates). A refused push therefore leaves the store with no
+  new object at all. Only the content rules that need the store's own files
+  (`.store/ignore`, `info/exclude`) read the store: `git check-ignore --no-index`
+  with an empty scratch work tree, so a project's `.gitignore` never counts.
+- **`CROSS_PROJECT_HISTORY`** as written ("every parent is new or reachable")
+  is true of every commit `rev-list` returns, so it is read this way: a new commit
+  that the store *already has* under another project's refs or tombstones is the
+  other project's, and nothing may build on it. Commits the store has only as
+  unreferenced objects (the copy of this project's own earlier failed push) don't
+  count, so a retry works. It is also given to a merge that makes the upstream's
+  own history its first-parent line. For an emancipated project, upstream commits
+  are not "its" history, so they are cross-project too.
+- **Error priority.** One error per ref, the first rule that fails, in the order
+  of the table; every commit and path of that rule is listed (50 lines at most).
+- **Reading a push's author.** git's own `user.name` decides who the push is made
+  as when `CLADE_ACTOR` is unset; a `user.name` that isn't an actor means
+  `ACTOR_REQUIRED` for a push before any check (reads never need one), even when
+  the commits themselves carry a good author.
+- **`HEAD_MOVED` is a race.** git sees the listed head, and a head that isn't an
+  ancestor is refused by git itself ("fetch first") before the helper hears
+  of it, because the object is in the clone already. The helper's `HEAD_MOVED`
+  fires when the store moves between `list` and the update, or a branch appears
+  under a new-branch push. A forced push over a newer head is `NON_FAST_FORWARD`.
+  Hints say `git pull --no-rebase`: clone sets no `pull.rebase`, because the
+  config is exactly as listed, and git won't pull a diverged branch without a choice.
+- **Pushing nothing new.** A push whose commit is already in the upstream's
+  history, or equals the head, adds no commits and changes only the ref (or
+  nothing).
+- **`pushed by`.** Found from the branch's reflog (the last 500 entries), only for
+  commits without a `Clade-Op` on the page of `log`; a commit that arrived by a
+  later merge of another branch, or whose reflog entry is gone, shows no pusher. A
+  branch created by a push has `created_by` in `branch list`, not a `push` entry.
+- **Tests' hooks.** The kill tests are in-process (`Store.afterReceiveObjects` and
+  `beforeReceiveRef`); no flag or variable of the binary can fail a push.
+- `fetch` is implemented and checked, but git rarely calls it: the objects are
+  already in the clone through alternates, so it finds nothing to fetch.
+- **Objects of a push are stored like git's `receive-pack` does.** The pack's
+  header count decides: under 100 objects (`transfer.unpackLimit`) become loose
+  objects (`unpack-objects --strict`, which completes a thin pack from the store),
+  100 or more are kept as one pack (`index-pack --stdin --fix-thin --strict`). So
+  many small pushes do not pile up packs. `AutoMaintain` also counts packs now
+  (`objects/pack/*.pack` > 50, git's `gc.autoPackLimit`), and the helper runs it
+  at the end of a session in which a push moved a ref, after every lock is
+  released, honouring `CLADE_AUTO_MAINTAIN=0`; a note goes to stderr only.
+- **A merge may not have the upstream as its base.** The `CROSS_PROJECT_HISTORY`
+  rule for a merge follows first parents through the push to the first commit the
+  store has; if that is an upstream commit that is not in the project's own
+  history (`git checkout -b x upstream/main && git merge main`), it is refused.
+  The first version of the rule only ran for merges that also had an upstream
+  commit as a later parent, so it missed exactly this case; it is now tested.
+- **Not built / noted.** `clone` writes no `pre-push` hook (open question kept
+  below). Objects of a deleted branch a clone still
+  points at can be pruned after the 2-week grace; run `git fetch --prune`. Windows
+  is not supported.
 
 ## Why
 
@@ -138,7 +207,8 @@ the store only ever receives clean commits.
 
 1. Copy the new objects into the store: in the clone,
    `git pack-objects --revs --stdout` with `X` and `^<every listed ref>`,
-   piped to `git index-pack --stdin --fix-thin` in the store. Objects first
+   piped to `git unpack-objects` (under 100 objects) or
+   `git index-pack --stdin --fix-thin` (100 or more) in the store. Objects first
    is always safe: unreferenced objects are protected for 2 weeks (04 §5).
 2. Take the project lock shared and the branch lock exclusive (04 §2).
 3. Check the expected old value again under the lock (`HEAD_MOVED`).

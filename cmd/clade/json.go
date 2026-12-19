@@ -257,13 +257,18 @@ type commitJSON struct {
 }
 
 type logEntryJSON struct {
-	Schema       int         `json:"schema"`
-	SHA          string      `json:"sha"`
-	Parents      []string    `json:"parents"`
-	Time         string      `json:"time"`
-	Actor        string      `json:"actor"`
-	Session      string      `json:"session,omitempty"`
-	Op           string      `json:"op,omitempty"`
+	Schema  int      `json:"schema"`
+	SHA     string   `json:"sha"`
+	Parents []string `json:"parents"`
+	Time    string   `json:"time"`
+	Actor   string   `json:"actor"`
+	Session string   `json:"session,omitempty"`
+	Op      string   `json:"op,omitempty"`
+	// Pushed is set for a commit that came through git, which has no
+	// Clade-Op; its op is then commit. PushedBy is the pusher when that is
+	// not the author (roadmap spec 30).
+	Pushed       bool        `json:"pushed,omitempty"`
+	PushedBy     string      `json:"pushed_by,omitempty"`
 	Branch       string      `json:"branch,omitempty"`
 	Subject      string      `json:"subject"`
 	Body         string      `json:"body,omitempty"`
@@ -283,6 +288,9 @@ func newLogEntryJSON(entry engine.LogEntry, stat bool) logEntryJSON {
 	result := logEntryJSON{
 		Schema: schemaVersion, SHA: c.SHA, Parents: append([]string{}, c.Parents...), Time: timeJSON(c.Time), Actor: logActor(c),
 		Session: c.Session, Op: c.Op, Branch: c.Branch, Subject: c.Subject, Body: c.Body, Meta: c.Metadata,
+	}
+	if c.Op == "" {
+		result.Op, result.Pushed, result.PushedBy = "commit", true, shownPusher(entry)
 	}
 	if c.Op == "fork" {
 		result.ForkedFrom = forkOrigin(c.ForkedFrom)
@@ -449,6 +457,16 @@ type exportJSON struct {
 	To      string `json:"to"`
 	Files   int    `json:"files"`
 	Bytes   int64  `json:"bytes"`
+}
+
+type cloneJSON struct {
+	Schema   int    `json:"schema"`
+	Project  string `json:"project"`
+	Dir      string `json:"dir"`
+	Branch   string `json:"branch"`
+	Origin   string `json:"origin"`
+	Upstream string `json:"upstream,omitempty"`
+	Actor    string `json:"actor,omitempty"`
 }
 
 type refJSON struct {

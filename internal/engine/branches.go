@@ -106,6 +106,25 @@ func (s *Store) CreateBranch(ctx context.Context, opts Options, project, branch 
 	if _, err := git.ParseRevision(input.From, false); err != nil {
 		return BranchResult{}, err
 	}
+	return s.createBranch(ctx, opts, project, branch, branchStart{
+		Label: input.From,
+		Resolve: func(ctx context.Context, heads git.Heads) (string, error) {
+			return s.Executor().ResolveRevision(ctx, project, heads, input.From)
+		},
+	}, input.Metadata)
+}
+
+// branchStart says where a new branch begins. Label is what the creation
+// record keeps as "from": a revision, or "push" for a branch made by a push
+// through git (spec 30). Resolve returns the commit, once the locks are held.
+type branchStart struct {
+	Label   string
+	Resolve func(ctx context.Context, heads git.Heads) (string, error)
+}
+
+// createBranch is CreateBranch after its input is validated; a push through
+// git that names a new branch runs through it as well.
+func (s *Store) createBranch(ctx context.Context, opts Options, project, branch string, start branchStart, metadata []validate.MetadataEntry) (BranchResult, error) {
 	locks, err := lock.AcquireAll(ctx, opts.LockTimeout,
 		lock.Request{Path: s.ProjectLockPath(project), Mode: lock.Shared},
 		lock.Request{Path: s.nameLockPath(project, branch), Mode: lock.Exclusive},
@@ -137,7 +156,7 @@ func (s *Store) CreateBranch(ctx context.Context, opts Options, project, branch 
 	for _, ref := range refs {
 		heads.Branches[ref.Name] = ref.Head
 	}
-	from, err := s.Executor().ResolveRevision(ctx, project, heads, input.From)
+	from, err := start.Resolve(ctx, heads)
 	if err != nil {
 		return BranchResult{}, err
 	}
@@ -194,8 +213,8 @@ func (s *Store) CreateBranch(ctx context.Context, opts Options, project, branch 
 	if opts.Now != nil {
 		now = opts.Now()
 	}
-	record := BranchCreation{CreatedAt: now.UTC(), Actor: opts.Actor.String(), Session: opts.Session, From: input.From, FromCommit: from}
-	for _, entry := range input.Metadata {
+	record := BranchCreation{CreatedAt: now.UTC(), Actor: opts.Actor.String(), Session: opts.Session, From: start.Label, FromCommit: from}
+	for _, entry := range metadata {
 		record.Meta = append(record.Meta, BranchMeta{Key: entry.Key, Value: entry.Value})
 	}
 	// Written before the ref, so a live branch always has its record; a

@@ -27,6 +27,9 @@ type Config struct {
 	GitDir    string
 	WorkTree  string
 	IndexFile string
+	// PathPrefix is put in front of PATH for the git process, so that git
+	// finds the git-remote-clade helper next to the running clade binary.
+	PathPrefix string
 }
 
 type Executor struct{ config Config }
@@ -223,8 +226,12 @@ func WithInvocationObserver(ctx context.Context, observe func([]string)) context
 }
 
 func (e *Executor) environment(readOnly bool) []string {
+	path := os.Getenv("PATH")
+	if e.config.PathPrefix != "" {
+		path = e.config.PathPrefix + string(os.PathListSeparator) + path
+	}
 	env := []string{
-		"PATH=" + os.Getenv("PATH"),
+		"PATH=" + path,
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_ATTR_NOSYSTEM=1",

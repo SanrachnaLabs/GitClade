@@ -1,0 +1,336 @@
+package engine
+
+import (
+	"context"
+	"strings"
+
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
+)
+
+// Receiving a push made through git (roadmap spec 30). The clade:: remote
+// helper reads git's protocol and calls Receive once per pushed ref; every
+// rule lives here, so the helper stays protocol and nothing else.
+//
+// "Receive" is the name of this side on purpose: `clade push` (spec 11) is the
+// other direction, pushing a project out to an outside repository, and shares
+// nothing with it. The reflog message of a ref moved here is "clade push
+// <actor>", so the change feed shows op `push`.
+
+// opReceive is the op of a ref moved by a push through git.
+const opReceive = "push"
+
+// maxPushCommits bounds the new commits one pushed ref may bring.
+const maxPushCommits = 50000
+
+// ReceiveRequest is one pushed ref.
+type ReceiveRequest struct {
+	// Project is the project the clade:: URL named.
+	Project string
+	// ReadOnly is set when that project is not the clone's own (the upstream
+	// remote): every push to it is refused.
+	ReadOnly bool
+	// Dst is the remote ref git pushes to, such as refs/heads/main.
+	Dst string
+	// Commit is the commit to push, resolved in the clone; empty deletes Dst.
+	Commit string
+	// Expected is the head of the branch as the client saw it when it listed
+	// the refs; empty when the client did not see the branch.
+	Expected string
+	// CloneGitDir is the git directory of the clone the objects come from.
+	CloneGitDir string
+	// DryRun runs every check and changes nothing, not even the objects.
+	DryRun bool
+}
+
+// Receive outcomes.
+const (
+	ReceiveUpToDate = "up_to_date"
+	ReceiveUpdated  = "updated"
+	ReceiveCreated  = "created"
+	ReceiveDeleted  = "deleted"
+)
+
+type ReceiveResult struct {
+	Project, Branch string
+	// Previous and Head are the branch head before and after ("" when it
+	// didn't exist, or doesn't any more).
+	Previous, Head string
+	Outcome        string
+	// Commits counts the commits the push brought into the project.
+	Commits int
+	// Objects is how many objects the push copied into the store, and Packed
+	// whether they were kept as a pack (a large push) or became loose objects.
+	Objects int
+	Packed  bool
+	DryRun  bool
+}
+
+// Changed reports whether the push moved a ref.
+func (r ReceiveResult) Changed() bool { return !r.DryRun && r.Outcome != ReceiveUpToDate }
+
+// Receive applies one pushed ref: ref rules, then the checks of every new
+// commit, then the objects, then the branch under clade's own locks.
+func (s *Store) Receive(ctx context.Context, opts Options, req ReceiveRequest) (ReceiveResult, error) {
+	if err := validate.ProjectID(req.Project); err != nil {
+		return ReceiveResult{}, err
+	}
+	if req.ReadOnly {
+		return ReceiveResult{}, upstreamReadOnly(req.Project)
+	}
+	branch, err := receiveBranch(req.Dst)
+	if err != nil {
+		return ReceiveResult{}, err
+	}
+	if opts.Actor.String() == "" {
+		return ReceiveResult{}, &clierr.Error{Code: clierr.ActorRequired, Message: "a push needs an actor to record who made it",
+			Hints: []clierr.Hint{clierr.Say("export CLADE_ACTOR=agent:<your-id>, or git config user.name agent:<your-id> in this clone.")}}
+	}
+	if err := ValidateSession(opts.Session); err != nil {
+		return ReceiveResult{}, err
+	}
+	if req.Commit == "" {
+		return s.receiveDelete(ctx, opts, req, branch)
+	}
+	if req.CloneGitDir == "" {
+		return ReceiveResult{}, &clierr.Error{Code: clierr.Internal, Message: "a push needs the clone it comes from"}
+	}
+	return s.receiveUpdate(ctx, opts, req, branch)
+}
+
+func upstreamReadOnly(project string) error {
+	return &clierr.Error{Code: clierr.UpstreamReadOnly, Message: "upstream " + project + " is read-only here",
+		Hints: []clierr.Hint{clierr.Say("upstream is the template and is read-only here. Change it in its own project.")}}
+}
+
+// receiveBranch reads the branch a ref names. Only branches can be pushed.
+func receiveBranch(ref string) (string, error) {
+	name, ok := strings.CutPrefix(ref, "refs/heads/")
+	if !ok || name == "" {
+		return "", &clierr.Error{Code: clierr.RefNotAllowed, Message: "can't push " + ref + ": only branches (refs/heads/…) can be pushed",
+			Hints: []clierr.Hint{clierr.Say("Only branches can be pushed.")}}
+	}
+	if err := validate.BranchName(name); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+func (s *Store) receiveDelete(ctx context.Context, opts Options, req ReceiveRequest, branch string) (ReceiveResult, error) {
+	project := req.Project
+	head, err := s.Executor().BranchHead(ctx, project, branch)
+	if err != nil {
+		return ReceiveResult{}, err
+	}
+	result := ReceiveResult{Project: project, Branch: branch, Previous: head, Outcome: ReceiveDeleted, DryRun: req.DryRun}
+	if req.DryRun && branch != MainBranch {
+		return result, nil
+	}
+	// branch delete, soft, with a tombstone; main is CANNOT_DELETE_MAIN.
+	if _, err := s.DeleteBranch(ctx, opts, project, branch, BranchDeleteOptions{Confirm: branch}); err != nil {
+		return ReceiveResult{}, err
+	}
+	return result, nil
+}
+
+func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequest, branch string) (ReceiveResult, error) {
+	project, tip := req.Project, req.Commit
+	clone := git.New(git.Config{Root: s.Root, GitDir: req.CloneGitDir})
+	refs, err := s.Executor().ProjectBranches(ctx, project)
+	if err != nil {
+		return ReceiveResult{}, err
+	}
+	old := ""
+	var exclude []string
+	for _, ref := range refs {
+		exclude = append(exclude, ref.Head)
+		if ref.Name == branch {
+			old = ref.Head
+		}
+	}
+	result := ReceiveResult{Project: project, Branch: branch, Previous: old, Head: tip, DryRun: req.DryRun}
+	if req.Expected != "" && req.Expected != old {
+		return ReceiveResult{}, pushHeadMoved(project, branch, req.Expected, old)
+	}
+	if old == "" {
+		result.Outcome = ReceiveCreated
+	} else {
+		result.Outcome = ReceiveUpdated
+		if tip == old {
+			result.Outcome = ReceiveUpToDate
+			return result, nil
+		}
+		if ancestor, err := clone.IsAncestor(ctx, old, tip); err != nil {
+			return ReceiveResult{}, err
+		} else if !ancestor {
+			return ReceiveResult{}, nonFastForward(project, branch)
+		}
+	}
+	lineage, _, err := s.lineageOf(ctx, project, refs[0].Head, false)
+	if err != nil {
+		return ReceiveResult{}, err
+	}
+	check := pushCheck{Project: project, Branch: branch, Tip: tip, Old: old, Exclude: exclude, Heads: map[string]string{}}
+	for _, ref := range refs {
+		check.Heads[ref.Name] = ref.Head
+	}
+	if up := lineage.Upstream(); up != nil {
+		// The upstream branch may be gone; then the project has none to merge.
+		if head, err := s.Executor().BranchHead(ctx, up.Project, up.Branch); err == nil {
+			check.UpstreamHead = head
+			check.Exclude = append(check.Exclude, head)
+		} else if code := clierr.From(err).Code; code != clierr.ProjectNotFound && code != clierr.BranchNotFound {
+			return ReceiveResult{}, err
+		}
+	}
+	if result.Commits, err = s.checkPush(ctx, clone, check); err != nil {
+		return ReceiveResult{}, err
+	}
+	if req.DryRun {
+		return result, nil
+	}
+	if result.Commits > 0 {
+		copied, err := git.CopyObjects(ctx, clone, s.Executor(), tip, check.Exclude)
+		if err != nil {
+			return ReceiveResult{}, err
+		}
+		result.Objects, result.Packed = copied.Objects, copied.Packed
+		// The branch must never point at a history with a hole in it.
+		if err := s.Executor().RevListObjects(ctx, tip, check.Exclude); err != nil {
+			return ReceiveResult{}, err
+		}
+	}
+	if s.afterReceiveObjects != nil {
+		if err := s.afterReceiveObjects(); err != nil {
+			return ReceiveResult{}, err
+		}
+	}
+	if old == "" {
+		_, err := s.createBranch(ctx, opts, project, branch, branchStart{
+			Label: "push",
+			Resolve: func(ctx context.Context, _ git.Heads) (string, error) {
+				if ok, err := s.Executor().HasCommit(ctx, tip); err != nil || !ok {
+					if err == nil {
+						err = &clierr.Error{Code: clierr.Internal, Message: "pushed commit " + tip + " is not in the store"}
+					}
+					return "", err
+				}
+				return tip, nil
+			},
+		}, nil)
+		if err != nil {
+			if clierr.From(err).Code == clierr.BranchExists {
+				return ReceiveResult{}, pushHeadMoved(project, branch, "", "someone else")
+			}
+			return ReceiveResult{}, err
+		}
+		return result, nil
+	}
+	if err := s.advanceBranch(ctx, opts, project, branch, old, tip); err != nil {
+		return ReceiveResult{}, err
+	}
+	return result, nil
+}
+
+// advanceBranch moves a branch from old to its descendant tip: the order of a
+// fast-forward merge (04 §6). Under the locks, the head is checked again, the
+// workspace must be clean and free of ignored files in the way, then the
+// workspace is brought from old to tip, and the ref is compare-and-swapped,
+// last. A failed swap puts the workspace back.
+func (s *Store) advanceBranch(ctx context.Context, opts Options, project, branch, old, tip string) error {
+	locks, err := s.workspaceLocks(ctx, opts, project, branch)
+	if err != nil {
+		return err
+	}
+	defer locks.Release()
+	ctx = locks.Context(ctx)
+	head, err := s.Executor().BranchHead(ctx, project, branch)
+	if err != nil {
+		if clierr.From(err).Code == clierr.BranchNotFound {
+			return pushHeadMoved(project, branch, old, "")
+		}
+		return err
+	}
+	if head != old {
+		return pushHeadMoved(project, branch, old, head)
+	}
+	state, err := s.loadMergeState(ctx, project, branch, head, false)
+	if err != nil {
+		return err
+	}
+	if state != nil {
+		return mergeInProgress(project, branch, state)
+	}
+	if err := s.requireWorkspace(project, branch); err != nil {
+		return err
+	}
+	tree, err := s.stage(ctx, project, branch, head)
+	if err != nil {
+		return err
+	}
+	headTree, err := s.Executor().CommitTree(ctx, head)
+	if err != nil {
+		return err
+	}
+	if tree != headTree {
+		summary, err := s.CompareTrees(ctx, headTree, tree)
+		if err != nil {
+			return err
+		}
+		failure := dirtyWorkspace(project, branch, "HEAD", summary)
+		failure.Message += "; a push never mixes with uncommitted work"
+		return failure
+	}
+	if err := s.checkIgnoredObstructions(ctx, project, branch, head, tip, opReceive); err != nil {
+		return err
+	}
+	executor := s.BranchExecutor(project, branch)
+	if _, err := executor.Run(ctx, []string{"read-tree", "-m", "-u", head, tip}, git.RunOptions{}); err != nil {
+		return restoreRecovery(project, branch, git.Failure(err))
+	}
+	updateErr := error(nil)
+	if s.beforeReceiveRef != nil {
+		updateErr = s.beforeReceiveRef()
+	}
+	if updateErr == nil {
+		updateErr = s.Executor().UpdateRef(ctx, s.BranchRef(project, branch), tip, head, opReceive, opts.Actor.String())
+	}
+	if updateErr == nil {
+		return nil
+	}
+	// The ref did not move: the workspace goes back to where it was.
+	if _, err := executor.Run(ctx, []string{"read-tree", "-m", "-u", tip, head}, git.RunOptions{}); err != nil {
+		return restoreRecovery(project, branch, updateErr)
+	}
+	if clierr.From(updateErr).Code == clierr.HeadMoved {
+		return pushHeadMoved(project, branch, old, "")
+	}
+	return updateErr
+}
+
+// pushHeadMoved is HEAD_MOVED for a push: the branch isn't where the client
+// last saw it. Retryable: fetch, then push again.
+func pushHeadMoved(project, branch, expected, head string) error {
+	message := "branch " + branch + " of " + project + " moved since you last fetched"
+	if head == "" || head == "someone else" {
+		message = "branch " + branch + " of " + project + " changed since you last fetched"
+	}
+	data := map[string]any{}
+	var details []string
+	if expected != "" {
+		data["expected"] = expected
+		details = append(details, "you saw: "+expected)
+	}
+	if head != "" && head != "someone else" {
+		data["head"] = head
+		details = append(details, "now:     "+head)
+	}
+	return &clierr.Error{Code: clierr.HeadMoved, Message: message, Retryable: true, Details: details, Data: data,
+		Hints: []clierr.Hint{clierr.Say("Someone committed first. Run `git pull --no-rebase`, then push again.")}}
+}
+
+func nonFastForward(project, branch string) error {
+	return &clierr.Error{Code: clierr.NonFastForward, Message: "the push to " + branch + " of " + project + " is not a fast-forward",
+		Hints: []clierr.Hint{clierr.Say("Run `git pull --no-rebase`, then push again. clade never rewrites history.")}}
+}

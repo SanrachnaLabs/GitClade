@@ -50,6 +50,8 @@ type app struct {
 	// remoteTest is set by tests only; the clade binary never sets it, so it
 	// never gets the local-repository path of push.
 	remoteTest *engine.RemoteTestHooks
+	// helperDir is set by tests; the binary looks next to itself.
+	helperDir string
 }
 
 func newApp(stdout, stderr io.Writer, getenv func(string) string) *app {
@@ -232,7 +234,7 @@ func (a *app) run(ctx context.Context, args []string) int {
 	if err := ctx.Err(); err != nil {
 		return a.fail(ctx, err, cmd)
 	}
-	err = cmd.handler(ctx, invocation{options: options, store: store, args: positional, flags: cmd.values, output: a.output, getenv: a.getenv})
+	err = cmd.handler(ctx, invocation{options: options, store: store, args: positional, flags: cmd.values, output: a.output, getenv: a.getenv, helperDir: a.helperDir})
 	code := a.fail(ctx, err, cmd)
 	// Engine handlers have returned, releasing all command locks. Maintenance
 	// errors (including cancellation during maintenance) cannot undo this result.

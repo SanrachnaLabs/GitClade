@@ -83,6 +83,20 @@ const (
 	RemoteRejected    Code = "REMOTE_REJECTED"
 	RemoteAuthFailed  Code = "REMOTE_AUTH_FAILED"
 	RemoteUnreachable Code = "REMOTE_UNREACHABLE"
+
+	// The git-native view (spec 30): clone refusing a target, and the refusals
+	// of a push made through git (the clade:: remote). OwnedPathChanged is a
+	// pushed upstream merge that changed owned paths (spec 23).
+	CloneTargetExists     Code = "CLONE_TARGET_EXISTS"
+	CloneTargetNotAllowed Code = "CLONE_TARGET_NOT_ALLOWED"
+	NonFastForward        Code = "NON_FAST_FORWARD"
+	UpstreamReadOnly      Code = "UPSTREAM_READ_ONLY"
+	RefNotAllowed         Code = "REF_NOT_ALLOWED"
+	CrossProjectHistory   Code = "CROSS_PROJECT_HISTORY"
+	InvalidAuthor         Code = "INVALID_AUTHOR"
+	TrailerNotAllowed     Code = "TRAILER_NOT_ALLOWED"
+	IgnoredFilePushed     Code = "IGNORED_FILE_PUSHED"
+	OwnedPathChanged      Code = "OWNED_PATH_CHANGED"
 )
 
 // Error is safe to print. Cause is retained for errors.Is/As, never printed.

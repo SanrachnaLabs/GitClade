@@ -22,6 +22,10 @@ func projectCLI(t *testing.T) (string, func(...string) (int, string, string)) {
 
 // projectCLIWith is projectCLI with test hooks for push, and extra environment
 // variables, such as CLADE_REMOTE_TOKEN.
+// testHelperDir is where clone finds git-remote-clade in tests; the test
+// binary is not it, so tests that clone set it to a build of clade.
+var testHelperDir string
+
 func projectCLIWith(t *testing.T, hooks *engine.RemoteTestHooks, extraEnv map[string]string) (string, func(...string) (int, string, string)) {
 	t.Helper()
 	store, err := engine.Init(context.Background(), engine.Options{Root: t.TempDir()}, []string{"apps/**/", "templates/*/"})
@@ -37,6 +41,7 @@ func projectCLIWith(t *testing.T, hooks *engine.RemoteTestHooks, extraEnv map[st
 		a := newApp(&stdout, &stderr, func(key string) string { return env[key] })
 		a.now = func() time.Time { return time.Date(2026, 12, 10, 16, 2, 11, 0, time.UTC) }
 		a.remoteTest = hooks
+		a.helperDir = testHelperDir
 		code := a.run(context.Background(), args)
 		return code, stdout.String(), stderr.String()
 	}
