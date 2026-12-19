@@ -19,8 +19,11 @@ type MaintainResult struct {
 	Full                     bool
 	Before, After            git.ObjectStats
 	TrashRemoved, TmpRemoved int
-	// SnapshotsRemoved counts change-feed snapshots unused for seven days.
-	SnapshotsRemoved int
+	// SnapshotsRemoved counts change-feed snapshots unused for seven days or
+	// evicted to keep the folder under its size cap; SnapshotBytesRemoved is
+	// their size on disk.
+	SnapshotsRemoved     int
+	SnapshotBytesRemoved int64
 	// RolloutsRemoved counts rollout records older than 90 days (spec 22).
 	RolloutsRemoved int
 	// LineageRefreshed counts lineage cache files written (spec 20).
@@ -62,10 +65,11 @@ func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResul
 	if err != nil {
 		return MaintainResult{}, err
 	}
-	result.SnapshotsRemoved, err = s.removeOldSnapshots(ctx, started.Add(-SnapshotMaxAge))
+	pruned, err := s.pruneSnapshots(ctx, started.Add(-SnapshotMaxAge), s.tuning().capBytes, nil)
 	if err != nil {
 		return MaintainResult{}, err
 	}
+	result.SnapshotsRemoved, result.SnapshotBytesRemoved = pruned.Removed, pruned.Bytes
 	result.RolloutsRemoved, err = s.removeOldRollouts(ctx, started.Add(-RolloutRecordMaxAge))
 	if err != nil {
 		return MaintainResult{}, err

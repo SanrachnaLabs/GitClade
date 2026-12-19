@@ -77,6 +77,66 @@ func BranchName(value string) error {
 		"Use lowercase letters, digits or hyphens, optionally grouped with /, for example region-filter or agent/run-12.")
 }
 
+// RemoteBranchName checks a branch name on an outside git remote (clade push
+// --as). That name belongs to someone else's repository, so clade's own
+// lowercase grammar does not apply: this is git's ref-name rule (what
+// `git check-ref-format --branch` accepts), plus the forms that could be read
+// as an option, a full refname or a different ref: a leading "-", HEAD, a
+// leading "refs/", and anything git would treat as a pattern or revision
+// expression. The result is always safe as the tail of "refs/heads/<name>".
+func RemoteBranchName(value string) error {
+	reason := ""
+	switch {
+	case value == "":
+		reason = "must not be empty"
+	case len(value) > 255:
+		reason = "must be at most 255 bytes"
+	case !utf8.ValidString(value):
+		reason = "must be valid UTF-8"
+	case strings.HasPrefix(value, "-"):
+		reason = "must not start with - (it would be read as an option)"
+	case value == "HEAD" || value == "@":
+		reason = "must not be HEAD or @"
+	case strings.HasPrefix(value, "refs/"):
+		reason = "must be a branch name, not a full refname: leave out the refs/ prefix"
+	case strings.HasSuffix(value, "/"):
+		reason = "must not end with /"
+	case strings.HasSuffix(value, "."):
+		reason = "must not end with ."
+	case strings.Contains(value, ".."):
+		reason = "must not contain .."
+	case strings.Contains(value, "@{"):
+		reason = "must not contain @{"
+	default:
+		for _, c := range value {
+			if c < 0x20 || c == 0x7f || strings.ContainsRune(" ~^:?*[\\", c) {
+				reason = fmt.Sprintf("must not contain %q", c)
+				break
+			}
+		}
+	}
+	if reason == "" {
+		for _, component := range strings.Split(value, "/") {
+			switch {
+			case component == "":
+				reason = "must not have an empty part between slashes"
+			case strings.HasPrefix(component, "."):
+				reason = "no part between slashes may start with ."
+			case strings.HasSuffix(component, ".lock"):
+				reason = "no part between slashes may end with .lock"
+			}
+			if reason != "" {
+				break
+			}
+		}
+	}
+	if reason == "" {
+		return nil
+	}
+	return invalid(clierr.InvalidArgument, "remote branch name (--as)", value, reason,
+		"Use a plain git branch name such as main, release/v1.2 or feature/x-y_z: no spaces, no ~ ^ : ? * [ \\, no .., no leading - or /.")
+}
+
 func WorkspacePath(value string, allowRoot bool) error {
 	if value == "" && allowRoot {
 		return nil

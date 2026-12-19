@@ -150,7 +150,7 @@ summary and shown as one `… and <n> more not listed` line.
 | `blocked_candidate` | warning | A folder is selected by a marker but contains an existing project, so it can't become one (the marker was added after the inner project was created). |
 | `stale_merge_state` | warning | A merge state file exists for a branch that no longer exists, or whose head doesn't match it. |
 | `corrupt_index` | warning | A live branch's index cache has a bad header, version or trailing checksum. It is rebuilt on next use. |
-| `bad_snapshot` | warning | A file in `.store/changes/` doesn't parse as a change-feed snapshot: it isn't gzip, a line is malformed or out of order, its content doesn't hash to its name, or its name isn't a cursor. A cursor that names it gets `CURSOR_EXPIRED`. |
+| `bad_snapshot` | warning | A file in `.store/changes/` doesn't parse as a change-feed snapshot: it isn't gzip, a line is malformed or out of order, its content doesn't hash to its name, or its name isn't a cursor. For a delta snapshot: its header is bad, the snapshot it is stored against is gone, or it doesn't rebuild to its name (checked at the end of each chain, which covers every link under it). A cursor that names it gets `CURSOR_EXPIRED`. |
 | `stale_ref_lock` | error | A `*.lock` file in `repo.git/reftable/` is older than 10 minutes. |
 | `nested_projects` | error | Two projects nest. This can only happen if refs were edited by hand. |
 | `project_excluded` | info | An existing project is no longer eligible under `.cladeprojects` because the rules changed. |
@@ -172,8 +172,11 @@ summary and shown as one `… and <n> more not listed` line.
 - Removes trash entries older than 7 days and `.store/tmp/` entries older
   than 24 hours.
 - Removes change-feed snapshots (`.store/changes/*.snap`, see `clade
-  changes`) that were last written or used more than 7 days ago. A cursor
-  whose snapshot is gone is `CURSOR_EXPIRED`.
+  changes`) that were last written or used more than 7 days ago, then the
+  least recently used ones until the folder is under 256 MiB. A snapshot that
+  another one is stored against stays as long as that one does (01 §1), so a
+  cursor never loses a link it needs while it is kept. A cursor whose snapshot
+  is gone is `CURSOR_EXPIRED`. `--json` has `snapshot_bytes_removed`.
 - Refreshes the lineage caches (`.store/lineage/`, see `clade forks`): it walks
   every project's history and rewrites each cache that is missing, unreadable,
   behind `main`'s head or different from what history says. Unlike the
@@ -314,14 +317,23 @@ call with no changes returns the same cursor without writing. A new file is
 written to `.store/tmp`, `fsync`ed, renamed into place and the folder synced,
 before its cursor is printed; readers need no lock. Size is about 90 bytes
 per ref before gzip: 10,000 branches are about 860 KB, and about 280 KB
-gzipped (the SHAs hardly compress).
+gzipped (the SHAs hardly compress). A state that differs little from the one the
+poll started from is stored as a **delta** against it instead: the changed
+refs only, a few hundred bytes. A full snapshot is written when the delta would
+be large (over a quarter of the state), the state is small (under 4 KiB), or the
+chain of deltas under it has reached 32; reading a cursor reads at most 33
+files. The format is in 01 §1.
 Using a snapshot refreshes its modification time, at most once an hour, so
 `clade maintain` (which removes snapshots untouched for 7 days) never expires
 the cursor of a service that keeps polling a quiet store. A cursor whose
 snapshot is gone, damaged or never existed is `CURSOR_EXPIRED`; one that isn't
 64 lowercase hex characters is `INVALID_ARGUMENT`. Every state a poll sees
 change creates one file, so a store with many changes a day keeps a week of
-them; `maintain` removes them.
+them; `maintain` removes them. Disk use is bounded: the folder is held under
+256 MiB, evicting the least recently used snapshots first (a cursor that was
+evicted is `CURSOR_EXPIRED`, exactly like an expired one). `maintain` does it,
+and so does a poll that happens to store a full snapshot, which checks the
+folder's size without reading anything else.
 
 **Speed.** One `for-each-ref` and one `git log -g` per 200 changed refs, and
 no work proportional to history. On the benchmark machine (06 §8) a call on
@@ -1239,9 +1251,14 @@ the project stays in the store.
 - The remote gets the project's files at its root and the **full history,
   including the template history** the project was forked from. That is the
   fork's real ancestry; nothing is trimmed.
-- `--as` defaults to the branch name, and follows the branch-name grammar
-  (01 §4): lowercase letters, digits and hyphens, grouped with `/`. A bad one
-  is `INVALID_BRANCH_NAME`.
+- `--as` defaults to the branch name. It names the branch on the outside
+  remote, so it follows git's ref-name rules rather than clade's branch
+  grammar: `release/v1.2`, `Main` and `feature/x-y_z` are fine. Refused with
+  `INVALID_ARGUMENT`: what `git check-ref-format` refuses for `refs/heads/<name>`
+  (spaces, `~ ^ : ? * [ \`, control characters, `..`, `@{`, a part that starts
+  with `.` or ends with `.lock`, an empty part, a trailing `/` or `.`), a leading
+  `-`, `HEAD`, `@`, and a full refname such as `refs/heads/main`. The push
+  always goes to `refs/heads/<as>`.
 - **Fast-forward only, never forced.** If the remote branch has commits that
   aren't in this branch, the push fails with `REMOTE_REJECTED`. History is
   never rewritten, here or there.

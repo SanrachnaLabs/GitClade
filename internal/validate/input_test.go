@@ -2,6 +2,8 @@ package validate
 
 import (
 	"fmt"
+	"math/rand"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -169,4 +171,63 @@ func TestMetadata(t *testing.T) {
 		})
 	}
 	assertValidation(t, Metadata([]MetadataEntry{{Key: "a", Value: "x\ny"}}), false, clierr.InvalidArgument, "metadata")
+}
+
+func TestRemoteBranchName(t *testing.T) {
+	for _, valid := range []string{"main", "Main", "release/v1.2", "feature/x-y_z", "a", "v1.2.3", "user/Name/topic", "fix#12", "a.b", "é-branch", "heads/x", "x.lockfile", "a@b", strings.Repeat("a", 255)} {
+		if err := RemoteBranchName(valid); err != nil {
+			t.Errorf("%q rejected: %v", valid, err)
+		}
+	}
+	for _, tc := range []struct{ value, why string }{
+		{"", "empty"}, {"-delete", "leading dash"}, {"--upload-pack=x", "option"}, {"-", "dash"},
+		{"HEAD", "HEAD"}, {"@", "at"}, {"refs/heads/main", "full refname"}, {"refs/tags/v1", "full refname"},
+		{"a..b", "dots"}, {"../../etc", "dots"}, {"a@{1}", "reflog form"}, {"a@{-1}", "reflog form"}, {"main:other", "colon"},
+		{"a b", "space"}, {"a\tb", "tab"}, {"a\nb", "newline"}, {"a\x00b", "NUL"}, {"a\x7fb", "DEL"}, {"a\x1bb", "ESC"},
+		{"a~1", "tilde"}, {"a^", "caret"}, {"a?", "question"}, {"a*", "star"}, {"a[b]", "bracket"}, {"a\\b", "backslash"},
+		{"a/", "trailing slash"}, {"/a", "leading slash"}, {"a//b", "empty component"}, {"a.", "trailing dot"},
+		{"a/.hidden", "component starts with dot"}, {".x", "starts with dot"}, {"a.lock", "lock"}, {"a/b.lock/c", "lock component"},
+		{"a/b.lock", "lock suffix"}, {"\xff\xfe", "not UTF-8"}, {strings.Repeat("a", 256), "too long"},
+	} {
+		err := RemoteBranchName(tc.value)
+		if err == nil {
+			t.Errorf("%q (%s) accepted", tc.value, tc.why)
+			continue
+		}
+		if e := clierr.From(err); e.Code != clierr.InvalidArgument || len(e.Hints) != 1 || !strings.Contains(e.Hints[0].Text, "release/v1.2") {
+			t.Errorf("%q: error = %+v", tc.value, e)
+		}
+	}
+}
+
+// Whatever RemoteBranchName accepts, git must accept as refs/heads/<name>, and
+// it must not parse as an option. A random corpus built from the troublesome
+// characters checks this against the real git.
+func TestRemoteBranchNameAgreesWithGit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	rng := rand.New(rand.NewSource(11))
+	pieces := []string{"a", "b", "Z", "0", "-", "_", ".", "..", "/", "//", "@", "@{", "{", "}", "lock", ".lock", "~", "^", ":", "?", "*", "[", "\\", " ", "\t", "refs", "HEAD", "é"}
+	accepted := 0
+	for i := 0; i < 3000; i++ {
+		var b strings.Builder
+		for n := rng.Intn(6) + 1; n > 0; n-- {
+			b.WriteString(pieces[rng.Intn(len(pieces))])
+		}
+		name := b.String()
+		if RemoteBranchName(name) != nil {
+			continue
+		}
+		accepted++
+		if strings.HasPrefix(name, "-") {
+			t.Fatalf("%q accepted with a leading dash", name)
+		}
+		if out, err := exec.Command("git", "check-ref-format", "refs/heads/"+name).CombinedOutput(); err != nil {
+			t.Fatalf("%q accepted, but git refuses it: %v %s", name, err, out)
+		}
+	}
+	if accepted < 100 {
+		t.Fatalf("only %d of the random names were accepted; the corpus is too hostile to test anything", accepted)
+	}
 }

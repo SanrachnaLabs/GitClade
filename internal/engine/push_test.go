@@ -244,6 +244,31 @@ func TestPushBranchAndAs(t *testing.T) {
 	}
 }
 
+// The name on the outside remote is the outside repository's own: dots,
+// capitals and underscores are fine, as git itself allows them.
+func TestPushAsAcceptsOrdinaryGitBranchNames(t *testing.T) {
+	r := newPushRig(t)
+	_, fork := forkedProject(t, r.s)
+	remote, url := newRemote(t)
+	head, err := r.s.Executor().BranchHead(context.Background(), fork.Project, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, as := range []string{"release/v1.2", "Main", "feature/x-y_z"} {
+		result, err := r.push(t, fork.Project, PushOptions{Remote: url, As: as})
+		if err != nil || result.As != as || !result.FirstPush {
+			t.Fatalf("--as %s = %+v, %v", as, result, err)
+		}
+		if got := gitIn(t, remote, "rev-parse", "refs/heads/"+as); got != head {
+			t.Fatalf("remote %s = %s, want %s", as, got, head)
+		}
+	}
+	// Once more: the same name is found again, so it is already up to date.
+	if result, err := r.push(t, fork.Project, PushOptions{Remote: url, As: "release/v1.2"}); err != nil || result.Outcome != PushUpToDate {
+		t.Fatalf("repeat = %+v, %v", result, err)
+	}
+}
+
 func TestPushRefusesAnUnknownRemoteHead(t *testing.T) {
 	r := newPushRig(t)
 	_, fork := forkedProject(t, r.s)
@@ -420,22 +445,30 @@ func TestPushValidatesBeforeAnyProcessStarts(t *testing.T) {
 	good := "https://github.com/acme/sales-dash.git"
 
 	for name, in := range map[string]PushOptions{
-		"ext helper":       {Remote: "ext::sh -c touch% /tmp/pwned"},
-		"fd helper":        {Remote: "fd::3"},
-		"local path":       {Remote: "/tmp/some/repo.git"},
-		"relative path":    {Remote: "../repo.git"},
-		"option":           {Remote: "-oProxyCommand=touch /tmp/pwned"},
-		"upload-pack":      {Remote: "--upload-pack=touch /tmp/pwned"},
-		"ssh option host":  {Remote: "ssh://-oProxyCommand=x/p"},
-		"control chars":    {Remote: "https://github.com/a/b\nhttps://evil/x"},
-		"http":             {Remote: "http://github.com/acme/x"},
-		"empty":            {Remote: ""},
-		"bad as":           {Remote: good, As: "Bad Name"},
-		"as dash":          {Remote: good, As: "-delete"},
-		"as dots":          {Remote: good, As: "../../etc"},
-		"as colon":         {Remote: good, As: "main:other"},
-		"negative timeout": {Remote: good, Timeout: -time.Second},
-		"newline token":    {Remote: good, Auth: git.RemoteAuth{Token: "a\nb"}},
+		"ext helper":        {Remote: "ext::sh -c touch% /tmp/pwned"},
+		"fd helper":         {Remote: "fd::3"},
+		"local path":        {Remote: "/tmp/some/repo.git"},
+		"relative path":     {Remote: "../repo.git"},
+		"option":            {Remote: "-oProxyCommand=touch /tmp/pwned"},
+		"upload-pack":       {Remote: "--upload-pack=touch /tmp/pwned"},
+		"ssh option host":   {Remote: "ssh://-oProxyCommand=x/p"},
+		"control chars":     {Remote: "https://github.com/a/b\nhttps://evil/x"},
+		"http":              {Remote: "http://github.com/acme/x"},
+		"empty":             {Remote: ""},
+		"bad as":            {Remote: good, As: "Bad Name"},
+		"as dash":           {Remote: good, As: "-delete"},
+		"as dots":           {Remote: good, As: "../../etc"},
+		"as colon":          {Remote: good, As: "main:other"},
+		"as full ref":       {Remote: good, As: "refs/heads/main"},
+		"as HEAD":           {Remote: good, As: "HEAD"},
+		"as reflog":         {Remote: good, As: "main@{1}"},
+		"as lock":           {Remote: good, As: "x.lock"},
+		"as trailing slash": {Remote: good, As: "x/"},
+		"as empty part":     {Remote: good, As: "a//b"},
+		"as glob":           {Remote: good, As: "rel*"},
+		"as control":        {Remote: good, As: "a\x01b"},
+		"negative timeout":  {Remote: good, Timeout: -time.Second},
+		"newline token":     {Remote: good, Auth: git.RemoteAuth{Token: "a\nb"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// A real binary has no hooks; the rig's only allow file://, so check both.

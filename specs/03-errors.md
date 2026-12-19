@@ -198,8 +198,10 @@ URL, is `INVALID_ARGUMENT`.
 | `REMOTE_AUTH_FAILED` | | Authentication failed or was requested | "For SSH, load a key into ssh-agent. For HTTPS, set `CLADE_REMOTE_TOKEN`." |
 | `REMOTE_UNREACHABLE` | **yes** | DNS, network, HTTP 5xx or the `--timeout` | "Check the URL and network, then retry." |
 
-A URL, `--as` or token that isn't allowed is `INVALID_ARGUMENT` or
-`INVALID_BRANCH_NAME`, before any process starts.
+A URL, `--as` or token that isn't allowed is `INVALID_ARGUMENT` (`--as` is
+checked against git's ref-name rules, not clade's branch grammar), and a
+`-b` that isn't a branch name is `INVALID_BRANCH_NAME`, before any process
+starts.
 
 ### Concurrency
 

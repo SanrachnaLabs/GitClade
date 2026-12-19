@@ -40,7 +40,20 @@ second write that could be skipped.
 - Size: about 90 bytes per ref before gzip. 10,000 branches are about
   860 KB, and about 280 KB gzipped (the first draft said 200 KiB; SHAs
   hardly compress). Every state a poll sees change leaves one file for a
-  week.
+  week. **What is built** (the first version stored every state in full, which
+  could reach many GB in a week on a busy store): a state is stored as a
+  **delta** against the snapshot of the cursor it was computed from, when it is
+  at least 4 KiB, the delta is at most a quarter of it and the chain of deltas
+  is under 32 long; otherwise in full. The id and the cursor are unchanged (the
+  SHA-256 of the full state), so reading a cursor rebuilds the state from its
+  chain and checks that hash: a gone or damaged link is `CURSOR_EXPIRED`, never
+  a wrong answer. Using a cursor refreshes every file in its chain; `maintain`
+  never removes a base before what stands on it. `.store/changes/` is also held
+  under **256 MiB** (a constant): `maintain`, and a poll that stores a full
+  snapshot, evict the least recently used first, dependents before bases, and
+  an evicted cursor is `CURSOR_EXPIRED` as any other. `maintain --json` has
+  `snapshot_bytes_removed`. Format: 01 §1. On the benchmark: polling 120 single
+  changes on 400 branches takes about 60 KB instead of about 1.3 MB.
 
 ## Command
 

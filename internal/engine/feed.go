@@ -1,16 +1,8 @@
 package engine
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -108,7 +100,8 @@ func cursorExpired(cursor, reason string) error {
 var cursorPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Changes answers "what changed since this cursor". It takes no lock and
-// writes at most one snapshot file under .store/changes.
+// writes at most one snapshot file under .store/changes (a delta against the
+// cursor's own snapshot when that is small, see feed_snapshots.go).
 func (s *Store) Changes(ctx context.Context, opts ChangesOptions) (ChangesResult, error) {
 	if err := validateChangesOptions(&opts); err != nil {
 		return ChangesResult{}, err
@@ -119,12 +112,13 @@ func (s *Store) Changes(ctx context.Context, opts ChangesOptions) (ChangesResult
 			return ChangesResult{}, err
 		}
 		id, content := encodeSnapshot(refs)
-		return ChangesResult{Cursor: id}, s.saveSnapshot(id, content)
+		return ChangesResult{Cursor: id}, s.saveSnapshot(ctx, id, content, refs, nil)
 	}
-	since, err := s.readSnapshot(opts.Since)
+	base, err := s.readSnapshot(opts.Since)
 	if err != nil {
 		return ChangesResult{}, err
 	}
+	since := base.refs
 	deadline := time.Now().Add(opts.Wait)
 	interval := time.Second
 	if s.changesPoll > 0 {
@@ -137,6 +131,7 @@ func (s *Store) Changes(ctx context.Context, opts ChangesOptions) (ChangesResult
 			return ChangesResult{}, err
 		}
 		id, content := encodeSnapshot(refs)
+		saved := refs
 		var changes []Change
 		if id != opts.Since {
 			changes, err = s.feedChanges(ctx, since, refs, opts, selected)
@@ -150,10 +145,11 @@ func (s *Store) Changes(ctx context.Context, opts ChangesOptions) (ChangesResult
 				result.Omitted = len(changes) - opts.Limit
 				result.Changes = changes[:opts.Limit]
 				// Hand out a cursor that leaves the cut changes pending.
-				id, content = encodeSnapshot(holdBack(refs, changes[opts.Limit:]))
+				saved = holdBack(refs, changes[opts.Limit:])
+				id, content = encodeSnapshot(saved)
 				result.Cursor = id
 			}
-			return result, s.saveSnapshot(id, content)
+			return result, s.saveSnapshot(ctx, id, content, saved, base)
 		}
 		timer := time.NewTimer(min(interval, time.Until(deadline)))
 		select {
@@ -471,184 +467,4 @@ func deletionUpdates(h refChange, tombstoneLog []git.ReflogEntry, hasTombstone b
 		}
 	}
 	return []ChangeUpdate{update}
-}
-
-// --- snapshots ---------------------------------------------------------
-
-func (s *Store) changesDir() string { return filepath.Join(s.Root, ".store", "changes") }
-
-func (s *Store) snapshotPath(id string) string {
-	return filepath.Join(s.changesDir(), id+snapshotSuffix)
-}
-
-// encodeSnapshot returns the sorted "<ref> <sha>" lines and their SHA-256,
-// which is the cursor.
-func encodeSnapshot(refs []git.FeedRef) (string, []byte) {
-	sorted := refs
-	if !sort.SliceIsSorted(refs, func(i, j int) bool { return refs[i].Name < refs[j].Name }) {
-		sorted = append([]git.FeedRef(nil), refs...)
-		sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
-	}
-	var content bytes.Buffer
-	for _, r := range sorted {
-		content.WriteString(r.Name)
-		content.WriteByte(' ')
-		content.WriteString(r.SHA)
-		content.WriteByte('\n')
-	}
-	sum := sha256.Sum256(content.Bytes())
-	return hex.EncodeToString(sum[:]), content.Bytes()
-}
-
-// ParseSnapshot reads a snapshot file's bytes and checks them against the
-// id in its name: gzip, then sorted "<ref> <sha>" lines hashing to the id.
-func ParseSnapshot(data []byte, id string) ([]git.FeedRef, error) {
-	reader, err := gzip.NewReader(bytes.NewReader(data))
-	if err != nil {
-		return nil, fmt.Errorf("not gzip: %w", err)
-	}
-	content, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, fmt.Errorf("bad gzip data: %w", err)
-	}
-	if sum := sha256.Sum256(content); hex.EncodeToString(sum[:]) != id {
-		return nil, errors.New("content does not match its name")
-	}
-	var refs []git.FeedRef
-	for _, line := range strings.Split(strings.TrimSuffix(string(content), "\n"), "\n") {
-		if line == "" && len(content) == 0 {
-			break
-		}
-		name, sha, found := strings.Cut(line, " ")
-		if !found || name == "" || !isHex(sha) || len(sha) != 40 && len(sha) != 64 {
-			return nil, fmt.Errorf("bad line %q", line)
-		}
-		if len(refs) > 0 && refs[len(refs)-1].Name >= name {
-			return nil, errors.New("lines are not sorted")
-		}
-		refs = append(refs, git.FeedRef{Name: name, SHA: sha})
-	}
-	return refs, nil
-}
-
-func (s *Store) readSnapshot(id string) ([]git.FeedRef, error) {
-	data, err := os.ReadFile(s.snapshotPath(id))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, cursorExpired(id, "is unknown or expired: its snapshot is gone")
-	}
-	if err != nil {
-		return nil, storeIOError("read change snapshot", s.snapshotPath(id), err)
-	}
-	refs, err := ParseSnapshot(data, id)
-	if err != nil {
-		e := cursorExpired(id, "can't be used: its snapshot is damaged").(*clierr.Error)
-		e.Details = []string{err.Error()}
-		return nil, e
-	}
-	s.touchSnapshot(id)
-	return refs, nil
-}
-
-// touchSnapshot marks a snapshot as in use, so maintain's seven days count
-// from the last poll that used it and a quiet store can't lose its cursor.
-// It writes at most once an hour; a failure only shortens the cursor's life.
-func (s *Store) touchSnapshot(id string) {
-	path := s.snapshotPath(id)
-	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > snapshotTouchAfter {
-		now := time.Now()
-		_ = os.Chtimes(path, now, now)
-	}
-}
-
-// saveSnapshot writes the snapshot unless it already exists: temp file,
-// fsync, rename, so a reader never sees half a file. Readers take no lock.
-func (s *Store) saveSnapshot(id string, content []byte) error {
-	path := s.snapshotPath(id)
-	if info, err := os.Stat(path); err == nil {
-		if time.Since(info.ModTime()) > snapshotTouchAfter {
-			now := time.Now()
-			if err := os.Chtimes(path, now, now); errors.Is(err, os.ErrNotExist) {
-				return s.writeSnapshot(path, content) // maintain removed it just now
-			}
-		}
-		return nil
-	}
-	return s.writeSnapshot(path, content)
-}
-
-func (s *Store) writeSnapshot(path string, content []byte) (err error) {
-	if err := os.MkdirAll(s.changesDir(), 0755); err != nil {
-		return storeIOError("create change snapshot directory", s.changesDir(), err)
-	}
-	tmpDir := filepath.Join(s.Root, ".store", "tmp")
-	tmp, err := os.CreateTemp(tmpDir, "snapshot-")
-	if err != nil {
-		return storeIOError("create change snapshot", tmpDir, err)
-	}
-	defer func() {
-		if err != nil {
-			os.Remove(tmp.Name())
-		}
-	}()
-	// A zero header time keeps the bytes the same for the same content.
-	zip := gzip.NewWriter(tmp)
-	if _, err = zip.Write(content); err == nil {
-		err = zip.Close()
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Chmod(tmp.Name(), 0644)
-	}
-	if err != nil {
-		return storeIOError("write change snapshot", tmp.Name(), err)
-	}
-	if err = os.Rename(tmp.Name(), path); err != nil {
-		return storeIOError("save change snapshot", path, err)
-	}
-	// Make the rename durable before a cursor naming it is handed out.
-	if dir, openErr := os.Open(s.changesDir()); openErr == nil {
-		_ = dir.Sync()
-		dir.Close()
-	}
-	return nil
-}
-
-// removeOldSnapshots deletes snapshots not written or used since cutoff.
-func (s *Store) removeOldSnapshots(ctx context.Context, cutoff time.Time) (int, error) {
-	entries, err := os.ReadDir(s.changesDir())
-	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, storeIOError("read change snapshots", s.changesDir(), err)
-	}
-	removed := 0
-	for _, entry := range entries {
-		if err := ctx.Err(); err != nil {
-			return removed, err
-		}
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), snapshotSuffix) {
-			continue
-		}
-		path := filepath.Join(s.changesDir(), entry.Name())
-		info, err := os.Stat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return removed, storeIOError("inspect change snapshot", path, err)
-		}
-		if info.ModTime().Before(cutoff) {
-			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return removed, storeIOError("remove old change snapshot", path, err)
-			}
-			removed++
-		}
-	}
-	return removed, nil
 }

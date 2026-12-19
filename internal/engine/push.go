@@ -79,7 +79,7 @@ func (s *Store) Push(ctx context.Context, opts Options, project string, in PushO
 	if as == "" {
 		as = branch
 	}
-	if err := validate.BranchName(as); err != nil {
+	if err := validate.RemoteBranchName(as); err != nil {
 		return PushResult{}, err
 	}
 	allowFile := hooks != nil && hooks.AllowFile

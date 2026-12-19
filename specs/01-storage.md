@@ -16,7 +16,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache, §7)
 │   ├── merges/<project>/_b/<branch>.json     # merge-in-progress state (02, `clade merge`)
 │   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why (§6)
-│   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor (02, `clade changes`); created on first use
+│   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor (02, `clade changes`); created on first use. Full (gzip) or a delta against another snapshot (§1 "Change-feed snapshots"); capped at 256 MiB by `maintain`
 │   ├── lineage/<project>.json          # lineage cache: a project's parent and whether it follows it (§5, 02 `clade forks`); a cache of history, rebuilt when missing
 │   ├── rollouts/<template>/<unixNano>.json   # one record per `update --all-forks-of` run (02 `clade update`); advisory, pruned by `maintain` after 90 days
 │   ├── locks/_create.lock              # project creation/deletion lock
@@ -56,6 +56,37 @@ Every command MUST refuse a store whose `format` is unknown (`UNSUPPORTED_FORMAT
 **There is no project registry file.** The set of projects and branches is
 exactly the set of refs under `refs/heads/projects/` (§3). Workspace paths are
 always derived from IDs.
+
+### Change-feed snapshots
+
+`.store/changes/<id>.snap` holds one state of the change feed: every ref under
+`refs/heads/projects/` and `refs/clade/deleted/` with its value. `<id>` is the
+SHA-256 of the state written as sorted `<ref> <sha>` lines (the cursor), so the
+file name says exactly what state it must rebuild to. A file is one of two
+kinds:
+
+- **Full:** `gzip("<ref> <sha>\n"…)`. The only kind before delta snapshots.
+- **Delta:** a plain text line `#clade-delta <base-id>`, a newline, then
+  `gzip(ops)`, where `ops` are sorted lines `+<ref> <sha>` (new or moved ref)
+  and `-<ref>` (gone). Applied to the state `<base-id>` it gives this state.
+  Ref names start with `refs/`, so the `#` line can't be mistaken for a full
+  snapshot, and `maintain` and `verify` learn the base from the first line
+  without decompressing.
+
+A state is stored as a delta against the snapshot its poll started from (the
+`--since` cursor) when the state has at least 4 KiB of lines, the delta's lines
+take at most a quarter of that, and the chain under it (deltas down to a full
+snapshot) would be at most 32 deltas long. Otherwise it is stored in full: a
+new cursor with no `--since` is always full. Reading a cursor follows the base
+links to the full snapshot, applies the deltas, and checks the SHA-256 of the
+result against the file name, so a missing, damaged, swapped or looping link can
+only make the cursor `CURSOR_EXPIRED`. A snapshot is only as alive as the newest
+snapshot standing on it: using a cursor refreshes the times of every file in
+its chain (at most once an hour each), and `maintain` removes a base only
+together with, or after, everything standing on it. The folder is bounded at
+256 MiB: `maintain`, and any write that stores a full snapshot, evicts the least
+recently used snapshots (by that "alive" time, dependents before their bases)
+until it is under the cap. The cap is a constant, not a setting.
 
 ## 2. Project pattern file: `.cladeprojects`
 

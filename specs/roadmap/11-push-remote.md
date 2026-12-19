@@ -31,10 +31,17 @@ clade push <project> --remote <url> [-b <branch>] [--as <remote-branch>]
   draft's output example left it out). Nothing in the store changes: no ref,
   reflog entry or change-feed entry.
 - Takes no store lock: it reads committed objects only.
-- `--as` follows the branch-name grammar (01 §4): lowercase letters, digits
-  and hyphens, grouped with `/`. A remote branch such as `v1.2` or `Main`
-  can't be named, which keeps the ref name safe to pass to git. The first
-  draft didn't say.
+- `--as` is the branch name **on the outside remote**, so it follows git's own
+  ref-name rules, not clade's lowercase branch grammar: `release/v1.2`, `Main`
+  and `feature/x-y_z` are fine. It must be what `git check-ref-format` accepts
+  for `refs/heads/<name>` (no space, `~ ^ : ? * [ \`, control characters, `..`,
+  `@{`, a leading `.` or `.lock` ending on any part, no empty part, no trailing
+  `/` or `.`), and also never a leading `-` (it would be read as an option),
+  `HEAD`, `@`, or a full refname (`refs/…`). Anything else is
+  `INVALID_ARGUMENT` with a hint, before any process starts. The destination is
+  always `refs/heads/<as>`. (The first draft reused clade's own grammar, which
+  refused ordinary outside names such as `v1.2` or `Main`; the check is now
+  `validate.RemoteBranchName`.)
 
 ### Allowed remotes and credentials
 

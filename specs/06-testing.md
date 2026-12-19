@@ -257,6 +257,13 @@ return**.
   is `CURSOR_EXPIRED`; a used snapshot's age is refreshed.
 - `maintain` removes snapshots idle for more than 7 days
   (`snapshots_removed`); `verify` reports `bad_snapshot`.
+- Delta snapshots: random changes, deletions and tombstones rebuild exactly
+  (against the previous state and against older ones); a gone, garbled,
+  swapped or looping link is `CURSOR_EXPIRED` and shows in `verify`; 120 polls
+  of one change each on 400 branches take a small fraction of the same polls
+  in full, and every cursor still reads; the 256 MiB cap evicts the least
+  recently used first and never leaves a delta without its base; a base lives
+  as long as the newest snapshot standing on it.
 
 **`forks` and lineage**
 - Lineage of a fork, a fork of a fork and a project that wasn't forked; the
