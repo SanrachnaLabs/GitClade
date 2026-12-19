@@ -112,14 +112,19 @@ func (e *Executor) Run(ctx context.Context, args []string, opts RunOptions) ([]b
 
 // objectDirRetries bounds how often Run repeats a command that lost the race
 // described at objectDirRemoved.
-const objectDirRetries = 5
+const objectDirRetries = 10
 
 // objectDirRemoved reports git failing to create a loose object because
-// maintenance (repack -d, prune) removed the empty objects/xx directory in the
-// instant after git created it. Git retries the mkdir only once. Nothing was
-// written, so running the command again is safe.
+// maintenance (repack -d, prune-packed, prune) removed the empty objects/xx
+// directory in the instant after git created it (git retries the mkdir only
+// once). The open of the temporary file then fails with ENOENT, or, on macOS,
+// with EINVAL; both come from the same rmdir. Git writes the object before it
+// uses it, so nothing was written and running the command again is safe: object
+// writes are content-addressed, and the index and refs change only by atomic
+// lock files that git has released by the time it exits.
 func objectDirRemoved(err *CommandError) bool {
-	return strings.Contains(err.Stderr, "unable to create temporary file: No such file or directory")
+	return strings.Contains(err.Stderr, "unable to create temporary file: No such file or directory") ||
+		strings.Contains(err.Stderr, "unable to create temporary file: Invalid argument")
 }
 
 // rewindStdin makes stdin readable again from the start, and reports whether

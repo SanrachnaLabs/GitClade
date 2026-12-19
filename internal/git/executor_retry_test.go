@@ -10,6 +10,9 @@ func TestObjectDirRemoved(t *testing.T) {
 	if !objectDirRemoved(&CommandError{ExitCode: 1, Stderr: "error: unable to create temporary file: No such file or directory\nfatal: git-write-tree: error building trees"}) {
 		t.Fatal("removed object directory not recognized")
 	}
+	if !objectDirRemoved(&CommandError{ExitCode: 1, Stderr: "error: unable to create temporary file: Invalid argument\nfatal: git-write-tree: error building trees"}) {
+		t.Fatal("EINVAL from a removed object directory (macOS) not recognized")
+	}
 	if objectDirRemoved(&CommandError{ExitCode: 128, Stderr: "fatal: not a git repository"}) {
 		t.Fatal("unrelated failure recognized")
 	}
