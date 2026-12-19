@@ -69,8 +69,8 @@ Formatting rules for stdout:
 | 0 | Success, including "nothing to commit" and "already up to date". |
 | 1 | Failed with an error code (03). |
 | 2 | Wrong usage: unknown command or flag, missing argument. Usage is printed to stderr. |
-| 3 | Failed with a **retryable** error (`LOCKED`, `HEAD_MOVED`, `REMOTE_UNREACHABLE`). The same command may succeed later. |
-| 4 | Action needed: `merge` or `update` stopped with conflicts (also `--dry-run`, when it would). Resolve them and `commit`, or abort. |
+| 3 | Failed with a **retryable** error (`LOCKED`, `HEAD_MOVED`, `REMOTE_UNREACHABLE`, or `ROLLOUT_INCOMPLETE` when every skipped project was `LOCKED`). The same command may succeed later. |
+| 4 | Action needed: `merge` or `update` stopped with conflicts (also `--dry-run`, when it would), or an `update --all-forks-of` had conflicting projects and no skips. Resolve them and `commit`, or abort. |
 
 ## 4. Error example
 
@@ -254,7 +254,8 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `branch list` | Per branch: `project` and a branch. `--full` changes nothing. |
 | `branch delete` | `project`, `branch`, `merged`, `ref`, `tombstone`, `trash`, `notes`. |
 | `merge` | `project`, `from`, `into`, `from_commit`, `outcome` (`up_to_date`, `fast_forward`, `merged` or `conflict`), `dry_run`, `previous`, `head`, a change list for a fast-forward or merge, and for a conflict `conflicts`: `[{path, kind, message}]` and `workspace`. A conflict exits 4, with the `MERGE_CONFLICT` error object on stderr. |
-| `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `snapshots_removed`, `lineage_refreshed`, `duration_ms`. |
+| `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `snapshots_removed`, `rollouts_removed`, `lineage_refreshed`, `duration_ms`. |
+| `update --all-forks-of` | One object per project: `project`, `depth`, `result` (`updated`, `up_to_date`, `conflict`, `skipped`; a dry run `would_update`, `would_conflict`, `would_skip`, `would_wait`), `head`, `previous`, `conflicts` `[{path, kind}]`, `branch`, `already`, `code`, `message`, `after` (dry run: the parent a `would_update` or `would_wait` depends on); the last line `{"schema":1,"summary":{"total","updated","up_to_date","conflicts","skipped","emancipated","deleted"},"commit":"<F>","record":"<path>"}` (every count key is always present; a dry run: `would_update`, `would_conflict`, `would_skip`, `would_wait` in place of `updated`, `conflicts`, `skipped`, no `record`; `lines_omitted` when `--limit` cut lines). Exit 1, 3 or 4 adds the `ROLLOUT_INCOMPLETE` or `MERGE_CONFLICT` error object on stderr. |
 | `update` | As `merge` (`from` is the upstream project, with `@<branch>` unless main; `outcome` is `up_to_date`, `merged`, `conflict` or `skipped`; never `fast_forward`), plus `source` `{project, branch, commit}`, `merge_base`, `upstream_changes` `[{sha, subject}]` (newest first, at most 10) and `upstream_changes_omitted`, `kept_owned`, `taken_upstream` and `kept_own` (paths; always present). A conflict exits 4 with the `MERGE_CONFLICT` error object, whose hints carry `argv`. |
 | `stats` | `projects`, `branches`, `deleted_projects`, `deleted_branches`, `merges_in_progress`, `objects` (`{loose, in_pack, packs, loose_bytes, pack_bytes}`), `workspace_files`, `workspace_bytes`, `trash_entries`, `trash_bytes`, `notes`. |
 | `verify` | `errors`, `warnings`, `infos`, `issues`: `{severity, kind, subject, detail}` for each, and `omitted`: the issues cut from the list, counted by kind. A store with errors exits 1 after the result is printed, with the `STORE_UNHEALTHY` error object on stderr. |

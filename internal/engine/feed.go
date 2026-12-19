@@ -220,14 +220,8 @@ func validateChangesOptions(opts *ChangesOptions) error {
 		return &clierr.Error{Code: clierr.InvalidArgument, Message: "--wait needs --since: without a cursor there is nothing to wait for",
 			Hints: []clierr.Hint{clierr.Command("Get a cursor first: ", "changes")}}
 	}
-	if len(opts.Projects) > maxChangesPatterns {
-		return &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("at most %d --project patterns", maxChangesPatterns)}
-	}
-	for _, pattern := range opts.Projects {
-		if strings.TrimSpace(pattern) == "" || len(pattern) > maxPatternBytes || strings.ContainsAny(pattern, "\x00\n\r") || strings.HasPrefix(pattern, "#") {
-			return &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("invalid --project pattern %q", pattern),
-				Hints: []clierr.Hint{clierr.Say("Use a gitignore-style pattern such as apps/* (non-empty, one line, no leading #).")}}
-		}
+	if err := validateProjectPatterns("--project", opts.Projects); err != nil {
+		return err
 	}
 	return nil
 }

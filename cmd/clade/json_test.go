@@ -142,6 +142,9 @@ func TestJSONEveryCommand(t *testing.T) {
 	if maintain[0]["snapshots_removed"] != float64(0) {
 		t.Fatalf("maintain snapshots_removed = %v", maintain[0]["snapshots_removed"])
 	}
+	if maintain[0]["rollouts_removed"] != float64(0) {
+		t.Fatalf("maintain rollouts_removed = %v", maintain[0]["rollouts_removed"])
+	}
 	covered["maintain"] = true
 	// Object and byte counts depend on the git version, so check stats' shape only.
 	code, out, stderr = run("--json", "stats")
@@ -197,6 +200,24 @@ func TestJSONEveryCommand(t *testing.T) {
 	}
 	golden(t, "json/changes", sortedFeed(strings.ReplaceAll(timeField.ReplaceAllString(out, `"time":"<TIME>"`), root, "<ROOT>")))
 	covered["changes"] = true
+
+	// update --all-forks-of is a form of update with its own output. templates/sales
+	// lacks p's Feed commit; the record's file name is the clock's, so it is masked.
+	for _, step := range []struct {
+		name string
+		args []string
+	}{{"rollout-form-dry-run", []string{"--dry-run"}}, {"rollout-form", nil}} {
+		args := append([]string{"--json", "update", "--all-forks-of", p, "--jobs", "1"}, step.args...)
+		code, out, stderr := run(args...)
+		if code != 0 || stderr != "" {
+			t.Fatalf("%v = %d, %q, %q", args, code, out, stderr)
+		}
+		objects := jsonLines(t, out)
+		if len(objects) != 2 || objects[0]["project"] != "templates/sales" || objects[1]["summary"] == nil {
+			t.Fatalf("%v = %q", args, out)
+		}
+		golden(t, "json/"+step.name, recordPattern.ReplaceAllString(strings.ReplaceAll(out, root, "<ROOT>"), "/<TIME>.json"))
+	}
 
 	for _, cmd := range commandTable() {
 		if !covered[cmd.name] {

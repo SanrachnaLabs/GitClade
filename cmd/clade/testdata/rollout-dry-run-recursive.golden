@@ -1,0 +1,6 @@
+dry run: rolling out templates/react@main <SHA> to 4 forks
+would update       apps/a
+would conflict     apps/b   (1 file)
+would update       apps/a2  (after apps/a; not checked for conflicts)
+would wait         apps/b2  (apps/b would conflict)
+4 forks: 2 would update, 0 up to date, 1 would conflict, 0 would skip, 1 would wait

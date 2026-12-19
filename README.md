@@ -218,7 +218,7 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade branch list <app>` | List branches: ahead/behind `main`, creator, workspace folder (`--full` for creation details). |
 | `clade branch delete <app> <name> --confirm <name>` | Soft-delete a branch; uncommitted work is kept in a tombstone commit. |
 | `clade merge <app> <branch>` | Merge a branch into `main` (or `--into <branch>`): fast-forward, merge commit, or conflicts to resolve. |
-| `clade update <app>` | Bring the app's upstream (template) changes into `main` or `-b <branch>`, keeping its own edits: a merge that behaves like `merge`, with `--dry-run`, `--rev`, `--take-upstream`/`--keep-own <path>`, and `--skip -m <reason>` to decline a change on the record. Paths listed in the app's `.clade-own` are never changed. |
+| `clade update <app>` | Bring the app's upstream (template) changes into `main` or `-b <branch>`, keeping its own edits: a merge that behaves like `merge`, with `--dry-run`, `--rev`, `--take-upstream`/`--keep-own <path>`, and `--skip -m <reason>` to decline a change on the record. Paths listed in the app's `.clade-own` are never changed. `clade update --all-forks-of <template>` rolls a template commit out to every fork (see below). |
 | `clade maintain` | Repack and compress the store now (`--full` for maximum compression). Also runs automatically. |
 | `clade stats` | Show the store's size: apps, branches, objects, packs, workspaces and trash. Suggests when to run `maintain`. |
 | `clade verify` | Check the store for problems (missing or orphan workspaces, stale merge states or locks, broken index caches, folders that look like apps). Exits 1 on any error, so a nightly job can alert on it; `--full` also runs `git fsck`. |
@@ -374,6 +374,28 @@ syntax; `!path` takes a path back) keep the app's version and never conflict.
 --missing` then shows the app as `skipped` with the reason. An app made with
 `create` has no upstream (`NO_UPSTREAM`).
 
+### Rolling a fix out to every fork
+
+```bash
+clade update --all-forks-of templates/react --dry-run     # who would update, conflict or be skipped
+clade update --all-forks-of templates/react               # bring the template's head into every fork
+clade update --all-forks-of templates/react --conflicts-to-branch react-fix   # conflicts go on a branch of each app
+```
+
+The template commit is resolved once and printed, and every app gets exactly
+that commit, even if the template moves while the rollout runs. Each app is
+updated like `clade update` would, a few at a time (`--jobs`), taking only its
+own lock, so one app's trouble never stops the rest. Conflicts are found before
+anything is written: by default a conflicting app is left exactly as it was
+(`--conflicts-to-branch <name>` makes the update on a new branch of that app
+instead, `--leave-conflicts` leaves markers in `main`). Apps with uncommitted
+work, a merge in progress, a held lock and the like are skipped and listed.
+The report has one line per app and a summary; the exit code is 1
+(`ROLLOUT_INCOMPLETE`) if something was skipped, 3 if only because of locks,
+4 if apps conflicted, else 0. Run the same command again to retry what is left.
+`clade forks templates/react --missing <commit>` then shows who still lacks the
+fix and why, from the record each rollout leaves in `.store/rollouts/`.
+
 ## Choosing which folders are apps
 
 A `.cladeprojects` file at the root lists which folders count as apps. It
@@ -509,7 +531,6 @@ should go through `clade`, so its safety checks apply.
 
 ## Planned for later
 
-- Pulling template updates into apps that were forked from it.
 - Backup and restore commands.
 
 ## Requirements

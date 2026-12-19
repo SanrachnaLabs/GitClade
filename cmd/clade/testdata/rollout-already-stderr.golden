@@ -1,0 +1,2 @@
+hint: resolve a conflict branch, then merge it:  clade merge <project> react-fix
+hint: see who still lacks it:  clade forks templates/react --missing <SHA>

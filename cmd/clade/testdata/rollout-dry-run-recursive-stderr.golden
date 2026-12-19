@@ -1,0 +1,2 @@
+hint: Run it without --dry-run to apply the clean updates.
+hint: see who still lacks it:  clade forks templates/react --missing <SHA>

@@ -59,6 +59,13 @@ type commandFlags struct {
 	// update (roadmap spec 21)
 	skip                  bool
 	takeUpstream, keepOwn stringList
+	// update --all-forks-of (roadmap spec 22)
+	allForksOf, conflictsToBranch string
+	only                          stringList
+	jobs                          int
+	leaveConflicts                bool
+	// set names the flags that were given on the command line.
+	set map[string]bool
 }
 
 type stringList []string
@@ -439,8 +446,8 @@ An actor is required.`,
 			examples: []string{"clade merge apps/sales-dash region-filter", "clade merge apps/sales-dash region-filter --dry-run", "clade merge apps/sales-dash main --into region-filter"},
 		},
 		{
-			name: "update", summary: "Bring the project's upstream (template) changes into a branch.",
-			usage: "clade update <project> [-b <branch>] [--rev <rev>] [--expected-head <sha>]\n             [-m <message>] [--dry-run]\n             [--take-upstream <path>]... [--keep-own <path>]...\n       clade update <project> [-b <branch>] [--rev <rev>] --skip -m <reason>", minArgs: 1, maxArgs: 1, write: true,
+			name: "update", summary: "Bring the project's upstream (template) changes into a branch, or into every fork.",
+			usage: "clade update <project> [-b <branch>] [--rev <rev>] [--expected-head <sha>]\n             [-m <message>] [--dry-run]\n             [--take-upstream <path>]... [--keep-own <path>]...\n       clade update <project> [-b <branch>] [--rev <rev>] --skip -m <reason>\n       clade update --all-forks-of <template> [-b <template-branch>] [--rev <rev>]\n             [--recursive] [--only <pattern>]... [--jobs <n>] [--dry-run]\n             [--conflicts-to-branch <name> | --leave-conflicts]\n             [-m <message>] [--limit <n>]", minArgs: 0, maxArgs: 1, write: true,
 			description: `Merge the committed head of the project's upstream (the project and branch
 it was forked from, see clade info) into branch -b (default main), with the
 same merge as clade merge. There is no --from: the source is always the
@@ -476,8 +483,31 @@ the branch's own files, parents [head, upstream commit] and Clade-Op:
 update-skip. The change counts as merged, so forks --behind stops counting it,
 the next update doesn't raise it again, and forks --missing shows it as
 skipped with the reason. The workspace is not touched and may be dirty.
-An actor is required.`,
-			examples: []string{"clade update apps/hr-portal", "clade update apps/hr-portal --dry-run", "clade update apps/hr-portal --take-upstream package-lock.json", "clade update apps/hr-portal --skip -m 'uses webpack, not Vite'"},
+An actor is required.
+
+--all-forks-of <template> rolls the template's head (or --rev on -b, default
+main) out to every fork: F is resolved once and printed, every project gets
+that same F even if the template moves, and each project is updated exactly as
+above, up to --jobs (default 4, at most 32) at a time with only that project's
+locks. --recursive adds forks of forks after their parent, updating from the
+parent's new head; --only keeps projects matching gitignore-style patterns;
+emancipated and deleted forks are left out and counted. Conflicts are found
+before anything is touched, so by default a conflicting project is left
+exactly as it was. --conflicts-to-branch <name> instead updates it on a new
+branch <name> made from its main (markers in the branch's workspace, main
+untouched); --leave-conflicts leaves markers in main like a single update. The
+two can't be combined. A project that can't be updated is skipped with
+DIRTY_WORKSPACE, MERGE_IN_PROGRESS, LOCKED (after --lock-timeout),
+WORKSPACE_MISSING, IGNORED_FILES_IN_THE_WAY, BRANCH_EXISTS or
+INVALID_OWN_FILE; the others go on. One line per project is printed as it
+finishes (at most --limit, default 1000, problems first when cut), then a
+summary. Exit 1 with ROLLOUT_INCOMPLETE when a skip isn't retryable, 3 when
+every skip was LOCKED, else 4 if any project conflicted, else 0. --dry-run
+classifies every project (would update, up-to-date, would conflict, would
+skip) and changes nothing. Running it again retries only what is left. Each
+real run writes .store/rollouts/<template>/<time>.json, which forks --missing
+uses to explain a project that wasn't updated.`,
+			examples: []string{"clade update apps/hr-portal", "clade update apps/hr-portal --dry-run", "clade update apps/hr-portal --take-upstream package-lock.json", "clade update apps/hr-portal --skip -m 'uses webpack, not Vite'", "clade update --all-forks-of templates/react --dry-run", "clade update --all-forks-of templates/react --conflicts-to-branch react-fix"},
 		},
 		{
 			name: "maintain", summary: "Repack objects and remove expired store files.",
@@ -783,6 +813,13 @@ func registerFlags(cmd *command) {
 		f.BoolVar(&v.skip, "skip", false, "Decline the upstream change on the record (needs -m <reason>); changes no files.")
 		f.Var(&v.takeUpstream, "take-upstream", "Take the upstream's version of this file, or folder if it ends in /, for this update only; repeatable.")
 		f.Var(&v.keepOwn, "keep-own", "Keep the project's version of this file, or folder if it ends in /, for this update only; repeatable.")
+		f.StringVar(&v.allForksOf, "all-forks-of", "", "Update every fork of this template to its head (or --rev); -b names the template branch.")
+		f.BoolVar(&v.recursive, "recursive", false, "With --all-forks-of: also update forks of forks, after their parent.")
+		f.Var(&v.only, "only", "With --all-forks-of: only projects matching this gitignore-style pattern; repeatable.")
+		f.IntVar(&v.jobs, "jobs", engine.DefaultRolloutJobs, "With --all-forks-of: projects updated at once; 1–32.")
+		f.StringVar(&v.conflictsToBranch, "conflicts-to-branch", "", "With --all-forks-of: update a conflicting project on a new branch of this name, leaving main untouched.")
+		f.BoolVar(&v.leaveConflicts, "leave-conflicts", false, "With --all-forks-of: leave conflict markers in main, like a single update.")
+		f.IntVar(&v.limit, "limit", 1000, "With --all-forks-of: most project lines to print, 1–10000; problems come first.")
 	}
 }
 
@@ -836,7 +873,8 @@ item and then {"next_cursor": ...} when there is more. stderr has JSON notes
 and, on failure, one {"error": ...} object with code, message, details and
 hints, each hint with the argv of its command. Every object has "schema": 1;
 later versions only add fields.
-Exit codes: 0 success, 1 error, 2 usage, 3 retryable (LOCKED or HEAD_MOVED),
+Exit codes: 0 success, 1 error, 2 usage, 3 retryable (LOCKED, HEAD_MOVED, or
+ROLLOUT_INCOMPLETE when every skipped project was LOCKED),
 4 merge or update stopped with conflicts (resolve and commit, or abort),
 130 interrupted (INTERRUPTED; retryable).
 `
@@ -908,6 +946,14 @@ func flagPlaceholder(command, name string) string {
 		return "message"
 	case "rev", "from", "to", "missing":
 		return "rev"
+	case "all-forks-of":
+		return "template"
+	case "only":
+		return "pattern"
+	case "jobs":
+		return "n"
+	case "conflicts-to-branch":
+		return "name"
 	case "b", "branch", "into":
 		return "branch"
 	case "expected-head":

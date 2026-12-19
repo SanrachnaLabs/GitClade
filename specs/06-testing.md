@@ -282,8 +282,48 @@ return**.
   fork making its parent a template, paging.
 - `info` shows `parent:`, `upstream:`, `forks:`; `log` shows the new ops.
 - `updating` is read from a real conflicted `update` (a branch's update doesn't
-  count); `on branch` and the rollout reason are seams that return nothing
-  until roadmap 22; a test pins that.
+  count); `on branch` and the rollout reason come from rollouts (below).
+
+**`update --all-forks-of`** (`internal/engine/rollout_test.go`,
+`cmd/clade/rollout_test.go`)
+- 30 forks, 3 conflicting: the default policy leaves the 3 byte-for-byte
+  unchanged (workspace files, ref, no merge state) and updates the other 27, each
+  with a commit of parents `[I, F]`, `Clade-Op: update`, the reflog entry of
+  `update` and a complete record; a second run finds 27 up to date and the same 3
+  conflicts, and `forks --missing` explains them from the record.
+- `--conflicts-to-branch`: the branches exist with markers labelled by the
+  branch and an update state, `main` is unchanged, the branch carries
+  `--meta rollout=…`, `forks --missing` says `on branch`; a rerun says
+  `(already)` and changes nothing, also once the branch was committed; after
+  `clade merge` the project is up to date. A branch of that name that doesn't
+  hold the update is `BRANCH_EXISTS`.
+- `--leave-conflicts`: markers and an update state in `main`; a second run skips
+  those projects as `MERGE_IN_PROGRESS`.
+- Each skip reason from a real situation (dirty, merge in progress, workspace
+  missing, ignored file in the way, bad `.clade-own`, a held lock with
+  `--lock-timeout 0`) and the exit code: 1 with `ROLLOUT_INCOMPLETE`, 3 when
+  every skip was `LOCKED`; the dirty fork updates on the rerun after a commit;
+  `.clade-own` applies as in a single update.
+- `F` is pinned: a template commit made by a test hook while the run is going
+  isn't brought in, and the next run brings it. `--rev` must be on the template
+  branch.
+- Rollouts of two templates at once with `--lock-timeout 0` both complete with
+  no skips; two of the same template split the work (every project updated once).
+- `--recursive`: grandchildren come after their parent and update from its new
+  head; without it they are untouched.
+- A run cancelled by a hook after three of six projects: those three are
+  updated, the record lists them and has no `finishedAt`, the others are
+  untouched, and a rerun finishes.
+- `--dry-run` changes no ref, workspace, branch or record and has the same exit
+  codes; emancipated and deleted forks are left out and counted; `--only`
+  patterns (with `!`); bad flags are usage errors or `INVALID_ARGUMENT` before
+  anything changes.
+- Output: the header, lines, summary and hints (golden files), `--limit` putting
+  conflicts and skips first and a `note:`, `--json` objects and summary
+  (golden files), help text.
+- `maintain` deletes records older than 90 days (and empty template folders),
+  keeps newer ones and unrelated files; the record reader picks the newest
+  covering record that lists the project, ignores garbage and other branches.
 **`push`** (remotes are local bare repositories, served over `file://` by a
 hook only Go tests can set; nothing real is contacted)
 - A first push of a fork has the template history and the fork commit, the

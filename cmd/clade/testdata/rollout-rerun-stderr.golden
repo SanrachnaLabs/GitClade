@@ -1,0 +1,2 @@
+hint: to put each conflict on a branch of its project:  clade update --all-forks-of templates/react --conflicts-to-branch <name>
+hint: see who still lacks it:  clade forks templates/react --missing <SHA>

@@ -60,6 +60,17 @@ func newUpdateJSON(result engine.MergeResult) updateJSON {
 
 func runUpdate(ctx context.Context, inv invocation) error {
 	v := inv.flags
+	if v.allForksOf != "" || v.set["all-forks-of"] {
+		return runRollout(ctx, inv)
+	}
+	for _, name := range []string{"recursive", "only", "jobs", "conflicts-to-branch", "leave-conflicts", "limit"} {
+		if v.set[name] {
+			return clierr.Usage("--" + name + " goes with --all-forks-of")
+		}
+	}
+	if len(inv.args) != 1 {
+		return clierr.Usage("update needs a project, or --all-forks-of <template>")
+	}
 	project := inv.args[0]
 	result, err := inv.store.Update(ctx, inv.options, project, engine.UpdateOptions{
 		Branch: v.branch, Revision: v.rev, Message: v.message, ExpectedHead: v.expectedHead, DryRun: v.dryRun, Skip: v.skip,

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -43,6 +44,10 @@ type Store struct {
 	beforeDeleteRefs       func()
 	beforeUndeleteRefs     func()
 	beforeRestoreWorkspace func()
+	// Called with each project's name as a rollout starts it (tests only).
+	rolloutHook func(project string)
+	// Parsed rollout records by path, valid while the file is unchanged.
+	rolloutCache sync.Map
 }
 
 func storeAt(root string) *Store {

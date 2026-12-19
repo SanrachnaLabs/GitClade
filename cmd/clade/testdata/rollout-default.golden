@@ -1,0 +1,6 @@
+rolling out templates/react@main <SHA> to 4 forks (1 emancipated, left out)
+up-to-date         apps/churn-board
+conflict           apps/hr-portal    (1 file, left unchanged)
+skipped            apps/old-crm      DIRTY_WORKSPACE (3 files)
+updated            apps/sales-dash   new head <SHA>
+4 forks: 1 updated, 1 up to date, 1 conflict, 1 skipped

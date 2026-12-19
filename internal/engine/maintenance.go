@@ -20,6 +20,8 @@ type MaintainResult struct {
 	TrashRemoved, TmpRemoved int
 	// SnapshotsRemoved counts change-feed snapshots unused for seven days.
 	SnapshotsRemoved int
+	// RolloutsRemoved counts rollout records older than 90 days (spec 22).
+	RolloutsRemoved int
 	// LineageRefreshed counts lineage cache files written (spec 20).
 	LineageRefreshed int
 	Duration         time.Duration
@@ -60,6 +62,10 @@ func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResul
 		return MaintainResult{}, err
 	}
 	result.SnapshotsRemoved, err = s.removeOldSnapshots(ctx, started.Add(-SnapshotMaxAge))
+	if err != nil {
+		return MaintainResult{}, err
+	}
+	result.RolloutsRemoved, err = s.removeOldRollouts(ctx, started.Add(-RolloutRecordMaxAge))
 	if err != nil {
 		return MaintainResult{}, err
 	}

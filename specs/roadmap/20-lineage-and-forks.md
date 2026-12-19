@@ -9,16 +9,15 @@ from its template again, and nothing answers "which apps came from this
 template, and who is out of date?" This spec defines **lineage**: who a
 project's parent is, and how to ask about a family. Specs 21–23 build on it.
 
-**What is built.** Everything below works now, with one exception: three
-states depend on commands that don't exist yet, so `forks` never shows them
-today. `updating` (an update in progress; filled by spec 21, now built), `on branch <b>`
-(a branch left by a rollout; spec 22) and the rollout reason in `not updated`
-(spec 22) come from internal seams in `internal/engine/lineage_seams.go`
-that return "none", each commented with the spec that fills it. `skipped`
-and `emancipated` are read from history, so they work already, and `forks`,
-`info` and `log` recognise the `update`, `update-skip`, `emancipate` and
-`rejoin` commits even though no command writes them yet (tests make them with
-plain git). The merged text of this spec is in `02-commands.md`, `clade
+**What is built.** Everything below works now. Three states were first
+left to later specs: `updating` (an update in progress; filled by spec 21),
+`on branch <b>` (a branch left by a rollout) and the rollout reason in `not
+updated` (both filled by spec 22). They come from internal seams, `updateInProgress` in
+`lineage_seams.go` and `updateBranch` and `rolloutReason` in
+`rollout_record.go`. `skipped` and `emancipated` are read from history, and
+`forks`, `info` and `log` recognise the `update`, `update-skip`, `emancipate`
+and `rejoin` commits even where no command writes them yet (`emancipate` and
+`rejoin` wait for spec 23; tests make them with plain git). The merged text of this spec is in `02-commands.md`, `clade
 forks`; where it differs from the first plan, the notes below say why.
 
 ## Terms

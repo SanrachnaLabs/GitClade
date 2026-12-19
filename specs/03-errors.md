@@ -94,6 +94,18 @@ hint: <next step>            # one or more lines
 | `EMANCIPATED` | | `update` of a project that stopped following its parent | "`<project>` stopped following `<parent>` on `<date>`: "<reason>". To follow it again: `clade rejoin <project>`." (date and reason from the emancipation commit) |
 | `INVALID_OWN_FILE` | | `.clade-own` doesn't parse, found by `update` | "Fix line `<n>` of `<project>/.clade-own`, commit it, then run the update again." |
 
+### Rollouts (`clade update --all-forks-of`)
+
+| Code | Retry | When | Hint |
+|---|---|---|---|
+| `ROLLOUT_INCOMPLETE` | **yes**, if every skip was `LOCKED` (exit 3; otherwise 1) | Some projects of a rollout were skipped (`DIRTY_WORKSPACE`, `MERGE_IN_PROGRESS`, `LOCKED`, `WORKSPACE_MISSING`, `IGNORED_FILES_IN_THE_WAY`, `BRANCH_EXISTS`, `INVALID_OWN_FILE`, or the code of another failure of that project). The report lists them on stdout; the error's detail lines name each project and code. | "Fix the skipped projects (listed above), then run the same command again; finished projects are left alone." and the `forks --missing` command that shows who still lacks the commit. |
+
+The rest of a rollout's failures belong to one project and become its skip
+reason. Problems with the template itself (`PROJECT_NOT_FOUND`,
+`BRANCH_NOT_FOUND`, `REVISION_NOT_FOUND`) and with the flags (`INVALID_ARGUMENT`)
+stop the run before anything changes. Conflicts are exit 4 (`MERGE_CONFLICT`),
+never `ROLLOUT_INCOMPLETE`; skips come first when both happen.
+
 `update` also uses `INVALID_ARGUMENT` (`--skip` without `-m`, or a path given
 to both `--take-upstream` and `--keep-own`), `PATH_NOT_FOUND` (a named path is
 nowhere), `REVISION_NOT_FOUND` (`--rev` isn't on the upstream branch) and the
