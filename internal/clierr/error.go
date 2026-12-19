@@ -67,6 +67,13 @@ const (
 	// CursorExpired is changes given a cursor whose snapshot is gone.
 	CursorExpired Code = "CURSOR_EXPIRED"
 
+	// NoUpstream and Emancipated are update (spec 21) finding nothing to
+	// follow: the project isn't a fork, or it stopped following its parent.
+	// InvalidOwnFile is a .clade-own that doesn't parse (spec 23).
+	NoUpstream     Code = "NO_UPSTREAM"
+	Emancipated    Code = "EMANCIPATED"
+	InvalidOwnFile Code = "INVALID_OWN_FILE"
+
 	// The remote codes are push (spec 11) failing at the other end. Only an
 	// unreachable remote is worth retrying unchanged.
 	RemoteRejected    Code = "REMOTE_REJECTED"

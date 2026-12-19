@@ -214,13 +214,16 @@ type conflictJSON struct {
 }
 
 type mergeStateJSON struct {
-	From       string         `json:"from"`
-	FromCommit string         `json:"from_commit"`
-	Base       string         `json:"base"`
-	StartedAt  string         `json:"started_at"`
-	StartedBy  string         `json:"started_by"`
-	Conflicts  []conflictJSON `json:"conflicts"`
-	Unresolved []string       `json:"unresolved"`
+	From       string `json:"from"`
+	FromCommit string `json:"from_commit"`
+	Base       string `json:"base"`
+	StartedAt  string `json:"started_at"`
+	StartedBy  string `json:"started_by"`
+	// Op is "update" while an update is in progress, with its Source (spec 21).
+	Op         string          `json:"op,omitempty"`
+	Source     *forkParentJSON `json:"source,omitempty"`
+	Conflicts  []conflictJSON  `json:"conflicts"`
+	Unresolved []string        `json:"unresolved"`
 }
 
 type statusJSON struct {
@@ -242,6 +245,8 @@ type commitJSON struct {
 	Head      string      `json:"head"`
 	Previous  string      `json:"previous"`
 	Merged    *originJSON `json:"merged,omitempty"`
+	// Updated is set when the commit finished an update (spec 21).
+	Updated *originJSON `json:"updated,omitempty"`
 	summaryJSON
 	Notes []string `json:"notes,omitempty"`
 }

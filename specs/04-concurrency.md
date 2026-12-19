@@ -23,7 +23,7 @@ the **ref database**, where every update is a compare-and-swap.
 |---|---|---|---|
 | read ↔ read (`log`, `cat`, `ls`, `diff` between revs, `info`, `list`, `branch list`, `changes`, `forks`) | concurrent | concurrent | concurrent |
 | read ↔ write | concurrent (reads see a committed snapshot) | concurrent | concurrent |
-| workspace command ↔ workspace command (`status`, `commit`, `restore`, `merge` into, `diff --to WORKSPACE`) | **serialized** | concurrent | concurrent |
+| workspace command ↔ workspace command (`status`, `commit`, `restore`, `merge` into, `update`, `diff --to WORKSPACE`) | **serialized** | concurrent | concurrent |
 | `branch create` / `branch delete` ↔ the above | serialized on that branch | concurrent | concurrent |
 | `delete` (project) ↔ anything writing to that project | **serialized** | **serialized** | concurrent |
 | `create` / `fork` / `delete` ↔ each other | serialized (creation lock, held briefly) | | |
@@ -53,7 +53,9 @@ branch locks in sorted order. No command takes locks in any other order, so
 **deadlock is impossible**.
 
 `merge` locks only the target (`--into`) branch. The source is read through
-its committed head, which is an immutable commit.
+its committed head, which is an immutable commit. `update` locks the same
+way: its target branch, never the upstream, whose commit it reads by SHA.
+`update --skip` takes the same locks but doesn't touch the workspace.
 
 Acquisition: poll with non-blocking `flock`, backing off from 10 ms and
 doubling up to 250 ms, until `--lock-timeout` (default 30 s). Then fail with
@@ -73,7 +75,7 @@ Every ref write states the value it expects to replace:
 |---|---|
 | `create` / `fork` | `update-ref <main> <new> 0000000…` (must not exist) |
 | `branch create` | `create <branch> <from>` (main is not verified; the shared project lock rules out a concurrent delete) |
-| `commit` / `restore` / `merge` | `update-ref <branch> <new> <P>` |
+| `commit` / `restore` / `merge` / `update` | `update-ref <branch> <new> <P>` |
 | `branch delete` | transaction: `create <deleted-ref> <head or tombstone>`, then `delete <branch> <P>` |
 | `delete` | one transaction covering every branch: create the deleted ref and delete the head |
 | `undelete` | one transaction covering every branch: create the head (must not exist) and delete the deleted ref, checked against the tombstone |
@@ -82,7 +84,7 @@ The locks make a CAS failure impossible between `clade` processes. CAS is
 the second line of defence against anything that skips `clade`, such as an
 operator running raw git. A CAS failure is reported as `HEAD_MOVED`.
 
-`--expected-head` (on `commit`, `restore` and `merge`) extends this guarantee
+`--expected-head` (on `commit`, `restore`, `merge` and `update`) extends this guarantee
 across the agent's own think-time. For example, an agent sees head `X`, edits
 for a minute, then runs `commit --expected-head X`. If another agent
 committed in between, it gets `HEAD_MOVED` (exit 3) instead of unknowingly
@@ -132,6 +134,7 @@ documented command. **The ref update is always the commit point.**
 | `restore` | stage → discard check → delete merge state → update workspace files → commit → CAS ref | Ref unchanged, but the workspace may be partly restored. `status` shows it as dirty. Run `restore --rev HEAD --discard`. |
 | `merge` (fast-forward or clean) | stage → update workspace files → (commit) → CAS ref | The same: the workspace may be partly merged. Run `restore --rev HEAD --discard`, then merge again. |
 | `merge` (conflict) | stage → write state file → update workspace files | No ref changes at all. The state exists, so `status` shows `merging`. Abort with `restore --rev HEAD --discard`, or resolve and commit. |
+| `update` | as `merge`, with the owned-path and `--take-upstream`/`--keep-own` edits applied to the merge result before the workspace changes; `--skip`: write commit → CAS ref | As `merge`; the state says `updating`. A `--skip` that is killed before the CAS changes nothing. Settling paths of an update in progress (`--take-upstream`/`--keep-own`): stage → update the named workspace files → rewrite the state file; if killed in between, the files are settled and `status` still lists them only while they hold markers. |
 | `create` | mkdir + `.clade-pending` → stage → commit → CAS create → remove `.clade-pending` | The folder has a `.clade-pending` file and no ref (`orphan_project_dir`). Retrying gives `WORKSPACE_EXISTS`, with a hint to use `--adopt`. |
 | `fork` | build in `.store/tmp/x` with `.clade-pending` → rename into place → CAS create → remove `.clade-pending` | If before the rename: garbage in `tmp/`, removed by `maintain` after 24 h. If after: the same as `create`. If the CAS fails: the folder is removed. |
 | `branch create` | build in tmp → rename into `.store/branches/...` → ref transaction | An orphan branch workspace. Harmless: the next `branch create` with that name replaces it, and `verify` reports it. |

@@ -21,7 +21,8 @@ type RestoreOptions struct {
 type RestoreResult struct {
 	Project, Branch, Target, Head, DiscardedTree string
 	NewCommit, DryRun, AlreadyAt                 bool
-	// MergeAborted names the branch whose merge was in progress and dropped.
+	// MergeAborted names the branch whose merge was in progress and dropped (for
+	// an update, "update from <upstream>").
 	MergeAborted string
 	Summary      ChangeSummary
 }
@@ -124,7 +125,7 @@ func (s *Store) Restore(ctx context.Context, opts Options, project string, input
 	}
 	result := RestoreResult{Project: project, Branch: branch, Target: target, Head: head, NewCommit: targetTree != headTree, DryRun: input.DryRun}
 	if merge != nil {
-		result.MergeAborted = merge.From
+		result.MergeAborted = merge.Display()
 	}
 	result.Summary, err = s.CompareTrees(ctx, tree, targetTree)
 	if err != nil {

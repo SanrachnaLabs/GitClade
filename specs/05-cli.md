@@ -70,7 +70,7 @@ Formatting rules for stdout:
 | 1 | Failed with an error code (03). |
 | 2 | Wrong usage: unknown command or flag, missing argument. Usage is printed to stderr. |
 | 3 | Failed with a **retryable** error (`LOCKED`, `HEAD_MOVED`, `REMOTE_UNREACHABLE`). The same command may succeed later. |
-| 4 | Action needed: `merge` stopped with conflicts. Resolve them and `commit`, or abort. |
+| 4 | Action needed: `merge` or `update` stopped with conflicts (also `--dry-run`, when it would). Resolve them and `commit`, or abort. |
 
 ## 4. Error example
 
@@ -129,7 +129,7 @@ examples:
 
 1. **One obvious way.** No two commands do the same job. For example,
    "discard changes" and "abort merge" are both `restore --rev HEAD --discard`,
-   and "update my branch from main" is `merge <p> main --into <branch>`.
+   "update my branch from main" is `merge <p> main --into <branch>`, and "take my template's changes" is `update <p>`.
 2. **Safe retries.** Running a command again after a timeout never duplicates
    work.
 3. **Bounded output.** Default limits keep output under about 64 KiB. Every
@@ -243,8 +243,8 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `push` | `project`, `branch`, `remote` (the URL as shown: no password, and for https no user), `as`, `outcome` (`pushed` or `up_to_date`), `head` (full SHA), `previous_remote_head` (full SHA, or `null` on a first push), `commits_sent` (0 when up to date), `actor`. A rejected, unreachable or unauthorised push is an error object on stderr (03). |
 | `changes` | Without `--since`, one line: `cursor`. With it, one object per changed branch: `project`, `branch`, `old` and `new` (full SHAs; `null` when the branch was created or deleted), `time`, `op`, `actor` (left out when there is none), `updates`: `{time, op, actor, old, new}` for each update, oldest first. The last line is `{"schema":1,"cursor":"…"}`, with `omitted` (a count) when `--limit` cut lines; that cursor leaves the omitted changes pending, so the next call continues with them. The same fact is also a note on stderr. |
 | `forks` | A list: one object per fork: `project`, `depth`, `parent` `{project, branch}`, `forked_at` (full SHA), `behind` (a count up to 1000, with `behind_capped: true` when cut; left out when it doesn't apply), `state` (`follows`, `updating`, `emancipated`, `deleted`), `updated`, and for an emancipated fork `emancipated` `{commit, time, actor, reason}`. With `--missing <rev>`: per child `project`, `depth`, `state` (`has_it` with `--all`, `skipped`, `updating`, `on_branch`, `emancipated`, `not_updated`) and where they apply `since`, `actor`, `reason`, `branch`, `conflicts`; then `{"summary":{"missing","total"},"commit"}` (the full SHA of `<rev>`). With `--templates`: per project `project`, `forks`, `up_to_date`, `behind`, `updating`, `emancipated`. Every form ends with `next_cursor` when more is left. |
-| `status` | `project`, `branch`, `head`, `state` (`clean` or `dirty`), a change list cut at `--limit`, and while a merge is in progress `merging`: `{from, from_commit, base, started_at, started_by, conflicts: [{path, kind}], unresolved: [paths]}` with `hints` to finish or abort it. |
-| `commit` | `project`, `branch`, `committed` (`false` for nothing to commit), `head`, `previous`, `merged`: `{branch, commit}` when it finished a merge, a change list cut at 1000, `notes`. |
+| `status` | `project`, `branch`, `head`, `state` (`clean` or `dirty`), a change list cut at `--limit`, and while a merge is in progress `merging`: `{from, from_commit, base, started_at, started_by, conflicts: [{path, kind}], unresolved: [paths]}` (an update adds `op: "update"` and `source: {project, branch}`) with `hints` to finish or abort it. |
+| `commit` | `project`, `branch`, `committed` (`false` for nothing to commit), `head`, `previous`, `merged`: `{branch, commit}` when it finished a merge, `updated`: `{project, branch, commit}` when it finished an update, a change list cut at 1000, `notes`. |
 | `log` | Per commit: `sha`, `parents`, `time`, `actor`, `session`, `op`, `branch`, `subject`, `body` (the rest of the message), `meta`, and by operation `forked_from` `{project, branch, commit}`, `restored_from` (SHA), `merged_from` `{branch, commit}`, `updated_from` `{project, branch, commit}` (`update`, `update-skip`) or `emancipated_from` `{project, branch}` (`emancipate`). With `--stat`, a change list. `--full` changes nothing: JSON always has every field. Then `next_cursor`. |
 | `diff` | `from`, `to` (a SHA or `WORKSPACE`), a change list, `patch` with `--patch`, and `patch_omitted`: the paths cut from the patch by `--max-bytes`. |
 | `cat` | `path`, `size`, `offset`, `end`, `truncated` (continue with `--offset <end>`), `binary`, and unless a binary file was left out (no `--binary`), `encoding` and `content`. `encoding` is `utf-8` when the bytes are valid UTF-8 and `base64` otherwise. |
@@ -255,6 +255,7 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `branch delete` | `project`, `branch`, `merged`, `ref`, `tombstone`, `trash`, `notes`. |
 | `merge` | `project`, `from`, `into`, `from_commit`, `outcome` (`up_to_date`, `fast_forward`, `merged` or `conflict`), `dry_run`, `previous`, `head`, a change list for a fast-forward or merge, and for a conflict `conflicts`: `[{path, kind, message}]` and `workspace`. A conflict exits 4, with the `MERGE_CONFLICT` error object on stderr. |
 | `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `snapshots_removed`, `lineage_refreshed`, `duration_ms`. |
+| `update` | As `merge` (`from` is the upstream project, with `@<branch>` unless main; `outcome` is `up_to_date`, `merged`, `conflict` or `skipped`; never `fast_forward`), plus `source` `{project, branch, commit}`, `merge_base`, `upstream_changes` `[{sha, subject}]` (newest first, at most 10) and `upstream_changes_omitted`, `kept_owned`, `taken_upstream` and `kept_own` (paths; always present). A conflict exits 4 with the `MERGE_CONFLICT` error object, whose hints carry `argv`. |
 | `stats` | `projects`, `branches`, `deleted_projects`, `deleted_branches`, `merges_in_progress`, `objects` (`{loose, in_pack, packs, loose_bytes, pack_bytes}`), `workspace_files`, `workspace_bytes`, `trash_entries`, `trash_bytes`, `notes`. |
 | `verify` | `errors`, `warnings`, `infos`, `issues`: `{severity, kind, subject, detail}` for each, and `omitted`: the issues cut from the list, counted by kind. A store with errors exits 1 after the result is printed, with the `STORE_UNHEALTHY` error object on stderr. |
 | `version` | `version` (`dev` when the build recorded none), `commit` and `date` when recorded, and `line`, the text output. `--version` prints the same. |

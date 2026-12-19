@@ -150,7 +150,7 @@ func TestIdentityValidationAndRequiredActor(t *testing.T) {
 			t.Fatalf("%v = %d, %q", args, code, stderr)
 		}
 	}
-	for _, args := range [][]string{{"create", "apps/demo"}, {"fork", "apps/a", "apps/b"}, {"delete", "apps/demo", "--confirm", "apps/demo"}, {"commit", "apps/demo", "-m", "subject"}, {"restore", "apps/demo", "--rev", "HEAD"}} {
+	for _, args := range [][]string{{"create", "apps/demo"}, {"fork", "apps/a", "apps/b"}, {"delete", "apps/demo", "--confirm", "apps/demo"}, {"commit", "apps/demo", "-m", "subject"}, {"restore", "apps/demo", "--rev", "HEAD"}, {"update", "apps/demo"}} {
 		code, _, stderr := runCLI(context.Background(), args, env)
 		if code != 1 || !strings.Contains(stderr, "ACTOR_REQUIRED") || !strings.Contains(stderr, "hint: export CLADE_ACTOR=agent:<your-id>") {
 			t.Fatalf("%v = %d, %q", args, code, stderr)

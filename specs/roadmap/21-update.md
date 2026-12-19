@@ -1,6 +1,35 @@
 # 21 — `clade update`: bring an upstream change into one project
 
-Status: **planned** · Size: **L** · Depends on: 20 · Milestone 2 (genes)
+Status: **done** · Size: **L** · Depends on: 20 · Milestone 2 (genes)
+
+**What is built.** Everything below, with these decisions where the first plan
+was silent. The merged text of this spec is in `02-commands.md`, `clade
+update`; `internal/ownfile` holds the `.clade-own` parser that spec 23 reuses.
+
+- `merge` and `update` share one core (`mergeInto`); `merge` is unchanged.
+- Owned paths and `INVALID_OWN_FILE` are implemented here, because `update`
+  needs them; spec 23 still adds `emancipate`, `rejoin`, `info`'s owned list
+  and the `status` warning about a bad file. In `.clade-own` the last matching
+  line wins and a line that matches a folder matches what is in it, so the
+  `!` re-include of spec 23's example works (gitignore itself can't do that).
+- `--take-upstream` and `--keep-own` take the named side for every file at that
+  path, also where nothing conflicted; the longest name wins, and a named path
+  wins over `.clade-own`.
+- After a conflict, `update <project> --take-upstream <path>` (or
+  `--keep-own`) settles just those paths **in place** for the update in
+  progress, so the lockfile hint below runs as printed. It takes `F` from the
+  merge state, rewrites the named files in the workspace (content and mode, or
+  removes them), drops their conflicts from the merge state, and leaves every
+  other file, markers and the user's edits alike, alone. `--rev` must be left
+  out or name that same `F`, else `MERGE_IN_PROGRESS`. Outcome `resolved`
+  (exit 0) when no conflict is left, else `conflict` (exit 4). Without a named
+  path, `update` is `MERGE_IN_PROGRESS` as ever; so is `--skip`.
+- The `diff` hint on a conflict names the first conflicted path that isn't a
+  lockfile.
+- `--rev` resolves in the upstream project and must also lie on the upstream
+  branch.
+- `EMANCIPATED`'s hint names `clade rejoin`, which spec 23 builds; it is text,
+  not a runnable hint, until then.
 
 ## Why
 

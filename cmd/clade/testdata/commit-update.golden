@@ -1,0 +1,7 @@
+committed 0aa64c29aa2895538dc396d40e3475ed6f4b09ff on apps/hr-portal
+previous: 980ba4bf1b15b2924438c8c5d206ff55c880629f
+updated from: templates/react (2489187aad61)
+3 files changed (+3 -2)
+  A notes.txt (+1 -0)
+  M package-lock.json (+1 -1)
+  M vite.config.ts (+1 -1)

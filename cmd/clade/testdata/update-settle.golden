@@ -1,0 +1,4 @@
+settled paths of the update of apps/hr-portal from templates/react (2489187a)
+taken (upstream): package-lock.json
+1 unresolved conflict:
+  content  vite.config.ts

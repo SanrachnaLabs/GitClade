@@ -1,0 +1,2 @@
+hint: resolve the markers, then: clade commit apps/hr-portal -m 'Update from templates/react'
+hint: to abort: clade restore apps/hr-portal --rev HEAD --discard

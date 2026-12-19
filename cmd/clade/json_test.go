@@ -121,6 +121,14 @@ func TestJSONEveryCommand(t *testing.T) {
 	}
 	check("forks-missing-head", 0, "forks", p, "--missing", "HEAD")
 	check("forks-templates-store", 0, "forks", "--templates")
+	// update: templates/sales takes p's later commits; a second run has nothing to do.
+	check("update-dry-run", 0, "update", "templates/sales", "--dry-run")
+	updated := check("update", 0, "update", "templates/sales")
+	if updated[0]["outcome"] != "merged" || updated[0]["source"].(map[string]any)["project"] != p {
+		t.Fatalf("update = %v", updated[0])
+	}
+	check("update-up-to-date", 0, "update", "templates/sales")
+	check("update-skip-up-to-date", 0, "update", "templates/sales", "--skip", "-m", "nothing to skip")
 
 	// Sizes and durations of maintenance vary, so check its shape only.
 	code, out, stderr := run("--json", "maintain")

@@ -11,7 +11,7 @@ project's parent is, and how to ask about a family. Specs 21–23 build on it.
 
 **What is built.** Everything below works now, with one exception: three
 states depend on commands that don't exist yet, so `forks` never shows them
-today. `updating` (an update in progress; filled by spec 21), `on branch <b>`
+today. `updating` (an update in progress; filled by spec 21, now built), `on branch <b>`
 (a branch left by a rollout; spec 22) and the rollout reason in `not updated`
 (spec 22) come from internal seams in `internal/engine/lineage_seams.go`
 that return "none", each commented with the spec that fills it. `skipped`

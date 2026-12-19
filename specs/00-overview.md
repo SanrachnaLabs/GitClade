@@ -109,10 +109,10 @@ remote works because everything is ordinary git data.
 |---|---|
 | Store | `init`, `stats`, `verify`, `maintain`, `changes` |
 | Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref`, `push`, `forks` |
-| Branches | `branch create`, `branch list`, `branch delete`, `merge` |
+| Branches | `branch create`, `branch list`, `branch delete`, `merge`, `update` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
 
-There are 27 commands, plus `help`. Every version command takes
+There are 28 commands, plus `help`. Every version command takes
 `-b <branch>`, which defaults to `main`.
 
 ## Typical agent session

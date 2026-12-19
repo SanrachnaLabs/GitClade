@@ -1,0 +1,11 @@
+updated apps/hr-portal from templates/react (e252b19a0566): new head 5637e8d304bda05c903770ef1d2685b73ab49293
+kept (owned): src/theme.css
+taken (upstream): package-lock.json
+kept (own): vite.config.ts
+template changes (3):
+  e252b19a0566  More
+  2489187aad61  Bump vite to 6.0.3
+  c1ac44d61a37  Fix build output path for Vite 6
+2 files changed (+2 -1)
+  A extra.txt (+1 -0)
+  M package-lock.json (+1 -1)
