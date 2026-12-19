@@ -54,6 +54,10 @@ type Options struct {
 	LockTimeout time.Duration
 	// Now optionally supplies the commit clock. Nil uses the wall clock.
 	Now func() time.Time
+	// RemoteTest substitutes pieces of push for tests. Only Go code can set it:
+	// no flag or environment variable of the clade binary reaches it, so the
+	// real binary never has it.
+	RemoteTest *RemoteTestHooks
 }
 
 // RequireActor is shared by all commands that record an actor on a write.

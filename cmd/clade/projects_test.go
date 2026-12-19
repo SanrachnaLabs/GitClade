@@ -17,15 +17,26 @@ import (
 
 func projectCLI(t *testing.T) (string, func(...string) (int, string, string)) {
 	t.Helper()
+	return projectCLIWith(t, nil, nil)
+}
+
+// projectCLIWith is projectCLI with test hooks for push, and extra environment
+// variables, such as CLADE_REMOTE_TOKEN.
+func projectCLIWith(t *testing.T, hooks *engine.RemoteTestHooks, extraEnv map[string]string) (string, func(...string) (int, string, string)) {
+	t.Helper()
 	store, err := engine.Init(context.Background(), engine.Options{Root: t.TempDir()}, []string{"apps/**/", "templates/*/"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{"CLADE_ROOT": store.Root, "CLADE_ACTOR": "agent:builder-7", "CLADE_SESSION": "sess_123"}
+	for k, v := range extraEnv {
+		env[k] = v
+	}
 	run := func(args ...string) (int, string, string) {
 		var stdout, stderr bytes.Buffer
 		a := newApp(&stdout, &stderr, func(key string) string { return env[key] })
 		a.now = func() time.Time { return time.Date(2026, 12, 10, 16, 2, 11, 0, time.UTC) }
+		a.remoteTest = hooks
 		code := a.run(context.Background(), args)
 		return code, stdout.String(), stderr.String()
 	}

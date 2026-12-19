@@ -23,8 +23,9 @@ hint: <next step>            # one or more lines
   without shell quoting (05 §7).
 - The exit code is **3** for retryable codes (marked below) and **1** for all
   others (05 §3).
-- Raw git stderr is never printed, except for `GIT_FAILED`, where it is shown
-  as detail lines, cut to 2 KiB.
+- Raw git stderr is never printed, except for `GIT_FAILED` and the three
+  remote codes below (`clade push`), where it is shown as detail lines, cut to
+  2 KiB, with any token removed.
 - A merge that hits conflicts is **not** an error. It exits with code 4 and
   prints the conflicts to stdout (02, `clade merge`). With `--json`, stderr
   still gets a `MERGE_CONFLICT` object, whose hints say how to resolve or
@@ -94,6 +95,17 @@ hint: <next step>            # one or more lines
 | `TOO_MANY_FILES` | More than `MaxFiles` files (default 20,000) | "A dependency or build folder is probably not ignored. Add it to `.gitignore`." |
 
 For content errors, the detail lines list the offending paths.
+
+### Remote (`clade push`)
+
+| Code | Retry | When | Hint |
+|---|---|---|---|
+| `REMOTE_REJECTED` | | The remote branch has commits not in this branch, or the remote moved during the push | "The remote has commits the store doesn't. Push to a new branch with `--as <name>`, or bring those commits into the store first." When the project has never seen the remote's head (it is not reachable from any of the project's live branches, even if another project holds it): "The remote has work the project has never seen (its `<as>` is at `<sha>`). …", plus the `clade push … --as <name>` command. |
+| `REMOTE_AUTH_FAILED` | | Authentication failed or was requested | "For SSH, load a key into ssh-agent. For HTTPS, set `CLADE_REMOTE_TOKEN`." |
+| `REMOTE_UNREACHABLE` | **yes** | DNS, network, HTTP 5xx or the `--timeout` | "Check the URL and network, then retry." |
+
+A URL, `--as` or token that isn't allowed is `INVALID_ARGUMENT` or
+`INVALID_BRANCH_NAME`, before any process starts.
 
 ### Concurrency
 

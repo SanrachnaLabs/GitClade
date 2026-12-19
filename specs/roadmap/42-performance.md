@@ -1,6 +1,6 @@
 # 42 — Performance work
 
-Status: **planned** · Size: **M** (several small pieces) · Depends on: nothing · Any time
+Status: **not planned** (dropped 2026-12-19) · Size: **M** (several small pieces) · Depends on: nothing · Any time
 
 ## Why
 
