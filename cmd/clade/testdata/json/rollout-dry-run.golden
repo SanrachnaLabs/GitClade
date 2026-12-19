@@ -1,0 +1,5 @@
+{"schema":1,"project":"apps/churn-board","depth":1,"result":"up_to_date","previous":"<SHA>"}
+{"schema":1,"project":"apps/hr-portal","depth":1,"result":"would_conflict","previous":"<SHA>","conflicts":[{"path":"vite.config.ts","kind":"content"}]}
+{"schema":1,"project":"apps/old-crm","depth":1,"result":"would_skip","code":"DIRTY_WORKSPACE","message":"project apps/old-crm has 3 uncommitted changes; updates never mix with uncommitted work"}
+{"schema":1,"project":"apps/sales-dash","depth":1,"result":"would_update","previous":"<SHA>"}
+{"schema":1,"summary":{"total":4,"would_update":1,"up_to_date":1,"would_conflict":1,"would_skip":1,"would_wait":0,"emancipated":1,"deleted":0},"commit":"<SHA>"}

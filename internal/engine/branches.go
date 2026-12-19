@@ -438,6 +438,10 @@ type mergeRun struct {
 	// the target: it settles the paths named on the command line in place.
 	// The base is the result so far (project, branch, head).
 	Resume func(ctx context.Context, intoHead string, src mergeSource, state *MergeState, base MergeResult) (MergeResult, error)
+	// ReadOnlyOnConflict makes a conflicting merge report its conflicts and
+	// stop, as a dry run does, while a clean merge still happens: the
+	// conflicts are found before anything is written (roadmap spec 22).
+	ReadOnlyOnConflict bool
 }
 
 // mergeSource is F: what is merged in. Name labels it in messages and
@@ -576,7 +580,7 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 	}
 	if !merged.Clean {
 		result.Outcome, result.Conflicts = MergeConflicted, merged.Conflicts
-		if run.DryRun {
+		if run.DryRun || run.ReadOnlyOnConflict {
 			return result, nil
 		}
 		// State first: if the workspace update is interrupted, status still

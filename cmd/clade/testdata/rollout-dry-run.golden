@@ -1,0 +1,6 @@
+dry run: rolling out templates/react@main <SHA> to 4 forks (1 emancipated, left out)
+up-to-date         apps/churn-board
+would conflict     apps/hr-portal    (1 file)
+would skip         apps/old-crm      (DIRTY_WORKSPACE)
+would update       apps/sales-dash
+4 forks: 1 would update, 1 up to date, 1 would conflict, 1 would skip

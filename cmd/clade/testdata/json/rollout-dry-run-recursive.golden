@@ -1,0 +1,5 @@
+{"schema":1,"project":"apps/a","depth":1,"result":"would_update","previous":"<SHA>"}
+{"schema":1,"project":"apps/a2","depth":2,"result":"would_update","after":"apps/a"}
+{"schema":1,"project":"apps/b","depth":1,"result":"would_conflict","previous":"<SHA>","conflicts":[{"path":"vite.config.ts","kind":"content"}]}
+{"schema":1,"project":"apps/b2","depth":2,"result":"would_wait","after":"apps/b","message":"apps/b would conflict"}
+{"schema":1,"summary":{"total":4,"would_update":2,"up_to_date":0,"would_conflict":1,"would_skip":0,"would_wait":1,"emancipated":0,"deleted":0},"commit":"<SHA>"}

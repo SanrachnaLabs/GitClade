@@ -1,6 +1,76 @@
 # 22 — Rollout: update every fork of a template
 
-Status: **planned** · Size: **L** · Depends on: 20, 21 · Milestone 2 (genes)
+Status: **done** · Size: **L** · Depends on: 20, 21 · Milestone 2 (genes)
+
+**What is built.** Everything below. The merged text is in `02-commands.md`
+(`clade update`, "`--all-forks-of`"), with `01` (`.store/rollouts/`), `03`
+(`ROLLOUT_INCOMPLETE`), `04` and `06`. The code is `internal/engine/rollout.go`
+(the run), `rollout_record.go` (records, `maintain`'s pruning and the two
+seams) and `cmd/clade/rollout.go` (output). Decisions where the first plan was
+silent:
+
+- A rollout runs each project through the same code as a single update
+  (`Store.update`, which `Update` calls), with two additions: a pinned upstream
+  commit `F` instead of the upstream's head, and a read-only-on-conflict mode of
+  `mergeInto` that reports conflicts before anything is written. Nothing in
+  `update` or `merge` changed otherwise.
+- Only direct children of the template are pinned to `F`. With `--recursive`
+  deeper projects run through the same update with no pin, so they take their
+  own parent's head as it is when they start: after the parent's own update
+  finished (a parent that was skipped or conflicted hasn't moved, and the child
+  then finds nothing new). Forks of an emancipated child are still processed,
+  from that child's head; the emancipated child itself isn't.
+- `--only` is applied to every selected project (all depths) with the same
+  matcher as `changes --project`. Emancipated and deleted counts are of the
+  projects `--only` left in.
+- Jobs are scheduled as a graph: a child becomes ready when its parent has
+  finished, so the parent-first rule needs no waiting between generations.
+- A project with a bad `.clade-own` is skipped with `INVALID_OWN_FILE` and the
+  run goes on (the spec's list of reasons didn't have it). Any other failure of
+  a single project (for example `GIT_FAILED`, or `EMANCIPATED` for a project
+  emancipated while the run was going) is also a skip, with its own code,
+  printed with its message; they count as non-retryable.
+- Lines are printed as projects finish. When the number of projects planned is
+  more than `--limit`, nothing is printed until the end, so "problems first"
+  can be kept; the header is printed at once. `--limit` is 1–10000.
+- `conflict` lines read `(N files, left unchanged)` for the default policy and
+  `markers left (N files)` for `--leave-conflicts`. Exit 4 with `MERGE_CONFLICT`
+  (not a new code) so `--json` and the hints behave as for a single update;
+  skips take priority over conflicts, as the spec orders.
+- The branch of `--conflicts-to-branch` is created from `main` after the
+  conflict was found (two steps, no lock held between them), through the same
+  code as `branch create`, with `--meta rollout=<template>@<branch>@<F>`. If
+  the update on the new branch then fails, the empty branch stays; a rerun
+  reports it `BRANCH_EXISTS`. `forks --missing`'s `on branch` is any branch of
+  the child, not main, that holds `F` and isn't merged into `main`, or has
+  an update from a source containing `F` in progress.
+- The record's `policy` is `default`, `conflicts-to-branch` or
+  `leave-conflicts`; a conflict is recorded as `conflict` with a `conflicts`
+  count, and `forks --missing` shows it as `not updated (conflict in rollout …)`.
+  The record file name uses the real clock (made unique), its times the
+  command's clock. The record covers `F` when `F` is an ancestor of the
+  record's commit on the same template branch; the newest such record that
+  lists the project decides.
+- `maintain` reports `rollouts removed: N` (`rollouts_removed` in JSON) and
+  removes old `.tmp-*` files of an interrupted record write and empty template
+  folders.
+- A dry run never compares a fork of a fork with its parent's current head,
+  which the real run moves first. If the parent would update the child is
+  `would update (after <parent>; not checked for conflicts)` (counted as
+  would-update, JSON `would_update` with `after`); if the parent would
+  conflict, be skipped or wait, the child is `would wait (<parent> would
+  conflict)` (JSON `would_wait` with `after` and `message`), counted apart in
+  `would_wait` and adding nothing to the exit status. A child of an up-to-date
+  parent is classified as before. Nothing is predicted for such a child; a
+  merge-tree against the parent's would-be tree was left out to keep dry runs
+  free of any writes.
+- The JSON summary always has every count key of the run kind (real: `total`,
+  `updated`, `up_to_date`, `conflicts`, `skipped`, `emancipated`, `deleted`;
+  dry run: `would_update`, `would_conflict`, `would_skip`, `would_wait` in
+  place of the three), zero or not.
+- Deleted forks are found like `forks --include-deleted` does (their tombstone
+  history is walked), so a store with thousands of deletions pays for that walk
+  once per rollout.
 
 ## Why
 

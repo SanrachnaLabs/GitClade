@@ -146,7 +146,9 @@ func (a *app) run(ctx context.Context, args []string) int {
 		}
 	})
 	positional, err := parseCommandFlags(cmd.flags, remaining[1:])
+	cmd.values.set = map[string]bool{}
 	cmd.flags.Visit(func(f *flag.Flag) {
+		cmd.values.set[f.Name] = true
 		switch f.Name {
 		case "m":
 			cmd.values.messageSet = true

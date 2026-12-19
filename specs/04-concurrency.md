@@ -57,6 +57,20 @@ its committed head, which is an immutable commit. `update` locks the same
 way: its target branch, never the upstream, whose commit it reads by SHA.
 `update --skip` takes the same locks but doesn't touch the workspace.
 
+`update --all-forks-of` is that same `update`, once per project, so a rollout
+takes **only per-project locks and never holds one across projects**: each
+project's locks are taken, its update finishes, they are released, and only
+then does the worker start another project. `--jobs` (default 4, at most 32)
+bounds how many run at once, and so how many git processes. Because no project
+has two parents, two rollouts of **different** templates touch disjoint
+projects and never wait for each other; two of the **same** template
+serialize per project, and the second finds each project up to date (or
+skipped `LOCKED` after `--lock-timeout`). A project that conflicts under the
+default policy is found out by `merge-tree` while its locks are held, and
+nothing is written. A rollout never blocks `maintain`, and its record is written without
+a lock (temp file, `fsync`, rename); two rollouts write separate files named by
+the time.
+
 Acquisition: poll with non-blocking `flock`, backing off from 10 ms and
 doubling up to 250 ms, until `--lock-timeout` (default 30 s). Then fail with
 `LOCKED` (exit 3).
@@ -135,6 +149,7 @@ documented command. **The ref update is always the commit point.**
 | `merge` (fast-forward or clean) | stage → update workspace files → (commit) → CAS ref | The same: the workspace may be partly merged. Run `restore --rev HEAD --discard`, then merge again. |
 | `merge` (conflict) | stage → write state file → update workspace files | No ref changes at all. The state exists, so `status` shows `merging`. Abort with `restore --rev HEAD --discard`, or resolve and commit. |
 | `update` | as `merge`, with the owned-path and `--take-upstream`/`--keep-own` edits applied to the merge result before the workspace changes; `--skip`: write commit → CAS ref | As `merge`; the state says `updating`. A `--skip` that is killed before the CAS changes nothing. Settling paths of an update in progress (`--take-upstream`/`--keep-own`): stage → update the named workspace files → rewrite the state file; if killed in between, the files are settled and `status` still lists them only while they hold markers. |
+| `update --all-forks-of` | per project, as `update`; the record is rewritten after each project | Each finished project is updated (its ref update was the commit point) and every other one is untouched; a project killed mid-update is as for `update`. The record lists the finished projects and has no `finishedAt`. Run the same command again: finished projects are up to date. |
 | `create` | mkdir + `.clade-pending` → stage → commit → CAS create → remove `.clade-pending` | The folder has a `.clade-pending` file and no ref (`orphan_project_dir`). Retrying gives `WORKSPACE_EXISTS`, with a hint to use `--adopt`. |
 | `fork` | build in `.store/tmp/x` with `.clade-pending` → rename into place → CAS create → remove `.clade-pending` | If before the rename: garbage in `tmp/`, removed by `maintain` after 24 h. If after: the same as `create`. If the CAS fails: the folder is removed. |
 | `branch create` | build in tmp → rename into `.store/branches/...` → ref transaction | An orphan branch workspace. Harmless: the next `branch create` with that name replaces it, and `verify` reports it. |
@@ -162,6 +177,12 @@ documented command. **The ref update is always the commit point.**
   bytes. The feed is computed from the refs, so a kill of a writer after its
   ref update (before anything else) can't hide a change: the next call
   reports it (`unknown` if the reflog entry is missing too).
+- **Rollout records:** `.store/rollouts/<template>/<unixNano>.json` is
+  written temp file, `fsync`, rename, at the start of a rollout and after each
+  project, by that rollout only (the name is made unique). `forks --missing`
+  reads without a lock and ignores a file it can't parse; `maintain` removes
+  old ones. Nothing is decided from a record, so a lost or stale one costs
+  only an explanation.
 - **Lineage cache:** `forks` and `info` take no lock. A cache file
   (`.store/lineage/<project>.json`) is written temp file, `fsync`, rename, by
   `create` and `fork` after their ref update, and by `forks`, `info` and

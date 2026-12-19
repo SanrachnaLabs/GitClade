@@ -102,6 +102,21 @@ func parsePathSpecs(take bool, values []string) ([]pathSpec, error) {
 // Update merges the upstream's committed head into a branch of project.
 // Conflicts are not an error, exactly as in Merge.
 func (s *Store) Update(ctx context.Context, opts Options, project string, input UpdateOptions) (MergeResult, error) {
+	return s.update(ctx, opts, project, input, updateExtras{})
+}
+
+// updateExtras is what a rollout (roadmap spec 22) changes about one update:
+// every project is brought to the same upstream commit, and a conflict is
+// reported before anything in the workspace is touched.
+type updateExtras struct {
+	// Pinned is the upstream commit F to bring in, instead of the upstream
+	// branch's current head. The upstream is still the project's own.
+	Pinned string
+	// ReadOnlyOnConflict leaves a conflicting project exactly as it was.
+	ReadOnlyOnConflict bool
+}
+
+func (s *Store) update(ctx context.Context, opts Options, project string, input UpdateOptions, extras updateExtras) (MergeResult, error) {
 	if err := validate.ProjectID(project); err != nil {
 		return MergeResult{}, err
 	}
@@ -168,7 +183,7 @@ func (s *Store) Update(ctx context.Context, opts Options, project string, input 
 	return s.mergeInto(ctx, opts, mergeRun{
 		Project: project, Into: into, Message: message, ExpectedHead: input.ExpectedHead, DryRun: input.DryRun, Skip: input.Skip,
 		Source: func(ctx context.Context, intoHead string) (mergeSource, error) {
-			return s.updateSource(ctx, project, intoHead, into, input.Revision)
+			return s.updateSource(ctx, project, intoHead, into, input.Revision, extras.Pinned)
 		},
 		DefaultMessage: func(src mergeSource) string {
 			if input.Skip {
@@ -176,8 +191,9 @@ func (s *Store) Update(ctx context.Context, opts Options, project string, input 
 			}
 			return UpdateSubject(src.Name) + " (" + shortSHA(src.Commit) + ")"
 		},
-		Describe: s.describeUpdate,
-		Resume:   resume,
+		Describe:           s.describeUpdate,
+		Resume:             resume,
+		ReadOnlyOnConflict: extras.ReadOnlyOnConflict,
 		Adjust: func(ctx context.Context, intoHead string, src mergeSource, merged git.MergeTreeResult, details *UpdateDetails) (git.MergeTreeResult, error) {
 			return s.adjustUpdate(ctx, project, specs, intoHead, src, merged, details)
 		},
@@ -193,8 +209,9 @@ func shortSHA(sha string) string {
 
 // updateSource finds F: the project's upstream branch head, or --rev on it.
 // The upstream comes from the lineage of the project's main (spec 20), also
-// when a branch other than main is updated.
-func (s *Store) updateSource(ctx context.Context, project, intoHead, into, revision string) (mergeSource, error) {
+// when a branch other than main is updated. A pinned commit (a rollout's F)
+// replaces the head and --rev.
+func (s *Store) updateSource(ctx context.Context, project, intoHead, into, revision, pinned string) (mergeSource, error) {
 	mainHead := intoHead
 	if into != MainBranch {
 		var err error
@@ -216,6 +233,10 @@ func (s *Store) updateSource(ctx context.Context, project, intoHead, into, revis
 			Data: map[string]any{"parent": map[string]any{"project": parent.Project, "branch": parent.Branch}, "since": e.At.UTC().Format("2006-01-02"), "reason": e.Reason},
 			Hints: []clierr.Hint{clierr.Say(project + " stopped following " + parent.Project + " on " + e.At.UTC().Format("2006-01-02") + ": \"" + e.Reason +
 				"\". To follow it again: `clade rejoin " + project + "`.")}}
+	}
+	if pinned != "" {
+		name := branchLabel(parent.Project, parent.Branch)
+		return mergeSource{Name: name, Commit: pinned, Update: &UpdateSource{Project: parent.Project, Branch: parent.Branch, Commit: pinned}}, nil
 	}
 	upstream := branchLabel(parent.Project, parent.Branch)
 	head, err := s.Executor().BranchHead(ctx, parent.Project, parent.Branch)

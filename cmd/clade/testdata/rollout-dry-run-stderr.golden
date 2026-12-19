@@ -1,0 +1,4 @@
+error: ROLLOUT_INCOMPLETE: 1 of 4 forks would be skipped (1 DIRTY_WORKSPACE)
+  apps/old-crm: DIRTY_WORKSPACE
+hint: Fix the skipped projects (listed above), then run the same command again; finished projects are left alone.
+hint: see who still lacks it:  clade forks templates/react --missing <SHA>

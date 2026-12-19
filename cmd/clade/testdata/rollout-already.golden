@@ -1,0 +1,6 @@
+rolling out templates/react@main <SHA> to 4 forks (1 emancipated, left out)
+up-to-date         apps/churn-board
+conflict → branch  apps/hr-portal    react-fix (already)
+up-to-date         apps/old-crm
+up-to-date         apps/sales-dash
+4 forks: 0 updated, 3 up to date, 1 conflict, 0 skipped

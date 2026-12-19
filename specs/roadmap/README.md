@@ -29,7 +29,7 @@ that shares one store, one set of safety checks and one audit trail.
 | **Milestone 2: genes** (why people pick GitClade) |||||
 | 20 | [Lineage and `clade forks`](20-lineage-and-forks.md) | M | | Who came from whom; who's behind; who lacks a fix. ✓ done |
 | 21 | [`clade update`](21-update.md) | L | 20 | One project takes its template's changes; `--skip` declines one. ✓ done |
-| 22 | [Rollout to every fork](22-rollout.md) | L | 20, 21 | One command updates a whole family, safely. |
+| 22 | [Rollout to every fork](22-rollout.md) | L | 20, 21 | One command updates a whole family, safely. ✓ done |
 | 23 | [Emancipation](23-emancipation.md) | M | 20, 21 | Owned paths; stop following a parent; rejoin. |
 | **Milestone 3: git-native view** |||||
 | 30 | [`clade clone` and the `clade::` remote](30-git-native-clone.md) | L | 20, 23 | Agents use plain git; every push passes clade's checks. |

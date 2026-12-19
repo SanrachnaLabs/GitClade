@@ -18,6 +18,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why (§6)
 │   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor (02, `clade changes`); created on first use
 │   ├── lineage/<project>.json          # lineage cache: a project's parent and whether it follows it (§5, 02 `clade forks`); a cache of history, rebuilt when missing
+│   ├── rollouts/<template>/<unixNano>.json   # one record per `update --all-forks-of` run (02 `clade update`); advisory, pruned by `maintain` after 90 days
 │   ├── locks/_create.lock              # project creation/deletion lock
 │   ├── locks/_maintenance.lock
 │   ├── locks/<project>/_p.lock         # project lock
@@ -330,6 +331,13 @@ that parent, and the first `fork` ends the walk (02, `clade forks`). `update`,
 until then `clade` only reads those two, from commits written by other
 means). The cache in `.store/lineage/` only
 saves the walk and is never trusted over it.
+
+**Rollout records** (`.store/rollouts/<template>/<unixNano>.json`, 02 `clade
+update --all-forks-of`) are written temp file, `fsync`, rename at the start of
+a rollout and after each project. They say what a rollout did and never decide
+anything: `forks --missing` reads the newest covering one to explain a
+`not updated` row, and `maintain` removes those older than 90 days. The
+folder under `rollouts/` is the template's project ID, nested as a project is.
 
 ## 6. Merge state file and branch creation record
 

@@ -74,6 +74,10 @@ const (
 	Emancipated    Code = "EMANCIPATED"
 	InvalidOwnFile Code = "INVALID_OWN_FILE"
 
+	// RolloutIncomplete is a rollout (spec 22) that skipped some projects. It
+	// is retryable only when every skip was LOCKED.
+	RolloutIncomplete Code = "ROLLOUT_INCOMPLETE"
+
 	// The remote codes are push (spec 11) failing at the other end. Only an
 	// unreachable remote is worth retrying unchanged.
 	RemoteRejected    Code = "REMOTE_REJECTED"

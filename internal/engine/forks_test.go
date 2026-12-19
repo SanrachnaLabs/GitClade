@@ -466,20 +466,3 @@ func TestForksParentBranchDeleted(t *testing.T) {
 		t.Fatalf("forks = %d", got)
 	}
 }
-
-// The states later specs create come from seams that say "none" today.
-func TestForksSeamsReportNothingYet(t *testing.T) {
-	s := projectStore(t)
-	ctx := context.Background()
-	createProject(t, s, "templates/react", map[string]string{"a": "1"})
-	forkOf(t, s, "templates/react", "apps/c1")
-	if u, err := s.updateInProgress(ctx, "apps/c1", ""); u != nil || err != nil {
-		t.Fatalf("updateInProgress = %+v, %v", u, err)
-	}
-	if b, err := s.updateBranch(ctx, "apps/c1", "abc"); b != "" || err != nil {
-		t.Fatalf("updateBranch = %q, %v", b, err)
-	}
-	if r, err := s.rolloutReason(ctx, "apps/c1", "abc"); r != nil || err != nil {
-		t.Fatalf("rolloutReason = %+v, %v", r, err)
-	}
-}

@@ -173,10 +173,14 @@ summary and shown as one `… and <n> more not listed` line.
   behind `main`'s head or different from what history says. Unlike the
   commands that read lineage, it never takes a cache's word for anything. The
   automatic run after a write (the threshold in `clade stats`) only repacks and leaves the caches alone.
+- Removes rollout records (`.store/rollouts/`, see `clade update
+  --all-forks-of`) older than 90 days, by the time in their name, and the
+  template folders that end up empty.
 - It is safe to run while other commands are running (see 04 §5).
 
 Output: `stats`-style before and after figures, trash entries, temporary
-entries and snapshots removed, lineage caches written, and the time taken:
+entries, snapshots and rollout records removed, lineage caches written, and
+the time taken:
 
 ```text
 maintained store (default)
@@ -184,6 +188,7 @@ objects: 412 loose, 3 packs, 8.2 MiB -> 12 loose, 4 packs, 6.9 MiB
 trash removed: 1
 tmp removed: 0
 snapshots removed: 14
+rollouts removed: 2
 lineage refreshed: 3
 took: 1.2s
 ```
@@ -778,9 +783,9 @@ state, the first that applies:
 | `has it` | `<rev>` is in the child's `main` history, brought in by an update, a pushed merge or by the fork itself. Not listed unless `--all`. |
 | `skipped` | The first commit on the child's own history that brought `<rev>` in is an `update-skip` (written by `clade update --skip`): it names its date, actor and reason (the commit's message body). A skip of a commit the child already had, or one before the child's fork commit, doesn't count. |
 | `updating` | An update merge with `<rev>` in its source is in progress on `main` (`clade update`). |
-| `on branch <b>` | A branch of the child has the update, in progress or finished but not merged (left by a rollout, roadmap 22). |
+| `on branch <b>` | A branch of the child has the update, in progress or finished but not merged (left by a rollout's `--conflicts-to-branch`). |
 | `emancipated` | The child doesn't follow its parent: its date and reason. |
-| `not updated` | None of the above; with the latest rollout's reason when one is recorded (roadmap 22), for example `DIRTY_WORKSPACE`. |
+| `not updated` | None of the above; with the reason the latest rollout covering `<rev>` recorded for the child, for example `DIRTY_WORKSPACE` (or `conflict`). The record is only advice and nothing is decided from it. |
 
 ```text
 PROJECT          STATE
@@ -792,10 +797,7 @@ apps/tiny-tool   emancipated 2026-11-30: "full redesign"
 ```
 
 That list is a sign-off: every child appears until it has the commit or has
-declined it on the record. `on branch` and the rollout reason come from
-roadmap 22 and are never shown before that is built; `updating` (a `clade
-update` in progress), `skipped` and `emancipated` work now. `skipped` counts as
-missing. `--behind`, `--include-emancipated` and `--include-deleted` don't
+declined it on the record. `skipped` counts as missing. `--behind`, `--include-emancipated` and `--include-deleted` don't
 apply to `--missing` (usage error); `--limit` and `--cursor` do. Reasons in
 the table are cut to 100 characters and put on one line; `--json` has them
 whole.
@@ -1157,9 +1159,14 @@ clade update <project> [-b <branch>] [--rev <rev>] [--expected-head <sha>]
              [-m <message>] [--dry-run]
              [--take-upstream <path>]... [--keep-own <path>]...
 clade update <project> [-b <branch>] [--rev <rev>] --skip -m <reason>
+clade update --all-forks-of <template> [-b <template-branch>] [--rev <rev>]
+             [--recursive] [--only <pattern>]... [--jobs <n>] [--dry-run]
+             [--conflicts-to-branch <name> | --leave-conflicts]
+             [-m <message>] [--limit <n>]
 ```
 
-Merges the upstream's committed head into branch `-b` (default `main`) of
+The first two forms update one project; `--all-forks-of` rolls a template
+commit out to every fork (last section below). Merges the upstream's committed head into branch `-b` (default `main`) of
 `<project>`. It is `clade merge` with `I` = the branch head and `F` = the
 upstream commit, and shares its code: one conflict model.
 
@@ -1314,6 +1321,139 @@ nothing to update from. To merge a branch, use `clade merge`."), `EMANCIPATED`
 ("`<project>` stopped following `<parent>` on `<date>`: "<reason>". To follow
 it again: `clade rejoin <project>`.", date and reason from the emancipation
 commit), `INVALID_OWN_FILE`, and those of `merge`.
+
+#### `--all-forks-of`: roll a template commit out to every fork
+
+After a template fix, one command brings it to every fork, with a report per
+project. Each project is an ordinary `clade update <project>` (above), so one
+project's conflict, dirty workspace or lock never stops the others.
+
+1. **`F` is resolved once**: `--rev` on the template branch (`-b`, default
+   `main`; `REVISION_NOT_FOUND` when it isn't on that branch), else the
+   branch's head. It is printed first, and every project of the run is updated
+   to that same `F`, even if the template moves during the run.
+2. **Projects** are the children of `<template>@<branch>` (as `clade forks`),
+   with `--recursive` also deeper generations, filtered by `--only`
+   (gitignore-style patterns on the project path, as `changes --project`;
+   repeatable). Emancipated children are left out and counted; so are deleted
+   ones. A fork of a fork is processed **after** its parent and updates from
+   its own parent's new head, not from `F`; only direct children are pinned
+   to `F`.
+3. **Parallelism.** At most `--jobs` projects at once (default 4, at most 32;
+   `INVALID_ARGUMENT` outside it). A project takes only its own locks (the
+   project lock shared, the branch lock exclusive, for the update) and
+   releases them before the next; no lock is held across projects, so two
+   rollouts of different templates run side by side, and two of the same
+   template serialize per project (the second finds projects up to date).
+   `--lock-timeout` is each project's wait.
+4. **Conflicts are found before anything is touched.** The merge is computed
+   with `merge-tree` first; with the default policy a conflicting project is
+   left exactly as it was. `--conflicts-to-branch <name>` makes the update
+   happen on a new branch `<name>` created from the project's `main` (markers
+   in the branch's workspace, `main` untouched; the branch records `--meta
+   rollout=<template>@<branch>@<F>`). If `<name>` exists already and holds
+   this update (an update from a source containing `F` in progress there, or
+   `F` in its head), the result is `conflict → branch <name> (already)` and
+   nothing changes; any other branch of that name is `BRANCH_EXISTS` and the
+   project is skipped. `--leave-conflicts` leaves the markers in `main` like a
+   single update. The two flags together are a usage error. An agent resolves
+   a conflict branch the normal way: fix the markers, `clade commit -b
+   <name>`, review, `clade merge <project> <name>`.
+5. **Per-project results:**
+
+| Result | When | What changes |
+|---|---|---|
+| `updated` | Clean merge | `main` gets the update commit (`Clade-Op: update`; `-m` is its message, `Clade-*` lines refused as always). Owned paths and `.clade-own` apply exactly as in a single update. |
+| `up-to-date` | `F` is already in `main` | Nothing. |
+| `conflict` | Conflicts, default policy | Nothing. |
+| `conflict → branch <name>` | Conflicts with `--conflicts-to-branch` | The branch, as above. |
+| `conflict (markers left)` | Conflicts with `--leave-conflicts` | Markers in `main`, a merge state, like `update`. |
+| `skipped` | `DIRTY_WORKSPACE`, `MERGE_IN_PROGRESS`, `LOCKED`, `WORKSPACE_MISSING`, `IGNORED_FILES_IN_THE_WAY`, `BRANCH_EXISTS`, `INVALID_OWN_FILE` (or, rarely, the code of another failure of that project) | Nothing. The reason is printed and recorded. |
+
+Output: the header (with `dry run: ` in front for a dry run), one line per
+project as it finishes, the summary, then the hint:
+
+```text
+rolling out templates/react@main e5f6a7b8c9d0 to 82 forks (1 emancipated, left out)
+updated            apps/sales-dash   new head c4d1e2f3a4b5
+up-to-date         apps/churn-board
+conflict → branch  apps/hr-portal    react-fix (2 files)
+skipped            apps/old-crm      DIRTY_WORKSPACE (3 files)
+82 forks: 74 updated, 1 up to date, 5 conflicts, 2 skipped
+hint: see who still lacks it:  clade forks templates/react --missing e5f6a7b8
+```
+
+A default-policy conflict reads `conflict  <project>  (2 files, left
+unchanged)` and a `--leave-conflicts` one `markers left (2 files)`. Lines come
+in the order projects finish. `--limit` (default 1000, at most 10000) bounds
+the lines: when more projects are planned than `--limit`, nothing is printed
+until the end, then the lines of conflicts and skips come first, in the order
+they finished, then the rest, and a `note:` says how many lines were shown; the
+summary still counts every project. The header, summary and hint are always
+printed.
+
+Exit codes, in this order: `ROLLOUT_INCOMPLETE` with exit **1** when any
+project was skipped for a reason other than `LOCKED`; the same with exit **3**
+(retryable) when every skip was `LOCKED`; **4** when any project conflicted
+(the hints say how to resolve and how to see who still lacks `F`); else **0**.
+Running the same command again is how to retry: updated projects are now up
+to date, so only the conflicted and skipped ones are tried again.
+
+**`--dry-run`** classifies every project without changing anything (no
+workspace, ref, branch or merge state, and no record): `would update`,
+`up-to-date`, `would conflict (N files)`, `would skip (<reason>)`, with the same
+summary (`would update`, `would conflict`, `would skip`) and exit codes. With
+`--recursive` a project that follows a parent in the same run is not compared
+with the parent's head as it is now (the real run moves it first): when the
+parent would update the project is `would update  (after <parent>; not checked
+for conflicts)` and counts as would update; when the parent would conflict,
+would be skipped or would itself wait, the project is `would wait  (<parent>
+would conflict)`, counted in its own `would wait` (appended to the summary only
+when not zero) and not changing the exit status beyond what the parent causes.
+A project whose parent is up to date is checked as before.
+
+**Rollout record.** Each real run writes
+`.store/rollouts/<template>/<unixNano>.json` (the template's folders nest, as
+the project path does; the name is validated as a project ID):
+
+```json
+{ "template": "templates/react", "branch": "main", "commit": "<F>",
+  "startedAt": "2026-12-12T10:00:00Z", "finishedAt": "2026-12-12T10:01:30Z",
+  "actor": "user:sahil", "session": "…", "policy": "conflicts-to-branch", "branchName": "react-fix",
+  "results": [ {"project": "apps/old-crm", "result": "skipped", "code": "DIRTY_WORKSPACE"} ] }
+```
+
+`policy` is `default`, `conflicts-to-branch` or `leave-conflicts`. It is
+written at the start with no results and rewritten after each project (temp
+file, `fsync`, rename), so a killed run still has a record, with `finishedAt`
+null; a kill leaves every finished project updated and every other one
+untouched, each being its own ref update. The record is advisory: `forks
+--missing` uses the newest record covering the revision (its `F` contains it,
+on the same template branch, listing the project) to say why a child is `not
+updated`, and nothing reads it to decide what to change. `maintain` deletes
+records older than 90 days. If it can't be rewritten after the start the
+rollout goes on and a `note:` says so.
+
+**`--json`** prints one object per project: `project`, `depth`, `result`
+(`updated`, `up_to_date`, `conflict`, `skipped`; dry run: `would_update`,
+`would_conflict`, `would_skip`, `would_wait`), `head` (updated), `previous`,
+`conflicts` (`[{path, kind}]`), `branch`, `already`, `code` and `message`
+(skips; for `would_wait`, why), `after` (dry run: the parent of a
+`would_update` or `would_wait` that depends on it). The last line is
+`{"schema":1,"summary":{"total","updated","up_to_date","conflicts",
+"skipped","emancipated","deleted"},"commit":"<F>","record":"<path>"}`; every
+count key is always there, zero or not. A dry run has `would_update`,
+`up_to_date`, `would_conflict`, `would_skip` and `would_wait` in place of
+`updated`, `conflicts` and `skipped`, and no `record`; `lines_omitted` is added
+when `--limit` cut lines. On exit 1, 3 or 4 stderr then has the `ROLLOUT_INCOMPLETE` or
+`MERGE_CONFLICT` error object.
+
+Usage errors: `--all-forks-of` takes no project and can't be combined with
+`--skip`, `--take-upstream`, `--keep-own` or `--expected-head`; `--recursive`,
+`--only`, `--jobs`, `--conflicts-to-branch`, `--leave-conflicts` and `--limit`
+need `--all-forks-of`. An actor is required, also for `--dry-run`. Errors of the
+template itself (`PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `REVISION_NOT_FOUND`)
+stop the run before anything changes.
 
 ---
 
