@@ -21,6 +21,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── rollouts/<template>/<unixNano>.json   # one record per `update --all-forks-of` run (02 `clade update`); advisory, pruned by `maintain` after 90 days
 │   ├── locks/_create.lock              # project creation/deletion lock
 │   ├── locks/_maintenance.lock
+│   ├── locks/_snapshots.lock           # held during snapshot writes and eviction
 │   ├── locks/_serve-tokens.lock        # held while `serve token add|remove` rewrites the token file
 │   ├── serve/tokens.json               # tokens of `clade serve` (02): SHA-256 of each secret, actor, project patterns; mode 0600 in a 0700 folder; created by `serve token add`; never served by any API
 │   ├── locks/<project>/_p.lock         # project lock
@@ -70,23 +71,24 @@ kinds:
   `gzip(ops)`, where `ops` are sorted lines `+<ref> <sha>` (new or moved ref)
   and `-<ref>` (gone). Applied to the state `<base-id>` it gives this state.
   Ref names start with `refs/`, so the `#` line can't be mistaken for a full
-  snapshot, and `maintain` and `verify` learn the base from the first line
-  without decompressing.
+  snapshot. Maintenance can read the base from the first line without
+  decompressing the snapshot.
 
 A state is stored as a delta against the snapshot its poll started from (the
 `--since` cursor) when the state has at least 4 KiB of lines, the delta's lines
 take at most a quarter of that, and the chain under it (deltas down to a full
-snapshot) would be at most 32 deltas long. Otherwise it is stored in full: a
-new cursor with no `--since` is always full. Reading a cursor follows the base
-links to the full snapshot, applies the deltas, and checks the SHA-256 of the
-result against the file name, so a missing, damaged, swapped or looping link can
-only make the cursor `CURSOR_EXPIRED`. A snapshot is only as alive as the newest
-snapshot standing on it: using a cursor refreshes the times of every file in
-its chain (at most once an hour each), and `maintain` removes a base only
-together with, or after, everything standing on it. The folder is bounded at
-256 MiB: `maintain`, and any write that stores a full snapshot, evicts the least
-recently used snapshots (by that "alive" time, dependents before their bases)
-until it is under the cap. The cap is a constant, not a setting.
+snapshot) would be at most 8 deltas long. Otherwise it is stored in full.
+New snapshots with no `--since` are full.
+Reading a cursor follows the base links to the full snapshot, then applies the
+deltas and checks each resulting state against its file name. A missing,
+damaged, swapped or looping link produces `CURSOR_EXPIRED`. Polling refreshes
+the cursor's modification time. Maintenance counts that time for every
+snapshot it depends on, and removes dependents before their bases.
+
+`maintain` evicts the least recently used snapshots until the files total at
+most 256 MiB. A poll that writes a full snapshot also checks the cap and can
+evict older states while keeping the new one. Snapshot writes and evictions
+share `_snapshots.lock` so the dependency graph stays consistent.
 
 ## 2. Project pattern file: `.cladeprojects`
 

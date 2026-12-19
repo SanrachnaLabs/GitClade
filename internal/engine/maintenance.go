@@ -31,8 +31,8 @@ type MaintainResult struct {
 	Duration         time.Duration
 }
 
-// Maintain takes only the maintenance lock, never waits, and passes ownership
-// to its git children so a killed parent cannot start overlapping repacks.
+// Maintain tries the maintenance lock once and passes ownership to its Git
+// children so a killed parent cannot start overlapping repacks.
 func (s *Store) Maintain(ctx context.Context, full bool) (MaintainResult, error) {
 	return s.maintain(ctx, full, true)
 }
@@ -65,7 +65,7 @@ func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResul
 	if err != nil {
 		return MaintainResult{}, err
 	}
-	pruned, err := s.pruneSnapshots(ctx, started.Add(-SnapshotMaxAge), s.tuning().capBytes, nil)
+	pruned, err := s.pruneSnapshots(ctx, started.Add(-SnapshotMaxAge), s.tuning().capBytes)
 	if err != nil {
 		return MaintainResult{}, err
 	}

@@ -77,20 +77,14 @@ func BranchName(value string) error {
 		"Use lowercase letters, digits or hyphens, optionally grouped with /, for example region-filter or agent/run-12.")
 }
 
-// RemoteBranchName checks a branch name on an outside git remote (clade push
-// --as). That name belongs to someone else's repository, so clade's own
-// lowercase grammar does not apply: this is git's ref-name rule (what
-// `git check-ref-format --branch` accepts), plus the forms that could be read
-// as an option, a full refname or a different ref: a leading "-", HEAD, a
-// leading "refs/", and anything git would treat as a pattern or revision
-// expression. The result is always safe as the tail of "refs/heads/<name>".
+// RemoteBranchName checks a UTF-8 branch name for clade push --as. It follows
+// Git's ref-name grammar and rejects a leading dash, HEAD, @, and full ref
+// names so the destination is unambiguous.
 func RemoteBranchName(value string) error {
 	reason := ""
 	switch {
 	case value == "":
 		reason = "must not be empty"
-	case len(value) > 255:
-		reason = "must be at most 255 bytes"
 	case !utf8.ValidString(value):
 		reason = "must be valid UTF-8"
 	case strings.HasPrefix(value, "-"):
@@ -109,7 +103,7 @@ func RemoteBranchName(value string) error {
 		reason = "must not contain @{"
 	default:
 		for _, c := range value {
-			if c < 0x20 || c == 0x7f || strings.ContainsRune(" ~^:?*[\\", c) {
+			if unicode.IsControl(c) || strings.ContainsRune(" ~^:?*[\\", c) {
 				reason = fmt.Sprintf("must not contain %q", c)
 				break
 			}
@@ -133,7 +127,7 @@ func RemoteBranchName(value string) error {
 	if reason == "" {
 		return nil
 	}
-	return invalid(clierr.InvalidArgument, "remote branch name (--as)", value, reason,
+	return invalid(clierr.InvalidBranchName, "remote branch name (--as)", value, reason,
 		"Use a plain git branch name such as main, release/v1.2 or feature/x-y_z: no spaces, no ~ ^ : ? * [ \\, no .., no leading - or /.")
 }
 

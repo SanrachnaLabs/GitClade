@@ -174,7 +174,7 @@ func TestMetadata(t *testing.T) {
 }
 
 func TestRemoteBranchName(t *testing.T) {
-	for _, valid := range []string{"main", "Main", "release/v1.2", "feature/x-y_z", "a", "v1.2.3", "user/Name/topic", "fix#12", "a.b", "é-branch", "heads/x", "x.lockfile", "a@b", strings.Repeat("a", 255)} {
+	for _, valid := range []string{"main", "Main", "release/v1.2", "feature/x-y_z", "a", "v1.2.3", "user/Name/topic", "fix#12", "a.b", "é-branch", "heads/x", "x.lockfile", "a@b", strings.Repeat("a", 255), strings.Repeat("branch/", 40) + "final"} {
 		if err := RemoteBranchName(valid); err != nil {
 			t.Errorf("%q rejected: %v", valid, err)
 		}
@@ -187,14 +187,14 @@ func TestRemoteBranchName(t *testing.T) {
 		{"a~1", "tilde"}, {"a^", "caret"}, {"a?", "question"}, {"a*", "star"}, {"a[b]", "bracket"}, {"a\\b", "backslash"},
 		{"a/", "trailing slash"}, {"/a", "leading slash"}, {"a//b", "empty component"}, {"a.", "trailing dot"},
 		{"a/.hidden", "component starts with dot"}, {".x", "starts with dot"}, {"a.lock", "lock"}, {"a/b.lock/c", "lock component"},
-		{"a/b.lock", "lock suffix"}, {"\xff\xfe", "not UTF-8"}, {strings.Repeat("a", 256), "too long"},
+		{"a/b.lock", "lock suffix"}, {"\xff\xfe", "not UTF-8"}, {"a\u0085b", "Unicode control"},
 	} {
 		err := RemoteBranchName(tc.value)
 		if err == nil {
 			t.Errorf("%q (%s) accepted", tc.value, tc.why)
 			continue
 		}
-		if e := clierr.From(err); e.Code != clierr.InvalidArgument || len(e.Hints) != 1 || !strings.Contains(e.Hints[0].Text, "release/v1.2") {
+		if e := clierr.From(err); e.Code != clierr.InvalidBranchName || len(e.Hints) != 1 || !strings.Contains(e.Hints[0].Text, "release/v1.2") {
 			t.Errorf("%q: error = %+v", tc.value, e)
 		}
 	}

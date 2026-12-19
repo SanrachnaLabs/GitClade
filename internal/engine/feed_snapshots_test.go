@@ -99,7 +99,11 @@ func chainOf(t *testing.T, s *Store, id string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sn.chain
+	ids := make([]string, len(sn.chain))
+	for i, link := range sn.chain {
+		ids[i] = link.id
+	}
+	return ids
 }
 
 // Deltas must give back exactly the refs they were made from, whatever the
@@ -119,7 +123,6 @@ func TestSnapshotDeltasReconstructExactly(t *testing.T) {
 					base = states[rng.Intn(len(states))]
 				}
 				next := mutate(rng, base.refs)
-				before := len(states)
 				state := saveState(t, s, next, base)
 				if state.id == base.id {
 					continue
@@ -133,7 +136,6 @@ func TestSnapshotDeltasReconstructExactly(t *testing.T) {
 					fulls++
 				}
 				states = append(states, state)
-				_ = before
 			}
 			if deltas < 100 || fulls < 5 {
 				t.Fatalf("%d deltas and %d fulls: the test is not exercising both", deltas, fulls)
@@ -287,8 +289,107 @@ func TestSnapshotBrokenChainExpiresTheCursor(t *testing.T) {
 	t.Run("loop", func(t *testing.T) {
 		s, st := build(t)
 		os.WriteFile(s.snapshotPath(st[1].id), append([]byte(deltaHeaderPrefix+st[1].id+"\n"), gz("")...), 0644)
-		expiredWith(t, s, st[1].id, "longer than")
+		expiredWith(t, s, st[1].id, "loops")
 	})
+}
+
+func TestSnapshotValidatesAnIntermediateStateBeforeApplyingLaterDeltas(t *testing.T) {
+	rng := rand.New(rand.NewSource(16))
+	s := projectStore(t)
+	base := saveState(t, s, randomRefs(rng, 100), nil)
+	refs := append([]git.FeedRef(nil), base.refs...)
+	refs[0].SHA = randomSHA(rng)
+	middle := saveState(t, s, refs, base)
+	refs[0].SHA = randomSHA(rng)
+	tip := saveState(t, s, refs, middle)
+
+	// The later delta overwrites the damaged ref, so comparing only the tip's
+	// hash would accept this chain.
+	if err := s.writeSnapshot(s.snapshotPath(middle.id), deltaHeaderPrefix+base.id+"\n", nil); err != nil {
+		t.Fatal(err)
+	}
+	expiredWith(t, s, tip.id, middle.id)
+	if issues := verifySnapshotIssues(t, s); len(issues) != 2 {
+		t.Fatalf("verify reported %d issues, want 2: %+v", len(issues), issues)
+	}
+	repaired := saveState(t, s, tip.refs, nil)
+	if repaired.id != tip.id || repaired.depth() != 0 {
+		t.Fatalf("repair returned %s at depth %d", repaired.id, repaired.depth())
+	}
+}
+
+func TestSaveSnapshotAfterEvictionRevalidatesItsBase(t *testing.T) {
+	s, ids := chainStore(t)
+	full, err := s.loadSnapshot(ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip, err := s.loadSnapshot(ids[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pruneSnapshots(context.Background(), time.Time{}, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	// A poll might have read this base before maintain took the lock.
+	// Recreating an old state must not depend on any of the evicted files.
+	recreated := saveState(t, s, full.refs, tip)
+	if recreated.id != full.id || recreated.depth() != 0 {
+		t.Fatalf("recreated %s at depth %d", recreated.id, recreated.depth())
+	}
+}
+
+func TestConcurrentSnapshotWritersAndEvictionKeepDependencies(t *testing.T) {
+	s, ids := chainStore(t)
+	states := make([]*feedState, len(ids))
+	for i, id := range ids {
+		var err error
+		states[i], err = s.loadSnapshot(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	total, _ := snapshotBytes(t, s)
+	ctx := context.Background()
+	const rounds = 30
+	const writers = 3
+	start := make(chan struct{})
+	done := make(chan error, writers+1)
+	for w := 0; w < writers; w++ {
+		go func(offset int) {
+			<-start
+			for i := 0; i < rounds; i++ {
+				state := states[(i+offset)%len(states)]
+				base := states[(i+offset+1)%len(states)]
+				_, content := encodeSnapshot(state.refs)
+				if err := s.saveSnapshot(ctx, state.id, content, state.refs, base); err != nil {
+					done <- err
+					return
+				}
+			}
+			done <- nil
+		}(w)
+	}
+	go func() {
+		<-start
+		for i := 0; i < rounds; i++ {
+			if _, err := s.pruneSnapshots(ctx, time.Time{}, total/2); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	close(start)
+	for i := 0; i < writers+1; i++ {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if issues := verifySnapshotIssues(t, s); len(issues) != 0 {
+		t.Fatalf("concurrent snapshot activity left unusable files: %+v", issues)
+	}
 }
 
 func snapshotBytes(t *testing.T, s *Store) (total int64, count int) {
@@ -469,13 +570,11 @@ func TestSnapshotCapNeverStrandsADelta(t *testing.T) {
 	setAges(t, s, ids, ages...)
 	total, _ := snapshotBytes(t, s)
 	for _, capBytes := range []int64{total * 3 / 4, total / 2, total / 4, total / 10, 1} {
-		if _, err := s.pruneSnapshots(context.Background(), time.Time{}, capBytes, nil); err != nil {
+		if _, err := s.pruneSnapshots(context.Background(), time.Time{}, capBytes); err != nil {
 			t.Fatal(err)
 		}
 		left, _ := snapshotBytes(t, s)
-		if capBytes > 1 && left > capBytes {
-			// A base outliving its dependents may keep it above the cap only if
-			// something stands on it; here the cap is reachable by dependents first.
+		if left > capBytes {
 			t.Fatalf("cap %d: %d bytes left", capBytes, left)
 		}
 		for _, st := range states {
@@ -483,11 +582,8 @@ func TestSnapshotCapNeverStrandsADelta(t *testing.T) {
 			if err == nil && !reflect.DeepEqual(sn.refs, st.refs) {
 				t.Fatalf("cap %d: %s reads wrongly", capBytes, st.id[:8])
 			}
-			if err != nil && exists(s, st.id) && !strings.Contains(err.Error(), "gone") {
-				t.Fatalf("cap %d: %s is kept but unreadable: %v", capBytes, st.id[:8], err)
-			}
 			if err != nil && exists(s, st.id) {
-				t.Fatalf("cap %d: %s is kept but its base was evicted: %v", capBytes, st.id[:8], err)
+				t.Fatalf("cap %d: %s is kept but unreadable: %v", capBytes, st.id[:8], err)
 			}
 		}
 	}
@@ -518,19 +614,19 @@ func TestSnapshotAgeRemovalKeepsABaseWhileADependentLives(t *testing.T) {
 	}
 }
 
-// Using the newest of a chain keeps its bases in use.
-func TestUsingACursorRefreshesItsWholeChain(t *testing.T) {
+func TestUsingACursorProtectsItsDependencies(t *testing.T) {
 	s, id := chainStore(t)
-	old := time.Now().Add(-5 * time.Hour)
-	setAges(t, s, id[:], 5*time.Hour, 5*time.Hour, 5*time.Hour, 5*time.Hour, 5*time.Hour)
+	setAges(t, s, id[:], 20*time.Hour, 10*time.Hour, time.Hour, 30*time.Minute, time.Minute)
 	if _, err := s.readSnapshot(id[3]); err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []bool{true, true, true, true, false} {
-		info, _ := os.Stat(s.snapshotPath(id[i]))
-		if refreshed := info.ModTime().After(old.Add(time.Hour)); refreshed != want {
-			t.Fatalf("file %d refreshed = %v, want %v", i, refreshed, want)
-		}
+	total, _ := snapshotBytes(t, s)
+	result, err := s.pruneSnapshots(context.Background(), time.Time{}, total-1)
+	if err != nil || result.Removed != 1 || exists(s, id[4]) {
+		t.Fatalf("more recently read chain should survive eviction: %+v, %v", result, err)
+	}
+	if _, err := s.readSnapshot(id[3]); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -545,14 +641,13 @@ func TestPollingOneChangeAtATimeStaysSmall(t *testing.T) {
 	var input strings.Builder
 	const branches, polls = 400, 120
 	for i := 0; i < branches; i++ {
-		// Distinct values, as real heads are: SHAs hardly compress.
-		blob, err := s.Executor().Run(ctx, []string{"-c", "user.name=x", "-c", "user.email=x@x", "commit-tree", "-m", fmt.Sprint("branch ", i), seed.Head + "^{tree}"}, git.RunOptions{})
-		if err != nil {
-			t.Fatal(git.Failure(err))
-		}
-		fmt.Fprintf(&input, "create refs/heads/projects/apps/b-%04d/_b/main %s\n", i, strings.TrimSpace(string(blob)))
+		// Give each branch a distinct commit so the full snapshot has to
+		// store distinct SHAs. Import them in one Git process.
+		message := fmt.Sprintf("branch %d", i)
+		fmt.Fprintf(&input, "commit refs/heads/projects/apps/b-%04d/_b/main\ncommitter Bench <bench@example.com> 1 +0000\ndata %d\n%s\nfrom %s\n\n",
+			i, len(message), message, seed.Head)
 	}
-	if _, err := s.Executor().Run(ctx, []string{"update-ref", "-m", "clade create agent:bench", "--stdin"}, git.RunOptions{Stdin: strings.NewReader(input.String())}); err != nil {
+	if _, err := s.Executor().Run(ctx, []string{"fast-import", "--quiet"}, git.RunOptions{Stdin: strings.NewReader(input.String())}); err != nil {
 		t.Fatal(git.Failure(err))
 	}
 	first := newCursor(t, s)

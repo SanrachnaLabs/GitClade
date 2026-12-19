@@ -216,24 +216,24 @@ func TestPushBranchAndAs(t *testing.T) {
 	r := newPushRig(t)
 	_, fork := forkedProject(t, r.s)
 	remote, url := newRemote(t)
-	if _, err := r.s.CreateBranch(context.Background(), actorOptions("agent:builder-7"), fork.Project, "region-filter", BranchCreateOptions{}); err != nil {
+	if _, err := r.s.CreateBranch(context.Background(), actorOptions("agent:builder-7"), fork.Project, "refs/region-filter", BranchCreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	putFile(t, filepath.Join(r.s.BranchWorkspace(fork.Project, "region-filter"), "region.txt"), "r\n")
-	if _, err := r.s.Commit(context.Background(), actorOptions("agent:builder-7"), fork.Project, CommitOptions{Branch: "region-filter", Message: "Region"}); err != nil {
+	putFile(t, filepath.Join(r.s.BranchWorkspace(fork.Project, "refs/region-filter"), "region.txt"), "r\n")
+	if _, err := r.s.Commit(context.Background(), actorOptions("agent:builder-7"), fork.Project, CommitOptions{Branch: "refs/region-filter", Message: "Region"}); err != nil {
 		t.Fatal(err)
 	}
-	branchHead, _ := r.s.Executor().BranchHead(context.Background(), fork.Project, "region-filter")
+	branchHead, _ := r.s.Executor().BranchHead(context.Background(), fork.Project, "refs/region-filter")
 
-	result, err := r.push(t, fork.Project, PushOptions{Remote: url, Branch: "region-filter"})
-	if err != nil || result.As != "region-filter" || result.Branch != "region-filter" || result.Head != branchHead {
+	result, err := r.push(t, fork.Project, PushOptions{Remote: url, Branch: "refs/region-filter"})
+	if err != nil || result.As != "refs/region-filter" || result.Branch != "refs/region-filter" || result.Head != branchHead {
 		t.Fatalf("branch push = %+v, %v", result, err)
 	}
-	result, err = r.push(t, fork.Project, PushOptions{Remote: url, Branch: "region-filter", As: "release/v1"})
+	result, err = r.push(t, fork.Project, PushOptions{Remote: url, Branch: "refs/region-filter", As: "release/v1"})
 	if err != nil || result.As != "release/v1" || !result.FirstPush {
 		t.Fatalf("--as push = %+v, %v", result, err)
 	}
-	if refs := refsOf(t, remote); !strings.Contains(refs, "refs/heads/region-filter "+branchHead) || !strings.Contains(refs, "refs/heads/release/v1 "+branchHead) || strings.Count(refs, "\n") != 1 {
+	if refs := refsOf(t, remote); !strings.Contains(refs, "refs/heads/refs/region-filter "+branchHead) || !strings.Contains(refs, "refs/heads/release/v1 "+branchHead) || strings.Count(refs, "\n") != 1 {
 		t.Fatalf("remote refs = %q", refs)
 	}
 	if _, err := r.push(t, fork.Project, PushOptions{Remote: url, Branch: "nope"}); clierr.From(err).Code != clierr.BranchNotFound {

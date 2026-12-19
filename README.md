@@ -437,11 +437,11 @@ stops before the cut changes, so the next call continues with them and none is
 skipped. A poller can follow the cursor through any backlog.
 
 For a deploy service: poll, and for each line `clade export` the new commit
-(its `new` value) to a fresh folder. Keep the last cursor you handled. A
-cursor not used for 7 days stops working (`CURSOR_EXPIRED`), and so does the
-least recently used one if the saved states pass 256 MiB (they are stored as
-small deltas, so that takes a very busy store); start again with
-`clade changes` and use `clade list` once to catch up. A line with op
+(its `new` value) to a fresh folder. Keep the last cursor you handled.
+`CURSOR_EXPIRED` means the cursor's snapshot is unavailable. Maintenance
+removes snapshots unused for 7 days and evicts the least recently used
+snapshots when they exceed 256 MiB. Start again with `clade changes` and
+use `clade list` once to catch up. A line with op
 `external` means something other than `clade` moved the branch.
 
 ## Families of apps
@@ -695,8 +695,6 @@ Ideas, most of them written down in
 [`specs/roadmap/50-later.md`](specs/roadmap/50-later.md). None is scheduled,
 and each needs its own spec first:
 
-- **Backup and restore commands.** Today a backup is `git push --mirror` of
-  `clade ref --git-dir`, or a copy of the store folder.
 - **`clade propose`:** send a fork's fix up to its template as a branch to
   review, so it can reach every sibling through a rollout.
 - **Spotting shared changes:** `clade forks --common-changes`, to find the
@@ -707,12 +705,10 @@ and each needs its own spec first:
   against a `clade serve` from another machine. Only `clone`, `fetch` and
   `push` work over the network today.
 - **Plain `git clone https://…` without the `clade` binary.**
-- **Hosting for the docs site.**
 
 Dropped for now, with the specs kept in [`specs/roadmap/`](specs/roadmap/)
 for reference: a protected `main` (spec 40), symlinks inside an app (41), a
-commit-speed pass (42), and Linux/network-filesystem checks (43). Each of these
-is **not planned**.
+commit-speed pass (42), and Linux/network-filesystem checks (43).
 
 ## Requirements
 

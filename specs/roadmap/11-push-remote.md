@@ -38,7 +38,7 @@ clade push <project> --remote <url> [-b <branch>] [--as <remote-branch>]
   `@{`, a leading `.` or `.lock` ending on any part, no empty part, no trailing
   `/` or `.`), and also never a leading `-` (it would be read as an option),
   `HEAD`, `@`, or a full refname (`refs/…`). Anything else is
-  `INVALID_ARGUMENT` with a hint, before any process starts. The destination is
+  `INVALID_BRANCH_NAME` with a hint, before any process starts. The destination is
   always `refs/heads/<as>`. (The first draft reused clade's own grammar, which
   refused ordinary outside names such as `v1.2` or `Main`; the check is now
   `validate.RemoteBranchName`.)

@@ -568,12 +568,6 @@ func (v *verifier) snapshots(ctx context.Context, _ map[string]string, _ map[str
 	if err != nil {
 		return err
 	}
-	hasDependents := map[string]bool{}
-	for _, n := range nodes {
-		if n.parent != "" {
-			hasDependents[n.parent] = true
-		}
-	}
 	ids := make([]string, 0, len(nodes))
 	for id := range nodes {
 		ids = append(ids, id)
@@ -584,47 +578,21 @@ func (v *verifier) snapshots(ctx context.Context, _ map[string]string, _ map[str
 			return err
 		}
 		subject := ".store/changes/" + id + snapshotSuffix
-		data, err := os.ReadFile(v.s.snapshotPath(id))
-		if errors.Is(err, os.ErrNotExist) {
-			continue // maintain removed it
-		}
-		if err != nil {
-			return storeIOError("read change snapshot", subject, err)
-		}
 		if !cursorPattern.MatchString(id) {
 			v.add(IssueBadSnapshot, subject, "the name is not a 64-character cursor")
 			continue
 		}
-		expired := "; the cursor " + id + " will report CURSOR_EXPIRED"
-		base, body, isDelta, err := splitSnapshot(data)
-		switch {
-		case err != nil:
-			v.add(IssueBadSnapshot, subject, err.Error()+expired)
-		case !isDelta:
-			if _, err := ParseSnapshot(data, id); err != nil {
-				v.add(IssueBadSnapshot, subject, err.Error()+expired)
+		if _, err := v.s.loadSnapshot(id); err != nil {
+			var bad *snapshotError
+			if !errors.As(err, &bad) {
+				return err
 			}
-		default:
-			// Each delta is checked for form and for its base; the leaf of a
-			// chain is also rebuilt, which proves every link under it.
-			content, err := gunzipAll(body)
-			if err == nil {
-				_, err = parseDeltaLines(content)
-			}
-			switch {
-			case err != nil:
-				v.add(IssueBadSnapshot, subject, err.Error()+expired)
-			case nodes[base] == nil:
-				v.add(IssueBadSnapshot, subject, "its base snapshot "+base+" is gone"+expired)
-			case !hasDependents[id]:
-				if _, err := v.s.loadSnapshot(id); err != nil {
-					var bad *snapshotError
-					if !errors.As(err, &bad) {
-						return err
-					}
-					v.add(IssueBadSnapshot, subject, bad.msg+expired)
+			if bad.gone {
+				if _, err := os.Stat(v.s.snapshotPath(id)); errors.Is(err, os.ErrNotExist) {
+					continue // maintain removed the cursor during verification
 				}
 			}
+			v.add(IssueBadSnapshot, subject, bad.msg+"; the cursor "+id+" will report CURSOR_EXPIRED")
 		}
 	}
 	return nil

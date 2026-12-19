@@ -28,10 +28,9 @@ const (
 	maxChangesPatterns = 100
 	maxPatternBytes    = 1024
 	// SnapshotMaxAge is how long an unused snapshot is kept before maintain
-	// removes it; a snapshot in use is touched at most once an hour.
-	SnapshotMaxAge     = 7 * 24 * time.Hour
-	snapshotTouchAfter = time.Hour
-	snapshotSuffix     = ".snap"
+	// removes it.
+	SnapshotMaxAge = 7 * 24 * time.Hour
+	snapshotSuffix = ".snap"
 
 	headRefPrefix = "refs/heads/projects/"
 	// Reflog ops that this feed names itself.
@@ -99,9 +98,8 @@ func cursorExpired(cursor, reason string) error {
 
 var cursorPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// Changes answers "what changed since this cursor". It takes no lock and
-// writes at most one snapshot file under .store/changes (a delta against the
-// cursor's own snapshot when that is small, see feed_snapshots.go).
+// Changes answers "what changed since this cursor". It reads refs without
+// locking and may save one snapshot under .store/changes.
 func (s *Store) Changes(ctx context.Context, opts ChangesOptions) (ChangesResult, error) {
 	if err := validateChangesOptions(&opts); err != nil {
 		return ChangesResult{}, err

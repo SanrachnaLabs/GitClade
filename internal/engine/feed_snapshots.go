@@ -11,12 +11,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
 )
 
 // Change-feed snapshots (roadmap spec 12). A snapshot is the sorted list of
@@ -34,18 +36,18 @@ import (
 // decompressing anything; a full snapshot starts with gzip's magic bytes, and
 // every snapshot written before deltas existed is one.
 //
-// A cursor is read by following base links down to a full snapshot, applying
-// the deltas, and checking the SHA-256 of the result against the id. The id
-// check covers every link: a missing, damaged or swapped link can only make the
-// cursor expire, never give a wrong answer.
+// A cursor is read by following base links down to a full snapshot. We check
+// the full snapshot against its id, then apply and check each delta in turn.
+// A missing, damaged or swapped link expires every cursor that depends on it.
 
 const (
-	deltaHeaderPrefix = "#clade-delta "
-	deltaHeaderMax    = len(deltaHeaderPrefix) + 64 + 1
+	deltaHeaderPrefix   = "#clade-delta "
+	deltaHeaderMax      = len(deltaHeaderPrefix) + 64 + 1
+	snapshotLockTimeout = 30 * time.Second
 
 	// DefaultSnapshotChain is the longest chain of deltas above a full snapshot:
 	// a cursor is read with at most this many small files besides the full one.
-	DefaultSnapshotChain = 32
+	DefaultSnapshotChain = 8
 	// A state whose list is under this many bytes is always stored in full:
 	// a delta would save nothing worth a chain.
 	defaultMinDeltaFullBytes = 4096
@@ -77,7 +79,12 @@ func (s *Store) tuning() snapshotTuning {
 type feedState struct {
 	id    string
 	refs  []git.FeedRef
-	chain []string
+	chain []snapshotLink
+}
+
+type snapshotLink struct {
+	id   string
+	info os.FileInfo
 }
 
 func (sn *feedState) depth() int { return len(sn.chain) - 1 }
@@ -116,16 +123,24 @@ func sortedFeedRefs(refs []git.FeedRef) []git.FeedRef {
 // encodeSnapshot returns the sorted "<ref> <sha>" lines and their SHA-256,
 // which is the cursor.
 func encodeSnapshot(refs []git.FeedRef) (string, []byte) {
-	sorted := sortedFeedRefs(refs)
-	var content bytes.Buffer
-	for _, r := range sorted {
-		content.WriteString(r.Name)
-		content.WriteByte(' ')
-		content.WriteString(r.SHA)
-		content.WriteByte('\n')
+	content := appendSnapshotLines(nil, sortedFeedRefs(refs))
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:]), content
+}
+
+func appendSnapshotLines(content []byte, refs []git.FeedRef) []byte {
+	size := 0
+	for _, ref := range refs {
+		size += len(ref.Name) + len(ref.SHA) + 2
 	}
-	sum := sha256.Sum256(content.Bytes())
-	return hex.EncodeToString(sum[:]), content.Bytes()
+	content = slices.Grow(content, size)
+	for _, ref := range refs {
+		content = append(content, ref.Name...)
+		content = append(content, ' ')
+		content = append(content, ref.SHA...)
+		content = append(content, '\n')
+	}
+	return content
 }
 
 func gunzipAll(data []byte) ([]byte, error) {
@@ -133,6 +148,7 @@ func gunzipAll(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("not gzip: %w", err)
 	}
+	defer reader.Close()
 	content, err := io.ReadAll(reader)
 	if err != nil {
 		return nil, fmt.Errorf("bad gzip data: %w", err)
@@ -142,11 +158,12 @@ func gunzipAll(data []byte) ([]byte, error) {
 
 // parseFullLines reads the sorted "<ref> <sha>" lines of a full snapshot.
 func parseFullLines(content []byte) ([]git.FeedRef, error) {
-	var refs []git.FeedRef
 	if len(content) == 0 {
-		return refs, nil
+		return nil, nil
 	}
-	for _, line := range strings.Split(strings.TrimSuffix(string(content), "\n"), "\n") {
+	lines := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
+	refs := make([]git.FeedRef, 0, len(lines))
+	for _, line := range lines {
 		name, sha, found := strings.Cut(line, " ")
 		if !found || name == "" || !validFeedSHA(sha) {
 			return nil, fmt.Errorf("bad line %q", line)
@@ -214,7 +231,7 @@ func ParseSnapshot(data []byte, id string) ([]git.FeedRef, error) {
 	if err != nil {
 		return nil, err
 	}
-	if sum := sha256.Sum256(content); hex.EncodeToString(sum[:]) != id {
+	if !snapshotMatches(content, id) {
 		return nil, errors.New("content does not match its name")
 	}
 	return parseFullLines(content)
@@ -223,34 +240,56 @@ func ParseSnapshot(data []byte, id string) ([]git.FeedRef, error) {
 // loadSnapshot reads the state a cursor names, following delta links. It
 // touches nothing. The error is a *snapshotError, or a store I/O failure.
 func (s *Store) loadSnapshot(id string) (*feedState, error) {
-	maxChain := 2*s.tuning().maxChain + 2 // reads tolerate more than writes make
-	var chain []string
+	return s.loadSnapshotFrom(id, nil)
+}
+
+// loadSnapshotFrom can reuse a verified base. Callers supplying one must hold
+// the snapshot lock and have checked that all its files still match.
+func (s *Store) loadSnapshotFrom(id string, known *feedState) (*feedState, error) {
+	maxChain := s.tuning().maxChain
+	var chain []snapshotLink
 	var deltas [][]deltaOp // tip first
+	var refs []git.FeedRef
+	var content []byte
 	for cur := id; ; {
 		if len(chain) > maxChain {
 			return nil, &snapshotError{msg: fmt.Sprintf("its chain of deltas is longer than %d files", maxChain)}
 		}
+		if known != nil && cur == known.id {
+			chain = append(chain, known.chain...)
+			refs = known.refs
+			break
+		}
 		path := s.snapshotPath(cur)
-		data, err := os.ReadFile(path)
+		data, info, err := readSnapshotFile(path)
 		if errors.Is(err, os.ErrNotExist) {
 			if cur == id {
 				return nil, &snapshotError{gone: true, msg: "its snapshot is gone"}
 			}
 			return nil, &snapshotError{gone: true, msg: "it depends on the snapshot " + cur + ", which is gone"}
 		}
+		var damaged *snapshotError
+		if errors.As(err, &damaged) {
+			return nil, damaged
+		}
 		if err != nil {
 			return nil, storeIOError("read change snapshot", path, err)
 		}
-		chain = append(chain, cur)
+		chain = append(chain, snapshotLink{id: cur, info: info})
 		base, body, isDelta, err := splitSnapshot(data)
 		if err != nil {
 			return nil, &snapshotError{msg: err.Error()}
 		}
-		content, err := gunzipAll(body)
+		content, err = gunzipAll(body)
 		if err != nil {
 			return nil, &snapshotError{msg: err.Error()}
 		}
 		if isDelta {
+			for _, link := range chain {
+				if link.id == base {
+					return nil, &snapshotError{msg: "the snapshot chain loops at " + base}
+				}
+			}
 			ops, err := parseDeltaLines(content)
 			if err != nil {
 				return nil, &snapshotError{msg: err.Error()}
@@ -259,46 +298,58 @@ func (s *Store) loadSnapshot(id string) (*feedState, error) {
 			cur = base
 			continue
 		}
-		refs, err := parseFullLines(content)
+		if !snapshotMatches(content, cur) {
+			return nil, &snapshotError{msg: "snapshot " + cur + " content does not match its name"}
+		}
+		refs, err = parseFullLines(content)
 		if err != nil {
 			return nil, &snapshotError{msg: err.Error()}
 		}
-		if len(deltas) == 0 {
-			if sum := sha256.Sum256(content); hex.EncodeToString(sum[:]) != id {
-				return nil, &snapshotError{msg: "content does not match its name"}
-			}
-			return &feedState{id: id, refs: refs, chain: chain}, nil
-		}
-		refs = applyDeltas(refs, deltas)
-		if rebuilt, _ := encodeSnapshot(refs); rebuilt != id {
-			return nil, &snapshotError{msg: "the state rebuilt from its chain of deltas does not match its name"}
-		}
-		return &feedState{id: id, refs: refs, chain: chain}, nil
+		break
 	}
-}
-
-// applyDeltas applies deltas, given newest first, to the sorted refs of the
-// full snapshot under them.
-func applyDeltas(base []git.FeedRef, deltas [][]deltaOp) []git.FeedRef {
-	if len(deltas) == 1 {
-		return mergeOps(base, deltas[0])
+	if len(chain)-1 > maxChain {
+		return nil, &snapshotError{msg: fmt.Sprintf("its chain of deltas is longer than %d files", maxChain)}
 	}
-	overlay := map[string]string{}
+	var merged [2][]git.FeedRef
 	for i := len(deltas) - 1; i >= 0; i-- {
-		for _, op := range deltas[i] {
-			overlay[op.name] = op.sha
+		merged[i%2] = mergeOps(merged[i%2][:0], refs, deltas[i])
+		refs = merged[i%2]
+		content = appendSnapshotLines(content[:0], refs)
+		if !snapshotMatches(content, chain[i].id) {
+			return nil, &snapshotError{msg: "snapshot " + chain[i].id + " rebuilt from its delta does not match its name"}
 		}
 	}
-	ops := make([]deltaOp, 0, len(overlay))
-	for name, sha := range overlay {
-		ops = append(ops, deltaOp{name, sha})
-	}
-	sort.Slice(ops, func(i, j int) bool { return ops[i].name < ops[j].name })
-	return mergeOps(base, ops)
+	return &feedState{id: id, refs: refs, chain: chain}, nil
 }
 
-func mergeOps(base []git.FeedRef, ops []deltaOp) []git.FeedRef {
-	out := make([]git.FeedRef, 0, len(base)+len(ops))
+func readSnapshotFile(path string) ([]byte, os.FileInfo, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, &snapshotError{msg: path + " is not a regular file"}
+	}
+	data, err := io.ReadAll(file)
+	return data, info, err
+}
+
+func snapshotMatches(content []byte, id string) bool {
+	sum := sha256.Sum256(content)
+	var encoded [sha256.Size * 2]byte
+	hex.Encode(encoded[:], sum[:])
+	return string(encoded[:]) == id
+}
+
+func mergeOps(out, base []git.FeedRef, ops []deltaOp) []git.FeedRef {
+	if cap(out) < len(base) {
+		out = make([]git.FeedRef, 0, len(base)+len(ops))
+	}
 	i, j := 0, 0
 	for i < len(base) || j < len(ops) {
 		switch {
@@ -321,8 +372,8 @@ func mergeOps(base []git.FeedRef, ops []deltaOp) []git.FeedRef {
 	return out
 }
 
-// readSnapshot loads the state a --since cursor names and marks every file it
-// stands on as in use. A snapshot that is gone or damaged is CURSOR_EXPIRED.
+// readSnapshot loads the state a --since cursor names and marks it as used.
+// Maintenance carries that timestamp through its dependencies.
 func (s *Store) readSnapshot(id string) (*feedState, error) {
 	sn, err := s.loadSnapshot(id)
 	var bad *snapshotError
@@ -337,21 +388,15 @@ func (s *Store) readSnapshot(id string) (*feedState, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, link := range sn.chain {
-		s.touchSnapshot(link)
-	}
+	s.touchSnapshot(id)
 	return sn, nil
 }
 
-// touchSnapshot marks a snapshot as in use, so maintain's seven days count
-// from the last poll that used it and a quiet store can't lose its cursor.
-// It writes at most once an hour; a failure only shortens the cursor's life.
+// touchSnapshot records last use for age and LRU eviction. Updating only the
+// cursor file is enough: its timestamp protects every base it depends on.
 func (s *Store) touchSnapshot(id string) {
-	path := s.snapshotPath(id)
-	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > snapshotTouchAfter {
-		now := time.Now()
-		_ = os.Chtimes(path, now, now)
-	}
+	now := time.Now()
+	_ = os.Chtimes(s.snapshotPath(id), now, now)
 }
 
 // snapshotBase reads only the header of a snapshot file: the base it names
@@ -374,53 +419,61 @@ func snapshotBase(path string) (string, error) {
 	return base, nil
 }
 
-// saveSnapshot stores the state unless a usable file for it exists. refs and
-// content are the state and its encoding (from encodeSnapshot); base is the
-// state the poll started from, which the file is stored against when that is
-// worth it. It reports whether a full snapshot was written.
+// saveSnapshot returns once the id names a usable snapshot. Writers and
+// eviction share a lock so a writer cannot add a child to a base being pruned
+// or create a cycle by reusing a cursor that disappeared during the poll.
 func (s *Store) saveSnapshot(ctx context.Context, id string, content []byte, refs []git.FeedRef, base *feedState) error {
-	path := s.snapshotPath(id)
-	if info, err := os.Stat(path); err == nil {
-		usable := true
-		if parent, err := snapshotBase(path); err == nil && parent != "" {
-			_, statErr := os.Stat(s.snapshotPath(parent))
-			usable = statErr == nil
-		}
-		if usable {
-			if time.Since(info.ModTime()) > snapshotTouchAfter {
-				now := time.Now()
-				if err := os.Chtimes(path, now, now); errors.Is(err, os.ErrNotExist) {
-					usable = false // maintain removed it just now
-				}
-			}
-			if usable {
-				return nil
-			}
-		}
+	if base != nil && id == base.id && s.snapshotChainCurrent(base) {
+		return nil // readSnapshot already validated and refreshed the chain
 	}
+
+	held, err := lock.Acquire(ctx, lock.SnapshotsPath(s.Root), lock.Exclusive, snapshotLockTimeout)
+	if err != nil {
+		return err
+	}
+	defer held.Release()
+
+	var current *feedState
+	if base != nil && s.snapshotChainCurrent(base) {
+		current = base
+	}
+	_, err = s.loadSnapshotFrom(id, current)
+	if err == nil {
+		s.touchSnapshot(id)
+		return nil
+	}
+	var unusable *snapshotError
+	if !errors.As(err, &unusable) {
+		return err
+	}
+
 	tune := s.tuning()
 	header, body := "", content
-	if base != nil && base.depth() < tune.maxChain && len(content) >= tune.minFullBytes {
-		if _, err := os.Stat(s.snapshotPath(base.id)); err == nil {
-			ops := encodeDelta(base.refs, sortedFeedRefs(refs))
-			if len(ops)*100 <= len(content)*deltaMaxPercent {
-				header, body = deltaHeaderPrefix+base.id+"\n", ops
-			}
+	// Recheck the complete base while eviction is excluded. A broken existing
+	// snapshot is repaired in full so its former descendants cannot form a cycle.
+	if unusable.gone && current != nil && current.depth() < tune.maxChain && len(content) >= tune.minFullBytes {
+		ops := encodeDelta(current.refs, sortedFeedRefs(refs))
+		if len(ops)*100 <= len(content)*deltaMaxPercent {
+			header, body = deltaHeaderPrefix+current.id+"\n", ops
 		}
 	}
-	if err := s.writeSnapshot(path, header, body); err != nil {
+	if err := s.writeSnapshot(s.snapshotPath(id), header, body); err != nil {
 		return err
 	}
 	if header == "" {
-		// A full snapshot is the moment the folder may have grown past its cap;
-		// look at it now rather than only at maintain. Never at the new cursor.
-		keep := []string{id}
-		if base != nil {
-			keep = append(keep, base.chain...)
-		}
-		s.enforceSnapshotCap(ctx, keep)
+		s.enforceSnapshotCap(ctx, id)
 	}
 	return nil
+}
+
+func (s *Store) snapshotChainCurrent(state *feedState) bool {
+	for _, link := range state.chain {
+		info, err := os.Stat(s.snapshotPath(link.id))
+		if err != nil || !os.SameFile(link.info, info) || link.info.Size() != info.Size() {
+			return false
+		}
+	}
+	return true
 }
 
 func encodeDelta(old, now []git.FeedRef) []byte {
@@ -538,7 +591,7 @@ func (s *Store) scanSnapshots(ctx context.Context) (map[string]*snapshotNode, in
 	}
 	// Walk each delta's chain upward; the guard keeps a loop in damaged files
 	// from running forever.
-	walk := 2*s.tuning().maxChain + 2
+	walk := s.tuning().maxChain
 	for _, n := range nodes {
 		steps := 0
 		for p := nodes[n.parent]; p != nil && steps < walk; p = nodes[p.parent] {
@@ -558,64 +611,34 @@ type snapshotPrune struct {
 	Bytes   int64
 }
 
-// pruneSnapshots removes snapshots last used before cutoff (a zero cutoff
-// removes none by age), then the least recently used until the folder is within
-// capBytes (zero or less: no cap). A base stays as long as anything standing on
-// it does, and ids in keep (and what they stand on) are never removed.
-func (s *Store) pruneSnapshots(ctx context.Context, cutoff time.Time, capBytes int64, keep []string) (snapshotPrune, error) {
-	nodes, total, err := s.scanSnapshots(ctx)
-	if err != nil || len(nodes) == 0 {
+// pruneSnapshots serializes eviction with writers. The lock is limited to
+// snapshot files; it is never held while running Git.
+func (s *Store) pruneSnapshots(ctx context.Context, cutoff time.Time, capBytes int64) (snapshotPrune, error) {
+	held, err := lock.Acquire(ctx, lock.SnapshotsPath(s.Root), lock.Exclusive, snapshotLockTimeout)
+	if err != nil {
 		return snapshotPrune{}, err
 	}
-	protected := map[string]bool{}
-	for _, id := range keep {
-		for steps := 0; id != "" && !protected[id] && steps < 2*s.tuning().maxChain+2; steps++ {
-			protected[id] = true
-			if n := nodes[id]; n != nil {
-				id = n.parent
-			} else {
-				break
-			}
-		}
+	defer held.Release()
+	return s.pruneSnapshotFiles(ctx, cutoff, capBytes, "")
+}
+
+// pruneSnapshotFiles removes idle snapshots and then the least recently used
+// until the folder is within capBytes. The only protected file is the freshly
+// written full snapshot, if there is one.
+func (s *Store) pruneSnapshotFiles(ctx context.Context, cutoff time.Time, capBytes int64, keep string) (snapshotPrune, error) {
+	nodes, total, err := s.scanSnapshots(ctx)
+	if err != nil || len(nodes) == 0 || cutoff.IsZero() && (capBytes <= 0 || total <= capBytes) {
+		return snapshotPrune{}, err
 	}
-	var result snapshotPrune
-	remove := func(n *snapshotNode) error {
-		path := s.snapshotPath(n.id)
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return storeIOError("remove change snapshot", path, err)
-		}
-		result.Removed++
-		result.Bytes += n.size
-		total -= n.size
-		delete(nodes, n.id)
-		return nil
-	}
-	var rest []*snapshotNode
+
+	order := make([]*snapshotNode, 0, len(nodes))
 	for _, n := range nodes {
-		if !cutoff.IsZero() && n.used.Before(cutoff) && !protected[n.id] {
-			continue
-		}
-		rest = append(rest, n)
+		order = append(order, n)
 	}
-	if !cutoff.IsZero() {
-		for _, n := range nodes {
-			if n.used.Before(cutoff) && !protected[n.id] {
-				if err := ctx.Err(); err != nil {
-					return result, err
-				}
-				if err := remove(n); err != nil {
-					return result, err
-				}
-			}
-		}
-	}
-	if capBytes <= 0 || total <= capBytes {
-		return result, nil
-	}
-	// Least recently used first; among equals the dependents go before their
-	// bases, which is what keeps every remaining delta readable.
-	sort.Slice(rest, func(i, j int) bool {
-		a, b := rest[i], rest[j]
+	// A dependent's use counts toward its base's use. When tied, remove
+	// dependents first, even if the pass is canceled partway through.
+	sort.Slice(order, func(i, j int) bool {
+		a, b := order[i], order[j]
 		if !a.used.Equal(b.used) {
 			return a.used.Before(b.used)
 		}
@@ -624,19 +647,24 @@ func (s *Store) pruneSnapshots(ctx context.Context, cutoff time.Time, capBytes i
 		}
 		return a.id < b.id
 	})
-	for _, n := range rest {
-		if total <= capBytes {
+	var result snapshotPrune
+	for _, n := range order {
+		if (cutoff.IsZero() || !n.used.Before(cutoff)) && (capBytes <= 0 || total <= capBytes) {
 			break
 		}
-		if protected[n.id] || nodes[n.id] == nil {
+		if n.id == keep {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		if err := remove(n); err != nil {
-			return result, err
+		path := s.snapshotPath(n.id)
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return result, storeIOError("remove change snapshot", path, err)
 		}
+		result.Removed++
+		result.Bytes += n.size
+		total -= n.size
 	}
 	return result, nil
 }
@@ -644,8 +672,11 @@ func (s *Store) pruneSnapshots(ctx context.Context, cutoff time.Time, capBytes i
 // enforceSnapshotCap is the cheap check a write makes after storing a full
 // snapshot: sum the folder, and evict only if it is over the cap. Best effort:
 // maintain is the backstop, so errors are dropped.
-func (s *Store) enforceSnapshotCap(ctx context.Context, keep []string) {
+func (s *Store) enforceSnapshotCap(ctx context.Context, keep string) {
 	capBytes := s.tuning().capBytes
+	if capBytes <= 0 {
+		return
+	}
 	entries, err := os.ReadDir(s.changesDir())
 	if err != nil {
 		return
@@ -657,6 +688,6 @@ func (s *Store) enforceSnapshotCap(ctx context.Context, keep []string) {
 		}
 	}
 	if total > capBytes {
-		_, _ = s.pruneSnapshots(ctx, time.Time{}, capBytes, keep)
+		_, _ = s.pruneSnapshotFiles(ctx, time.Time{}, capBytes, keep)
 	}
 }
