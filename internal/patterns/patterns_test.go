@@ -451,3 +451,36 @@ func TestEligibleAllMatchesEligible(t *testing.T) {
 		t.Fatalf("invalid ID = %v", err)
 	}
 }
+
+func TestSelectUsesTheCallersRules(t *testing.T) {
+	store := newStore(t, "apps/*/\n") // .cladeprojects plays no part
+	ids := []string{"apps/sales", "apps/hr", "templates/react", "f1/a/deep", "apps/x/inner"}
+	for _, tc := range []struct {
+		rules []string
+		want  []bool
+	}{
+		{[]string{"apps/*"}, []bool{true, true, false, false, true}}, // a matched folder takes its children
+		{[]string{"apps/*", "!apps/hr"}, []bool{true, false, false, false, true}},
+		{[]string{"templates/*", "apps/hr"}, []bool{false, true, true, false, false}},
+		{[]string{"deep"}, []bool{false, false, false, true, false}}, // no slash: any depth
+		{[]string{"/f1/"}, []bool{false, false, false, true, false}},
+		{[]string{"nothing"}, []bool{false, false, false, false, false}},
+		{nil, []bool{false, false, false, false, false}},
+	} {
+		got, err := Select(context.Background(), store, tc.rules, ids)
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("Select(%q) = %v, %v; want %v", tc.rules, got, err, tc.want)
+		}
+	}
+	if got, err := Select(context.Background(), store, []string{"apps/*"}, nil); err != nil || got != nil {
+		t.Fatalf("no ids = %v, %v", got, err)
+	}
+	if _, err := Select(context.Background(), store, []string{"apps/*"}, []string{"Bad ID"}); err == nil {
+		t.Fatal("invalid ID accepted")
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Select(cancelled, store, []string{"apps/*"}, ids); err == nil {
+		t.Fatal("cancelled context ignored")
+	}
+}

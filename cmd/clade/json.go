@@ -403,7 +403,9 @@ type maintainJSON struct {
 	After        objectsJSON `json:"after"`
 	TrashRemoved int         `json:"trash_removed"`
 	TmpRemoved   int         `json:"tmp_removed"`
-	DurationMS   int64       `json:"duration_ms"`
+	// SnapshotsRemoved counts change-feed snapshots expired by maintain.
+	SnapshotsRemoved int   `json:"snapshots_removed"`
+	DurationMS       int64 `json:"duration_ms"`
 }
 
 type exportJSON struct {

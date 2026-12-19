@@ -34,6 +34,7 @@ const (
 	IssueOrphanProjectDir   = "orphan_project_dir"
 	IssueStaleMergeState    = "stale_merge_state"
 	IssueCorruptIndex       = "corrupt_index"
+	IssueBadSnapshot        = "bad_snapshot"
 	IssueStaleRefLock       = "stale_ref_lock"
 	IssueNestedProjects     = "nested_projects"
 	IssueProjectExcluded    = "project_excluded"
@@ -46,7 +47,7 @@ var issueSeverity = map[string]string{
 	IssueMissingWorkspace: SeverityError, IssueStaleRefLock: SeverityError, IssueNestedProjects: SeverityError,
 	IssueInvalidPatternFile: SeverityError, IssueFsck: SeverityError,
 	IssueOrphanWorkspace: SeverityWarning, IssueOrphanProjectDir: SeverityWarning,
-	IssueStaleMergeState: SeverityWarning, IssueCorruptIndex: SeverityWarning,
+	IssueStaleMergeState: SeverityWarning, IssueCorruptIndex: SeverityWarning, IssueBadSnapshot: SeverityWarning,
 	IssueProjectExcluded: SeverityInfo, IssueUntrackedCandidate: SeverityInfo,
 }
 
@@ -113,7 +114,7 @@ func (s *Store) Verify(ctx context.Context, full bool) (VerifyResult, error) {
 		}
 	}
 	steps := []func(context.Context, map[string]string, map[string]bool) error{
-		v.nestedProjects, v.workspaces, v.orphanWorkspaces, v.layout, v.mergeStates, v.indexes, v.refLocks,
+		v.nestedProjects, v.workspaces, v.orphanWorkspaces, v.layout, v.mergeStates, v.indexes, v.snapshots, v.refLocks,
 	}
 	for _, step := range steps {
 		if err := step(ctx, live, projects); err != nil {
@@ -556,6 +557,41 @@ func indexProblem(data []byte, format string) string {
 		return "index cache checksum does not match"
 	}
 	return ""
+}
+
+// snapshots checks the change feed's cursors: each .snap file must parse and
+// match its name. A bad one only costs its consumers a CURSOR_EXPIRED.
+func (v *verifier) snapshots(ctx context.Context, _ map[string]string, _ map[string]bool) error {
+	entries, err := os.ReadDir(v.s.changesDir())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return storeIOError("read change snapshots", v.s.changesDir(), err)
+	}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		id, ok := strings.CutSuffix(entry.Name(), snapshotSuffix)
+		if !ok || entry.IsDir() {
+			continue
+		}
+		subject := ".store/changes/" + entry.Name()
+		data, err := os.ReadFile(filepath.Join(v.s.changesDir(), entry.Name()))
+		if errors.Is(err, os.ErrNotExist) {
+			continue // maintain removed it
+		}
+		if err != nil {
+			return storeIOError("read change snapshot", subject, err)
+		}
+		if !cursorPattern.MatchString(id) {
+			v.add(IssueBadSnapshot, subject, "the name is not a 64-character cursor")
+		} else if _, err := ParseSnapshot(data, id); err != nil {
+			v.add(IssueBadSnapshot, subject, err.Error()+"; the cursor "+id+" will report CURSOR_EXPIRED")
+		}
+	}
+	return nil
 }
 
 func (v *verifier) refLocks(context.Context, map[string]string, map[string]bool) error {

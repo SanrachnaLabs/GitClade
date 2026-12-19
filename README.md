@@ -219,6 +219,7 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade maintain` | Repack and compress the store now (`--full` for maximum compression). Also runs automatically. |
 | `clade stats` | Show the store's size: apps, branches, objects, packs, workspaces and trash. Suggests when to run `maintain`. |
 | `clade verify` | Check the store for problems (missing or orphan workspaces, stale merge states or locks, broken index caches, folders that look like apps). Exits 1 on any error, so a nightly job can alert on it; `--full` also runs `git fsck`. |
+| `clade changes` | Print which apps changed since a cursor, so a service can poll for new work (`--since`, `--project`, `--all-branches`, `--limit`, `--wait`). |
 | `clade version` | Show the installed version (also `clade --version`). |
 
 `clade help <command>` (or `--help`) shows every flag with examples. Add
@@ -253,6 +254,39 @@ git fetch "$(clade ref --git-dir)" "$(clade ref apps/sales-dash):refs/heads/main
 
 Note that `git archive` applies `.gitattributes` (`export-ignore`); `clade export`
 does not, so its output always equals the commit.
+
+## Knowing when something changed
+
+A deploy service needs to know when an app's `main` moves. `clade changes`
+answers "what changed since I last asked?" without hooks:
+
+```bash
+CURSOR=$(clade changes | sed 's/^cursor: //')          # the starting point
+clade changes --since "$CURSOR" --project 'apps/*' --wait 30s
+```
+
+```text
+2026-12-11T09:14:52Z  apps/sales-dash  main  5d0e7b19c2aa..c4d1e2f3a4b5  commit  agent:builder-7
+2026-12-11T09:15:03Z  apps/hr-portal   main  a81c03f2e9d1..0c9d2e4f1a7b  merge   user:sahil
+cursor: 8f2c0d1e9a7b4c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5
+```
+
+It prints one line per changed `main` (add `--all-branches` for the rest),
+oldest first, who did it and what the operation was, then the cursor to use
+next time. `--wait` holds the call open (up to 5 minutes) until something
+changes, so a service can long-poll. Every change is read from the store's
+refs, so none can be missed, even if a command was killed halfway. A poll with
+nothing new returns the same cursor and writes nothing, and is fast even with
+10,000 branches. Each `--json` line has the old and new commit, and every
+update in between. `--limit` (default 1000) cuts a long list; the cursor then
+stops before the cut changes, so the next call continues with them and none is
+skipped. A poller can follow the cursor through any backlog.
+
+For a deploy service: poll, and for each line `clade export` the new commit
+(its `new` value) to a fresh folder. Keep the last cursor you handled. A
+cursor not used for 7 days stops working (`CURSOR_EXPIRED`); start again with
+`clade changes` and use `clade list` once to catch up. A line with op
+`external` means something other than `clade` moved the branch.
 
 ## Choosing which folders are apps
 

@@ -1,0 +1,3 @@
+error: CURSOR_EXPIRED: the cursor 0000000000000000000000000000000000000000000000000000000000000000 is unknown or expired: its snapshot is gone
+hint: Start again; this prints a new cursor: clade changes
+hint: Catch up once with: clade list

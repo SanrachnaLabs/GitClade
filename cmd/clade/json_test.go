@@ -118,6 +118,9 @@ func TestJSONEveryCommand(t *testing.T) {
 	if code != 0 || stderr != "" || len(maintain) != 1 || maintain[0]["mode"] != "default" || maintain[0]["after"] == nil {
 		t.Fatalf("maintain = %d, %q, %q", code, out, stderr)
 	}
+	if maintain[0]["snapshots_removed"] != float64(0) {
+		t.Fatalf("maintain snapshots_removed = %v", maintain[0]["snapshots_removed"])
+	}
 	covered["maintain"] = true
 	// Object and byte counts depend on the git version, so check stats' shape only.
 	code, out, stderr = run("--json", "stats")
@@ -139,6 +142,31 @@ func TestJSONEveryCommand(t *testing.T) {
 	covered["export"] = true
 	check("ref", 0, "ref", p)
 	check("ref-git-dir", 0, "ref", "--git-dir")
+
+	// The feed's times are the clock of git's reflog, so they are masked.
+	code, out, stderr = run("--json", "changes")
+	fresh := jsonLines(t, out)
+	if code != 0 || stderr != "" || len(fresh) != 1 || len(fresh[0]["cursor"].(string)) != 64 || fresh[0]["omitted"] != nil {
+		t.Fatalf("changes = %d, %q, %q", code, out, stderr)
+	}
+	cliFile(t, root, p+"/src/App.tsx", "one\nFEED\nthree\n")
+	if code, _, stderr := run("commit", p, "-m", "Feed"); code != 0 {
+		t.Fatal(stderr)
+	}
+	if code, _, stderr := run("create", "apps/feed-new"); code != 0 {
+		t.Fatal(stderr)
+	}
+	code, out, stderr = run("--json", "changes", "--since", fresh[0]["cursor"].(string), "--all-branches")
+	feed := jsonLines(t, out)
+	if code != 0 || stderr != "" || len(feed) != 3 || len(feed[0]["updates"].([]any)) != 1 || len(feed[1]["updates"].([]any)) != 1 {
+		t.Fatalf("changes --since = %d, %q, %q", code, out, stderr)
+	}
+	ops := map[any]bool{feed[0]["op"]: true, feed[1]["op"]: true}
+	if !ops["commit"] || !ops["create"] {
+		t.Fatalf("ops = %v", ops)
+	}
+	golden(t, "json/changes", sortedFeed(strings.ReplaceAll(timeField.ReplaceAllString(out, `"time":"<TIME>"`), root, "<ROOT>")))
+	covered["changes"] = true
 
 	for _, cmd := range commandTable() {
 		if !covered[cmd.name] {

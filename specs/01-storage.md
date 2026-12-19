@@ -16,6 +16,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache, §7)
 │   ├── merges/<project>/_b/<branch>.json     # merge-in-progress state (02, `clade merge`)
 │   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why (§6)
+│   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor (02, `clade changes`); created on first use
 │   ├── locks/_create.lock              # project creation/deletion lock
 │   ├── locks/_maintenance.lock
 │   ├── locks/<project>/_p.lock         # project lock
@@ -210,7 +211,14 @@ conformance tests (06 §3).
 - Every ref update passes `-m "clade <op> <kind>:<id>"` and the
   repo sets `core.logAllRefUpdates=always`. Ref-only operations, such as
   creating a branch or a fast-forward merge, are therefore audited in the
-  reflog.
+  reflog. The ops are `create`, `fork`, `commit`, `restore`, `merge`,
+  `branch-create`, `delete` and `undelete`, and the id is the actor
+  (`agent:builder-7`). `clade changes` reads these messages.
+- Under reftable, **deleting a ref also drops its reflog**. A deleted
+  branch therefore leaves no log of its own; its record is the tombstone
+  ref created in the same transaction, whose reflog holds
+  `clade delete <actor>`. `undelete` creates the branch ref again, with a
+  new reflog starting at `clade undelete <actor>`.
 
 ## 4. Identifier and input validation
 

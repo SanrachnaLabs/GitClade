@@ -63,6 +63,9 @@ const (
 
 	// ExportTargetExists is export refusing to write over an existing path.
 	ExportTargetExists Code = "EXPORT_TARGET_EXISTS"
+
+	// CursorExpired is changes given a cursor whose snapshot is gone.
+	CursorExpired Code = "CURSOR_EXPIRED"
 )
 
 // Error is safe to print. Cause is retained for errors.Is/As, never printed.
