@@ -1,0 +1,118 @@
+---
+title: Install
+description: Install the clade command-line tool on Linux or macOS, with the git-remote-clade helper that plain git needs.
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+`clade` is one static binary. It needs **Git 2.45 or newer** at run time and nothing else. It runs on Linux and macOS (amd64 and arm64), with the store on a local disk. On Windows, use WSL2.
+
+```bash
+git --version     # must be 2.45 or newer
+```
+
+GitClade relies on Git's `reftable` ref format and on `merge-tree --write-tree`, which arrived in Git 2.45. `clade init` fails with `GIT_UNSUPPORTED` on an older Git.
+
+## Install
+
+<Tabs>
+<TabItem label="Install script">
+
+```bash
+curl -fsSL https://github.com/SanrachnaLabs/GitClade/releases/latest/download/install.sh | sh
+```
+
+The script:
+
+1. Picks the right build for your OS and CPU.
+2. Downloads the archive and `checksums.txt` from the latest release.
+3. **Stops on a checksum mismatch.**
+4. Installs `clade` into `/usr/local/bin` if that is writable, otherwise `~/.local/bin`, plus a `git-remote-clade` link next to it.
+5. Prints the installed version, a `PATH` hint if the folder is not on your `PATH`, and a warning if Git is missing or older than 2.45.
+
+It never runs `sudo`. Two variables change its behaviour:
+
+| Variable | Meaning |
+|---|---|
+| `CLADE_VERSION` | Release tag to install, for example `v0.1.0`. Default: the latest release. |
+| `CLADE_INSTALL_DIR` | Folder to install into. |
+
+```bash
+curl -fsSL https://github.com/SanrachnaLabs/GitClade/releases/latest/download/install.sh \
+  | CLADE_VERSION=v0.1.0 CLADE_INSTALL_DIR="$HOME/bin" sh
+```
+
+</TabItem>
+<TabItem label="Release archive">
+
+Download an archive from the [releases page](https://github.com/SanrachnaLabs/GitClade/releases) yourself. Archive names do not contain the version:
+
+| OS | CPU | Archive |
+|---|---|---|
+| Linux | amd64 | `clade_linux_amd64.tar.gz` |
+| Linux | arm64 | `clade_linux_arm64.tar.gz` |
+| macOS | amd64 (Intel) | `clade_darwin_amd64.tar.gz` |
+| macOS | arm64 (Apple Silicon) | `clade_darwin_arm64.tar.gz` |
+
+Each archive holds `clade`, `git-remote-clade`, `README.md` and `LICENSE`. Check it against `checksums.txt`, unpack it, and put both programs in a folder on your `PATH`.
+
+Releases carry signed build provenance. To check that a download came from this repository's release workflow:
+
+```bash
+gh attestation verify clade_linux_amd64.tar.gz --repo SanrachnaLabs/GitClade
+```
+
+</TabItem>
+<TabItem label="go install">
+
+```bash
+go install github.com/SanrachnaLabs/GitClade/cmd/clade@latest
+```
+
+This installs `clade` only. Add the helper yourself (see below).
+
+</TabItem>
+<TabItem label="From source">
+
+Needs Go 1.21 or newer.
+
+```bash
+git clone https://github.com/SanrachnaLabs/GitClade
+cd GitClade
+go build -o clade ./cmd/clade
+```
+
+Then add the helper yourself (see below).
+
+</TabItem>
+</Tabs>
+
+<Aside type="note">
+The release pipeline is built, but check the releases page for the first published tag. Until a release exists, build from source.
+</Aside>
+
+## The `git-remote-clade` helper
+
+`clade clone` and `git push` to a `clade::` remote work through a helper program that git looks for by name: `git-remote-clade`. It is the `clade` binary itself, started under that name. The install script and the release archives provide it. If you copied `clade` by hand or used `go install`, link it:
+
+```bash
+ln -s clade "$(dirname "$(command -v clade)")/git-remote-clade"
+```
+
+git must find it next to `clade` or on your `PATH`. If it is missing, `clade clone` fails with `GIT_FAILED` and tells you to reinstall.
+
+## Check the install
+
+```bash
+clade version
+```
+
+```text
+clade 0.1.0 (commit abc1234, built 2026-12-12)
+```
+
+A build made from source without a tag prints `dev` (or the module version) in place of `0.1.0`. `clade --version` prints the same line. Include it in bug reports.
+
+## Next
+
+[Run the quick start](/start/quick-start/) to create a store and your first app.

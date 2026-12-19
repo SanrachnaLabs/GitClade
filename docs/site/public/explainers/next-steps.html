@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitClade next steps</title>
+<meta name="claude:search" content="A visual explainer of the GitClade versioning tool: what is built today, how per-app branches work, and a proposal where each app looks like a normal git repo to agents while the store supplies inherited history from templates. It has diagrams, terminal mockups, a step-by-step template update simulator and a list of open decisions. Similar to a design proposal or architecture one-pager.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0d2d4e;--term:#061a2e;--ink:#fff;--mute:#a9c1d9;--dim:#6f8aa6;--sky:#8fd3ff;--pink:#ff5c8a;--line:rgba(143,211,255,.24)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,-apple-system,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.alt{background:var(--bg2)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-weight:300;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 16px;max-width:20ch}
+h2{font-weight:300;font-size:clamp(28px,3.6vw,40px);line-height:1.1;margin:0 0 12px;max-width:26ch}
+h3{font-weight:600;font-size:18px;line-height:1.3;margin:0 0 6px}
+p{max-width:68ch;color:var(--mute);margin:0 0 14px}
+p strong,li strong{color:var(--ink);font-weight:600}
+.lede{font-size:18px}
+a{color:var(--sky)}
+code{font:0.92em "JetBrains Mono",ui-monospace,monospace;color:var(--sky);overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+nav.scroll{display:flex;gap:8px;margin-top:22px;padding-bottom:4px}
+nav a{flex:none;color:var(--sky);text-decoration:none;padding:10px 16px;border:1px solid var(--line);border-radius:999px;font-size:15px}
+nav a:hover,nav a:focus-visible{background:rgba(143,211,255,.12);outline:none}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:28px;align-items:start}
+.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px}
+.hero{margin-top:clamp(24px,3vw,40px)}
+.term{background:var(--term);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.term .bar{display:flex;gap:6px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px;color:var(--dim);align-items:center}
+.term .bar i{width:10px;height:10px;border-radius:50%;background:#24425f;flex:none}
+.term .bar span{margin-left:8px}
+.term pre{margin:0;padding:14px 16px;font:13px/1.65 "JetBrains Mono",ui-monospace,monospace;color:#dbe7f3;overflow-x:auto}
+.c{color:var(--sky)}.p{color:var(--pink)}.d{color:var(--dim)}.b{font-weight:600;color:#fff}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:68ch}
+svg{display:block;width:100%;height:auto}
+.wide{overflow-x:auto}.wide svg{min-width:560px}
+.note{font-size:13px;color:var(--dim);margin-top:8px}
+.big{font-weight:300;font-size:clamp(40px,6vw,64px);line-height:1;color:var(--ink)}
+.big b{font-weight:300;color:var(--sky)}
+.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:20px;margin-top:8px}
+.status ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.status li{padding:10px 14px;border-radius:10px;font-size:15px;line-height:1.4}
+.done li{background:rgba(143,211,255,.12);color:#e6f3ff}
+.done li::before{content:"✓ ";color:var(--sky);font-weight:600}
+.todo li{border:1px dashed rgba(255,92,138,.6);color:#ffd9e3}
+.todo li::before{content:"○ ";color:var(--pink)}
+.status h3{color:var(--mute);font-weight:400;font-size:15px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:2px;counter-reset:s;margin:18px 0 0}
+.steps div{background:rgba(143,211,255,.08);padding:14px 16px;counter-increment:s}
+.steps div:first-child{border-radius:10px 0 0 10px}.steps div:last-child{border-radius:0 10px 10px 0}
+.steps b{display:block;font-weight:600;margin-bottom:4px}
+.steps b::before{content:counter(s) "  ";color:var(--sky)}
+.steps span{font-size:14px;color:var(--mute)}
+.steps code{font-size:12.5px}
+.map{display:grid;gap:6px;margin-top:6px}
+.map div{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr);align-items:center;gap:8px;padding:10px 14px;background:rgba(143,211,255,.07);border-radius:10px;font-size:14.5px}
+.map div:first-child{background:none;padding-block:2px;color:var(--dim);font-size:13px}
+.map i{color:var(--sky);font-style:normal;text-align:center}
+.map span:last-child{color:var(--mute)}
+.vs{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);border-radius:12px;overflow:hidden;font-size:14.5px;margin-top:6px}
+.vs>div{padding:10px 14px;border-bottom:1px solid var(--line)}
+.vs .h{color:var(--dim);font-size:13px}
+.vs .y{color:var(--sky)}.vs .n{color:var(--pink)}
+.sim{border:1px solid var(--line);border-radius:16px;padding:clamp(16px,2.4vw,28px);background:rgba(6,26,46,.55)}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}
+button{font:600 15px "Hanken Grotesk",system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--sky);background:var(--sky);color:#0a2540;cursor:pointer}
+button.ghost{background:none;color:var(--sky)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#say{color:var(--ink);font-size:15px;flex:1 1 240px}
+.counts{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.counts div{padding:8px 14px;border-radius:10px;font-size:14px;display:flex;gap:8px;align-items:baseline}
+.counts b{font-size:22px;font-weight:600}
+.grp{margin-bottom:14px}
+.grp h3{font-size:14px;font-weight:400;color:var(--mute);margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mute);transition:background .3s,color .3s,border-color .3s}
+.ok{border-color:var(--line);color:var(--mute)}
+.behind{border-color:var(--pink);color:#fff}
+.behind::before{content:"● ";color:var(--pink);font-size:10px;vertical-align:1px}
+.clean{border:1px dashed var(--sky);color:var(--sky)}
+.conf{background:var(--pink);border-color:var(--pink);color:#0a2540;font-weight:600}
+.new{background:var(--sky);border-color:var(--sky);color:#0a2540;font-weight:600}
+.branch{border:2px solid var(--pink);color:var(--pink);font-weight:600}
+.card{background:rgba(143,211,255,.07);border-radius:14px;padding:18px 20px}
+.card p{font-size:15px;margin-bottom:10px}
+.card pre{margin:0;font:12.5px/1.6 "JetBrains Mono",ui-monospace,monospace;color:#cfe2f4;background:var(--term);padding:10px 12px;border-radius:8px;overflow-x:auto}
+.tag{display:inline-block;font-size:13px;color:var(--pink);margin-bottom:6px}
+.bars{display:grid;gap:14px}
+.row .l{display:flex;justify-content:space-between;gap:10px;font-size:14.5px;margin-bottom:6px;color:var(--mute)}
+.row .l b{color:var(--ink);font-weight:600}
+.track{position:relative;height:14px;background:rgba(143,211,255,.1);border-radius:7px}
+.fill{height:100%;border-radius:7px;background:var(--pink)}
+.fill.s{background:var(--sky)}
+.tick{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fff}
+.tick span{position:absolute;top:-20px;left:4px;font-size:12.5px;white-space:nowrap;color:#fff}
+.q{display:grid;gap:12px;counter-reset:q}
+.q div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 24px;padding:16px 18px;background:rgba(143,211,255,.07);border-radius:12px}
+.q h3{grid-column:1/-1}
+.q p{margin:0;font-size:15px}
+.q p.lean{color:var(--ink)}
+.q p.lean::before{content:"I lean: ";color:var(--sky);font-weight:600}
+@media(max-width:640px){.q div{grid-template-columns:1fr}.vs{font-size:13.5px}.vs>div{padding:9px 10px}}
+@media(prefers-reduced-motion:reduce){.chip{transition:none}}
+footer{font-size:14px;color:var(--dim)}
+</style>
+</head>
+<body>
+
+<header class="band">
+<div class="in">
+<h1>Every app should feel like a normal git repo</h1>
+<p class="lede">GitClade already gives each app its own branch, folder and history inside one shared store. The proposal: agents use plain <code>git</code>, and clade quietly adds what a normal repo can't: <strong>genes</strong> from parent templates, plus a fleet that shares storage and safety checks.</p>
+<nav class="scroll" aria-label="Sections">
+<a href="#today">Today</a><a href="#branches">Branches</a><a href="#native">Git-native view</a><a href="#genes">Genes</a><a href="#upward">Genes flowing up</a><a href="#ideas">Other ideas</a><a href="#decide">Decisions</a>
+</nav>
+
+<div class="g2 hero">
+<div class="term" aria-label="Terminal mockup of what an agent sees">
+<div class="bar"><i></i><i></i><i></i><span>What the agent sees: an ordinary clone</span></div>
+<pre><span class="d">~/work/sales-dash $</span> git branch -a
+<span class="c">* main</span>
+  region-filter
+  remotes/origin/main
+  remotes/origin/region-filter
+  <span class="p">remotes/upstream/main</span>
+
+<span class="d">~/work/sales-dash $</span> git log --oneline -4
+a41c09e Add region filter
+7d2e118 Brand colours on charts
+3f90b2a Fork from templates/react@main
+<span class="p">c11d0a4 Add router and layout</span>   <span class="d"># template's history</span>
+
+<span class="d">~/work/sales-dash $</span> git push origin main
+To clade:apps/sales-dash
+   7d2e118..a41c09e  main -> main</pre>
+</div>
+
+<figure>
+<svg viewBox="0 0 600 350" role="img" aria-label="The agent's three branch names map to refs inside one shared store; every other app's refs are hidden from it">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8fd3ff"/></marker></defs>
+<text x="20" y="40" fill="#a9c1d9" font-size="13">Agent's names</text>
+<g font-size="13" font-family="JetBrains Mono,monospace">
+<rect x="20" y="65" width="150" height="32" rx="8" fill="rgba(143,211,255,.14)" stroke="#8fd3ff"/><text x="34" y="86" fill="#fff">main</text>
+<rect x="20" y="109" width="150" height="32" rx="8" fill="rgba(143,211,255,.14)" stroke="#8fd3ff"/><text x="34" y="130" fill="#fff">region-filter</text>
+<rect x="20" y="159" width="150" height="32" rx="8" fill="rgba(255,92,138,.14)" stroke="#ff5c8a"/><text x="34" y="180" fill="#fff">upstream/main</text>
+</g>
+<text x="20" y="232" fill="#6f8aa6" font-size="12">Nothing else exists</text>
+<text x="20" y="248" fill="#6f8aa6" font-size="12">for the agent</text>
+<g fill="none" stroke-width="1.6">
+<path d="M170 81C200 81 200 81 236 81" stroke="#8fd3ff" marker-end="url(#ah)"/>
+<path d="M170 125C205 125 205 107 236 107" stroke="#8fd3ff" marker-end="url(#ah)"/>
+<path d="M170 175C205 175 205 159 236 159" stroke="#ff5c8a" marker-end="url(#ah)"/>
+</g>
+<rect x="240" y="30" width="345" height="305" rx="14" fill="rgba(6,26,46,.7)" stroke="rgba(143,211,255,.3)"/>
+<text x="256" y="54" fill="#a9c1d9" font-size="13">One bare repo: .store/repo.git</text>
+<g font-size="12" font-family="JetBrains Mono,monospace">
+<rect x="250" y="70" width="325" height="22" rx="5" fill="rgba(143,211,255,.16)"/><text x="258" y="85" fill="#fff">projects/apps/sales-dash/_b/main</text>
+<rect x="250" y="96" width="325" height="22" rx="5" fill="rgba(143,211,255,.16)"/><text x="258" y="111" fill="#fff">projects/apps/sales-dash/_b/region-filter</text>
+<text x="258" y="137" fill="#6f8aa6">projects/apps/hr-portal/_b/main</text>
+<rect x="250" y="148" width="325" height="22" rx="5" fill="rgba(255,92,138,.18)"/><text x="258" y="163" fill="#fff">projects/templates/react/_b/main</text>
+<text x="258" y="189" fill="#6f8aa6">projects/apps/ops-board/_b/main</text>
+<text x="258" y="215" fill="#6f8aa6">projects/teams/finance/apps/budget/_b/main</text>
+<text x="258" y="241" fill="#6f8aa6">… every other app and branch</text>
+</g>
+<rect x="256" y="262" width="313" height="56" rx="10" fill="rgba(143,211,255,.1)" stroke="rgba(143,211,255,.35)" stroke-dasharray="4 4"/>
+<text x="272" y="285" fill="#fff" font-size="13">Shared object store</text>
+<text x="272" y="305" fill="#a9c1d9" font-size="12">every app's files, each stored once</text>
+</svg>
+<figcaption>Refspecs rename the store's refs for the agent: its <code>main</code> is <code>projects/apps/sales-dash/_b/main</code>, and <code>upstream</code> is the template it was forked from. Other apps never show up. Proposed design, sample app names.</figcaption>
+</figure>
+</div>
+</div>
+</header>
+
+<section class="band alt" id="today">
+<div class="in">
+<h2>Today: one store, one branch per app, real fork ancestry</h2>
+<div class="g2">
+<div>
+<p>Each app is a plain folder with no <code>.git</code> inside. Clade points git at the right folder and index for every command, so apps never wait on each other. A fork's first commit has the template commit as its parent, so lineage is ordinary git history.</p>
+<div class="big">5.7 MB <b>→</b> 0.26 MB</div>
+<p class="note">100 apps forked from 16 Vite templates: size as files vs size in the store (README, measured results).</p>
+</div>
+<figure class="wide">
+<svg viewBox="0 0 640 290" role="img" aria-label="Four folders, each committing to its own ref; sales-dash forks from the template, region-filter branches from sales-dash and merges back, hr-portal forks from a later template commit">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a9c1d9"/></marker></defs>
+<g font-size="12.5">
+<g fill="#fff"><text x="38" y="54">templates/react/</text><text x="38" y="124">apps/sales-dash/</text><text x="38" y="194">…/_b/region-filter/</text><text x="38" y="264">apps/hr-portal/</text></g>
+<g fill="#6f8aa6" font-size="11.5"><text x="38" y="70">own folder + index</text><text x="38" y="140">own folder + index</text><text x="38" y="210">branch folder in .store</text><text x="38" y="280">own folder + index</text></g>
+<g fill="none" stroke="#8fd3ff" stroke-width="1.4"><path d="M14 42h8l3 4h11v16h-22z"/><path d="M14 112h8l3 4h11v16h-22z"/><path d="M14 182h8l3 4h11v16h-22z"/><path d="M14 252h8l3 4h11v16h-22z"/></g>
+<g stroke="#a9c1d9" stroke-width="1.2" fill="none" marker-end="url(#a2)"><path d="M180 50h60"/><path d="M180 120h60"/><path d="M180 190h60"/><path d="M180 260h60"/></g>
+<text x="190" y="42" fill="#a9c1d9" font-size="11">commit</text>
+</g>
+<rect x="250" y="16" width="380" height="270" rx="12" fill="rgba(6,26,46,.6)" stroke="rgba(143,211,255,.25)"/>
+<g font-family="JetBrains Mono,monospace" font-size="10.5" fill="#6f8aa6"><text x="262" y="36">templates/react/_b/main</text><text x="262" y="106">apps/sales-dash/_b/main</text><text x="262" y="176">apps/sales-dash/_b/region-filter</text><text x="262" y="246">apps/hr-portal/_b/main</text></g>
+<g fill="none" stroke-width="2">
+<path d="M280 50H500" stroke="#ff5c8a"/>
+<path d="M360 50C380 50 380 120 400 120H600" stroke="#8fd3ff"/>
+<path d="M460 120C480 120 480 190 500 190H560C580 190 585 120 600 120" stroke="#8fd3ff" stroke-dasharray="5 4"/>
+<path d="M500 50C510 50 510 260 530 260H600" stroke="#a9c1d9"/>
+</g>
+<g stroke="#0a2540" stroke-width="2">
+<circle cx="300" cy="50" r="7" fill="#ff5c8a"/><circle cx="360" cy="50" r="7" fill="#ff5c8a"/><circle cx="500" cy="50" r="7" fill="#ff5c8a"/>
+<circle cx="400" cy="120" r="7" fill="#8fd3ff"/><circle cx="460" cy="120" r="7" fill="#8fd3ff"/><circle cx="530" cy="120" r="7" fill="#8fd3ff"/><circle cx="600" cy="120" r="9" fill="#fff"/>
+<circle cx="510" cy="190" r="7" fill="#8fd3ff"/><circle cx="555" cy="190" r="7" fill="#8fd3ff"/>
+<circle cx="545" cy="260" r="7" fill="#a9c1d9"/><circle cx="595" cy="260" r="7" fill="#a9c1d9"/>
+</g>
+<g font-size="11.5" fill="#a9c1d9"><text x="384" y="90">fork</text><text x="512" y="232">fork</text><text x="590" y="146">merge</text></g>
+</svg>
+<figcaption>Every lane is a ref in the one bare repo. The fork edges are real parent links, which is why <code>clade log apps/sales-dash</code> shows template history too.</figcaption>
+</figure>
+</div>
+
+<div class="status" style="margin-top:32px">
+<div class="done"><h3>Built and merged on main</h3><ul>
+<li>Apps with their own branch, folder and index</li>
+<li><code>create</code>, <code>create --adopt</code>, <code>fork</code> with real ancestry</li>
+<li><code>commit</code>, <code>log</code>, <code>diff</code>, <code>status</code>, <code>cat</code>, <code>ls</code>, <code>restore</code></li>
+<li>Branches per app and <code>merge</code> with conflict markers</li>
+<li>Soft <code>delete</code>, <code>deleted</code>, <code>undelete</code></li>
+<li><code>stats</code>, <code>verify</code>, automatic repacking</li>
+<li><code>--json</code> on every command</li>
+</ul></div>
+<div class="todo"><h3>Not built yet</h3><ul>
+<li>Pulling template updates into forks</li>
+<li>Getting apps out: <code>export</code>, <code>ref</code>, <code>push --remote</code></li>
+<li>A <code>changes</code> feed for deploy services</li>
+<li><code>clade serve</code> for agents on other machines</li>
+<li>Symlinks that stay inside an app</li>
+<li>Linux CI and benchmarks</li>
+<li>Protecting <code>main</code> on sensitive apps</li>
+</ul></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="branches">
+<div class="in">
+<h2>Branches inside an app are done</h2>
+<p>The sub-branch plan shipped: each branch gets its own folder under <code>.store/branches</code>, so an agent can edit it while <code>main</code> stays untouched, then merge back after review.</p>
+<div class="steps">
+<div><b>Create</b><span><code>clade branch create apps/sales-dash region-filter</code></span></div>
+<div><b>Edit</b><span>Any tool, in the printed workspace folder</span></div>
+<div><b>Commit</b><span><code>clade commit … -b region-filter</code></span></div>
+<div><b>Review</b><span><code>clade diff … --from @main --to HEAD</code></span></div>
+<div><b>Merge</b><span><code>--expected-head</code> guards main; conflicts exit 4</span></div>
+</div>
+<div class="g2" style="margin-top:28px">
+<div class="term"><div class="bar"><i></i><i></i><i></i><span>A merge that stops on conflicts</span></div>
+<pre><span class="d">$</span> clade merge apps/sales-dash region-filter --expected-head 7d2e118
+<span class="p">conflict</span>  src/Chart.tsx
+<span class="d">exit 4: fix the markers, then commit</span>
+
+<span class="d">$</span> clade status apps/sales-dash
+<span class="p">U</span> src/Chart.tsx   <span class="d">(still has conflict markers)</span></pre></div>
+<div>
+<h3>Where this leaves the new idea</h3>
+<p>Branches already behave like git branches; only the commands differ. The git-native view below would make <code>git checkout -b</code> and <code>git push</code> create and update these same branches, so the two paths share one model.</p>
+<p class="note">Terminal output on this page is illustrative; exact wording may differ.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="native">
+<div class="in">
+<h2>The git-native view: a clone that pushes through clade's checks</h2>
+<p>Each agent gets a small, real git repo. Its objects are borrowed from the store through <code>objects/info/alternates</code>, so nothing is copied. Every push passes the same checks clade runs today before any ref moves.</p>
+<figure class="wide">
+<svg viewBox="0 0 760 250" role="img" aria-label="Agent clone pushes to the store; four checks run; on success the app's ref updates and its folder is refreshed; on failure the push is rejected with a hint">
+<defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8fd3ff"/></marker><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff5c8a"/></marker></defs>
+<rect x="10" y="40" width="170" height="110" rx="12" fill="rgba(143,211,255,.12)" stroke="#8fd3ff"/>
+<text x="26" y="68" fill="#fff" font-size="14" font-weight="600">Agent's clone</text>
+<text x="26" y="90" fill="#a9c1d9" font-size="12" font-family="JetBrains Mono,monospace">~/work/sales-dash</text>
+<text x="26" y="114" fill="#a9c1d9" font-size="12">real .git, objects</text>
+<text x="26" y="130" fill="#a9c1d9" font-size="12">borrowed from store</text>
+<path d="M180 95H246" stroke="#8fd3ff" stroke-width="1.8" marker-end="url(#a3)"/>
+<text x="190" y="86" fill="#8fd3ff" font-size="12">git push</text>
+<rect x="250" y="20" width="270" height="150" rx="12" fill="rgba(6,26,46,.7)" stroke="rgba(143,211,255,.35)"/>
+<text x="266" y="46" fill="#fff" font-size="14" font-weight="600">Store receive checks</text>
+<g font-size="12.5" fill="#dbe7f3">
+<text x="266" y="72">✓ ref stays inside apps/sales-dash</text>
+<text x="266" y="96">✓ store ignore rules (.env never lands)</text>
+<text x="266" y="120">✓ app lock + expected old head</text>
+<text x="266" y="144">✓ size, symlink and file-count limits</text>
+</g>
+<path d="M520 70H586" stroke="#8fd3ff" stroke-width="1.8" marker-end="url(#a3)"/>
+<text x="530" y="60" fill="#8fd3ff" font-size="12">accepted</text>
+<rect x="590" y="30" width="160" height="70" rx="12" fill="rgba(143,211,255,.12)" stroke="#8fd3ff"/>
+<text x="604" y="56" fill="#fff" font-size="13">ref moves</text>
+<text x="604" y="76" fill="#a9c1d9" font-size="11" font-family="JetBrains Mono,monospace">…/sales-dash/_b/main</text>
+<path d="M670 100V146" stroke="#8fd3ff" stroke-width="1.8" marker-end="url(#a3)"/>
+<rect x="590" y="150" width="160" height="70" rx="12" fill="rgba(143,211,255,.06)" stroke="rgba(143,211,255,.4)" stroke-dasharray="4 4"/>
+<text x="604" y="176" fill="#fff" font-size="13">apps/sales-dash/</text>
+<text x="604" y="196" fill="#a9c1d9" font-size="12">folder refreshed</text>
+<path d="M385 170V214H95V156" stroke="#ff5c8a" stroke-width="1.8" fill="none" marker-end="url(#a4)"/>
+<text x="140" y="234" fill="#ff5c8a" font-size="12">rejected: error code + hint, nothing changes</text>
+</svg>
+<figcaption>The checks live in the store, not in the agent's repo, so <code>--no-verify</code> can't skip them. Proposed design.</figcaption>
+</figure>
+
+<div class="g2" style="margin-top:32px">
+<div>
+<h3>What each git command means underneath</h3>
+<div class="map">
+<div><span>Agent runs</span><i></i><span>Clade does</span></div>
+<div><span><code>git clone clade:apps/sales-dash</code></span><i>→</i><span>clone with borrowed objects and refspecs</span></div>
+<div><span><code>git checkout -b fix &amp;&amp; git push</code></span><i>→</i><span><code>branch create</code> + <code>commit</code></span></div>
+<div><span><code>git push origin main</code></span><i>→</i><span>checks, then moves <code>_b/main</code></span></div>
+<div><span><code>git merge upstream/main</code></span><i>→</i><span><code>clade update</code>: the template's genes</span></div>
+<div><span><code>git push origin --delete fix</code></span><i>→</i><span>soft delete with a tombstone</span></div>
+</div>
+</div>
+<div class="term"><div class="bar"><i></i><i></i><i></i><span>A push the store refuses</span></div>
+<pre><span class="d">$</span> git push origin main
+remote: <span class="p">error: IGNORED_FILE</span>: .env is ignored by the store
+remote: hint: untrack it:  git rm --cached .env
+remote: hint: then:        git commit --amend &amp;&amp; git push
+To clade:apps/sales-dash
+ <span class="p">! [remote rejected]</span> main -> main (store checks failed)</pre></div>
+</div>
+
+<div style="margin-top:36px">
+<h3>Why not plain <code>git worktree</code> per branch</h3>
+<div class="vs" role="table" aria-label="Worktrees compared with clone plus store checks">
+<div class="h" role="columnheader"></div><div class="h" role="columnheader">Worktree per branch</div><div class="h" role="columnheader">Clone + store checks</div>
+<div role="cell">Agent sees only its own app</div><div class="n" role="cell">No: every app's refs show</div><div class="y" role="cell">Yes, via refspecs</div>
+<div role="cell"><code>.env</code> can't be un-ignored</div><div class="n" role="cell">No: app <code>.gitignore</code> wins</div><div class="y" role="cell">Yes, checked on push</div>
+<div role="cell">Lock and expected-head checks</div><div class="n" role="cell">Skipped</div><div class="y" role="cell">On every push</div>
+<div role="cell">Stays correct when clade merges</div><div class="n" role="cell">Index goes stale</div><div class="y" role="cell">Agent just pulls</div>
+<div role="cell">Works from another machine</div><div class="n" role="cell">No</div><div class="y" role="cell">With <code>clade serve</code></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="genes">
+<div class="in">
+<h2>Genes: a template fix reaches every fork, safely</h2>
+<p>This is the part a normal repo can't give. A fix lands once in a template; clade shows which forks are behind, previews the merge for all of them, applies the clean ones and parks conflicts on a branch instead of breaking <code>main</code>. Forks of other templates are never touched. Step through it:</p>
+
+<div class="sim">
+<div class="ctrl">
+<button id="next" type="button">Land a fix in templates/react</button>
+<button id="reset" type="button" class="ghost">Start over</button>
+<span id="say" aria-live="polite">48 apps, all up to date with their templates.</span>
+</div>
+<div class="counts" id="counts"></div>
+<div class="g2">
+<div>
+<div class="grp"><h3>Forks of templates/react</h3><div class="chips" id="react"></div></div>
+<div class="grp"><h3>Forks of templates/vite: a different template, so never touched</h3><div class="chips" id="vite"></div></div>
+</div>
+<div class="term"><div class="bar"><i></i><i></i><i></i><span>Proposed commands</span></div><pre id="out"></pre></div>
+</div>
+<p class="note" style="margin:6px 0 0">Sample apps and commits. <code>forks</code> and <code>update</code> are proposed, from the pilot requirements doc.</p>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="upward">
+<div class="in">
+<h2>Genes can flow up too, and the store can spot them</h2>
+<div class="g2">
+<figure class="wide">
+<svg viewBox="0 0 620 250" role="img" aria-label="A fix made in sales-dash is proposed to the template, then every sibling app receives it through update">
+<defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff5c8a"/></marker><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8fd3ff"/></marker></defs>
+<rect x="230" y="20" width="160" height="48" rx="12" fill="rgba(255,92,138,.15)" stroke="#ff5c8a"/>
+<text x="310" y="49" fill="#fff" font-size="14" text-anchor="middle">templates/react</text>
+<g font-size="13" text-anchor="middle">
+<rect x="10" y="180" width="108" height="44" rx="10" fill="rgba(143,211,255,.1)" stroke="rgba(143,211,255,.5)"/><text x="64" y="207" fill="#fff">hr-portal</text>
+<rect x="132" y="180" width="108" height="44" rx="10" fill="rgba(255,92,138,.22)" stroke="#ff5c8a" stroke-width="2"/><text x="186" y="207" fill="#fff">sales-dash</text>
+<rect x="254" y="180" width="108" height="44" rx="10" fill="rgba(143,211,255,.1)" stroke="rgba(143,211,255,.5)"/><text x="308" y="207" fill="#fff">ops-board</text>
+<rect x="376" y="180" width="108" height="44" rx="10" fill="rgba(143,211,255,.1)" stroke="rgba(143,211,255,.5)"/><text x="430" y="207" fill="#fff">leads</text>
+<rect x="498" y="180" width="108" height="44" rx="10" fill="rgba(143,211,255,.1)" stroke="rgba(143,211,255,.5)"/><text x="552" y="207" fill="#fff">roster</text>
+</g>
+<path d="M186 180C186 120 250 110 270 72" stroke="#ff5c8a" stroke-width="2" fill="none" marker-end="url(#a5)"/>
+<text x="120" y="120" fill="#ff5c8a" font-size="12.5">1 propose upstream</text>
+<g stroke="#8fd3ff" stroke-width="1.5" fill="none" stroke-dasharray="5 4" marker-end="url(#a6)">
+<path d="M290 68C250 110 90 130 70 176"/><path d="M320 68V176"/><path d="M335 68C360 120 420 130 430 176"/><path d="M350 68C420 100 540 120 552 176"/>
+</g>
+<text x="420" y="110" fill="#8fd3ff" font-size="12.5">2 clade update</text>
+</svg>
+<figcaption>A fix found in one app becomes a template change, then reaches its siblings through the normal update path. Proposed design.</figcaption>
+</figure>
+<div>
+<div class="card">
+<span class="tag">Suggestion from the store</span>
+<h3>12 forks of templates/react made the same change</h3>
+<p>The same edit to <code>vite.config.ts</code> (identical blobs, so the comparison is cheap) appears in 12 apps that don't share it through history.</p>
+<pre>clade propose apps/sales-dash 9be41f0 --to templates/react</pre>
+</div>
+<p style="margin-top:16px">Because every app's files sit in one object store, finding the same blob or diff across forks is a lookup, not a scan of 300 repos. That gives the fleet a way to learn which local fixes should become everyone's.</p>
+<p class="note">Sample suggestion; <code>propose</code> is an idea, not a planned command yet.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="ideas">
+<div class="in">
+<h2>Other ideas worth keeping on the list</h2>
+<div class="g3">
+<div class="card"><span class="tag">Reach</span><h3>clade serve</h3><p>Serve the git-native view over HTTP so agents in containers or remote sandboxes can <code>git clone</code> an app. Needs auth per app.</p><pre>git clone https://clade.internal/apps/sales-dash</pre></div>
+<div class="card"><span class="tag">Deploys</span><h3>A change feed</h3><p>Deploy services poll one cursor instead of hundreds of refs; each line is a commit or merge with its old and new SHA.</p><pre>clade changes --since &lt;cursor&gt; --json</pre></div>
+<div class="card"><span class="tag">Getting out</span><h3>Export and push</h3><p>Hand an app to CI or to its own GitHub repo, with its full history including the template's.</p><pre>clade push apps/sales-dash --remote &lt;url&gt; --as main</pre></div>
+<div class="card"><span class="tag">Safety</span><h3>Protected main</h3><p>For sensitive apps, refuse direct pushes and commits to <code>main</code>; only reviewed merges land.</p><pre>clade protect apps/payroll-check</pre></div>
+<div class="card"><span class="tag">Security</span><h3>Gene tracking</h3><p>Answer "which apps still lack this fix?" with a reason per app: updated, conflict, or skipped on purpose.</p><pre>clade forks templates/react --missing 9be41f0</pre></div>
+<div class="card"><span class="tag">Templates</span><h3>Symlinks inside an app</h3><p>Allow links that stay within the app as git symlinks, so real templates import without hand-editing.</p><pre>clade create apps/docs --adopt</pre></div>
+</div>
+
+<h3 style="margin-top:40px">Speed work the benchmark already points at</h3>
+<p>From <code>reports/metrics/vite.md</code> on the backup branch.</p>
+<div class="g2">
+<div class="bars">
+<div class="row"><div class="l"><span>Commit time, 95th percentile</span><b>316 ms</b></div><div class="track"><div class="fill" style="width:90%"></div><div class="tick" style="left:42.9%"><span>150 ms target</span></div></div></div>
+<div class="row" style="margin-top:10px"><div class="l"><span>Git processes per <code>commit</code></span><b>7</b></div><div class="track"><div class="fill s" style="width:53.8%"></div></div></div>
+<div class="row"><div class="l"><span>Git processes per <code>restore</code></span><b>13</b></div><div class="track"><div class="fill s" style="width:100%"></div></div></div>
+</div>
+<div class="g2" style="gap:20px">
+<div><div class="big">14 ms</div><p class="note">added to every git spawn by the PATH shim; call the git binary directly</p></div>
+<div><div class="big">7.4×</div><p class="note">fork workspaces on disk vs unique content; hardlinks would cut it</p></div>
+<div><div class="big">1.1 s</div><p class="note">median wait with 8 writers on one app; group their commits into one</p></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="decide">
+<div class="in">
+<h2>Decisions to make before writing code</h2>
+<div class="q">
+<div><h3>Where does the agent's repo live?</h3><p>Inside <code>apps/sales-dash</code> itself, or as a separate clone that pushes.</p><p class="lean">A separate clone. One folder with two indexes would confuse both tools.</p></div>
+<div><h3>What happens to the app folder after a push?</h3><p>Someone may have uncommitted edits in <code>apps/sales-dash</code> when a push lands.</p><p class="lean">Refuse the push with <code>DIRTY_WORKSPACE</code>, the same rule <code>update</code> uses.</p></div>
+<div><h3>Do <code>clade</code> commands stay first-class?</h3><p>Agents would mostly use git; fleet work still needs clade.</p><p class="lean">Yes. Git for one app, clade for the fleet: forks, update, stats, verify.</p></div>
+<div><h3>Does a store-side check break "clade never runs hooks"?</h3><p>That rule exists so user or repo hooks can't run code during clade's git calls.</p><p class="lean">No: the receive check is clade's own code, installed and owned by the store.</p></div>
+</div>
+<div class="steps" style="margin-top:32px">
+<div><b>Spec</b><span>Remote mapping, push rules, <code>upstream</code>, update and rollout</span></div>
+<div><b>Prototype</b><span><code>clade clone</code> + store receive checks</span></div>
+<div><b>Genes</b><span><code>forks</code> and <code>update</code> for one app</span></div>
+<div><b>Rollout</b><span><code>--all-forks-of</code>, dry run, conflicts to a branch</span></div>
+<div><b>Reach</b><span><code>clade serve</code> for remote agents</span></div>
+</div>
+</div>
+</section>
+
+<footer class="band"><div class="in">GitClade explainer. Proposed commands and terminal output are illustrative.</div></footer>
+
+<script>
+{
+const react=["sales-dash","hr-portal","ops-board","leads","inventory","onboarding","expenses","roster","kpi-wall","tickets","field-map","quotes","churn-watch","payroll-check","vendor-list","launch-plan","shift-swap","okr-tracker","asset-log","survey-kit","pricing-lab","renewals","desk-booking","release-notes","warehouse","travel","budget-review","demo-hub","partner-portal","incident-log"];
+const vite=["lab-notes","timer","color-picker","menu-board","quiz","status-page","changelog","pet-clinic","metrics-lite","recipe-box","form-kit","map-pins","kiosk","signage","poll","wiki-lite","deck","uptime"];
+const bad=new Set(["inventory","vendor-list","desk-booking"]);
+const nClean=react.length-bad.size;
+const $=id=>document.getElementById(id);
+const steps=[
+ {btn:"Land a fix in templates/react",say:"48 apps, all up to date with their templates.",
+  out:'<span class="d">$</span> clade forks templates/react\n30 forks, all up to date with templates/react@c11d0a4\n\n<span class="d">$</span> clade forks templates/vite\n18 forks, all up to date'},
+ {btn:"Dry run the update",say:"Fix 9be41f0 landed in templates/react. Its 30 forks are now one commit behind; vite forks are unaffected.",
+  out:'<span class="d">$</span> clade commit templates/react -m "Upgrade Vite to 6.0.3"\n<span class="c">9be41f0</span> Upgrade Vite to 6.0.3\n\n<span class="d">$</span> clade forks templates/react --behind\nAPP            FORKED AT   BEHIND\nsales-dash     3f90b2a     <span class="p">1</span>\nhr-portal      e71c3d9     <span class="p">1</span>\nops-board      5a0e44f     <span class="p">1</span>\n<span class="d">… 27 more</span>'},
+ {btn:"Roll out to all forks",say:"Dry run: nothing changed. "+nClean+" forks merge cleanly, 3 would conflict.",
+  out:'<span class="d">$</span> clade update --all-forks-of templates/react --dry-run\napplies cleanly   <span class="c">'+nClean+'</span>\nconflicts          <span class="p">3</span>   inventory, vendor-list, desk-booking\n<span class="d">dry run: no app changed</span>'},
+ {btn:"Done",say:nClean+" forks updated. 3 kept main unchanged; their conflicts wait on branch update/vite-6.",
+  out:'<span class="d">$</span> clade update --all-forks-of templates/react \\\n    --conflicts-to-branch update/vite-6\nupdated            <span class="c">'+nClean+'</span>\nleft unchanged     <span class="p">3</span>   conflicts on branch update/vite-6\n\n<span class="d">$</span> clade forks templates/react --missing 9be41f0\ninventory      conflict, on branch update/vite-6\nvendor-list    conflict, on branch update/vite-6\ndesk-booking   conflict, on branch update/vite-6'}
+];
+let step=0;
+const state=n=>{
+ if(step===0)return"ok";
+ if(step===1)return"behind";
+ if(step===2)return bad.has(n)?"conf":"clean";
+ return bad.has(n)?"branch":"new";
+};
+const label={ok:"Up to date",behind:"Behind by 1",clean:"Would merge cleanly",conf:"Would conflict",new:"Updated",branch:"Conflict on a branch"};
+const draw=()=>{
+ const s=steps[step];
+ $("react").innerHTML=react.map(n=>{const st=state(n);return '<span class="chip '+st+'" title="'+n+': '+label[st]+'">'+n+(st==="branch"?" → branch":"")+'</span>'}).join("");
+ $("vite").innerHTML=vite.map(n=>'<span class="chip ok" title="'+n+': up to date">'+n+'</span>').join("");
+ const tally={};react.forEach(n=>{const st=state(n);tally[st]=(tally[st]||0)+1});tally.ok=(tally.ok||0)+vite.length;
+ $("counts").innerHTML=Object.keys(label).filter(k=>tally[k]).map(k=>'<div class="chip '+k+'"><b>'+tally[k]+'</b>'+label[k]+'</div>').join("");
+ $("out").innerHTML=s.out;
+ $("say").textContent=s.say;
+ $("next").textContent=s.btn;
+ $("next").disabled=step===steps.length-1;
+};
+$("next").addEventListener("click",()=>{if(step<steps.length-1){step++;draw()}});
+$("reset").addEventListener("click",()=>{step=0;draw()});
+draw();
+}
+</script>
+</body>
+</html>

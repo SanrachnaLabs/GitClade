@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitClade in plain words</title>
+<meta name="claude:search" content="A beginner-friendly picture guide to GitClade, a tool that keeps many small apps in one shared git store. It explains save points, drafts, app families, how a fix in a starter app can reach all its copies, and how an app can stop following its parent or be exported, using everyday comparisons like family trees and apartment buildings. It has drawings, two small interactive demos and a word list. Similar to an illustrated explainer or a beginner's guide.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#11161d);--bg2:light-dark(#eef7f1,#16211b);--ink:light-dark(#1b1d29,#f1f4f8);--mute:light-dark(#4b5063,#b4bccb);
+--leaf:light-dark(#23804f,#5fd197);--leafbg:light-dark(#dff2e6,#1d3a2a);--coral:light-dark(#e2492c,#ff8a6e);--coralbg:light-dark(#ffe6df,#3a221c);
+--sky:light-dark(#2a6fd6,#8bbcff);--skybg:light-dark(#e4eefc,#1a2a42);--line:light-dark(#d5dae3,#2e3746);--card:light-dark(#ffffff,#1a2029)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Nunito,system-ui,-apple-system,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(32px,5vw,72px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.alt{background:var(--bg2)}
+.in{max-width:1180px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(34px,5.4vw,52px);line-height:1.05;margin:0 0 14px;max-width:18ch}
+h2{font-weight:800;font-size:clamp(28px,3.8vw,40px);line-height:1.1;margin:0 0 12px;max-width:24ch}
+h3{font-weight:800;font-size:19px;line-height:1.3;margin:0 0 6px}
+p{max-width:64ch;margin:0 0 14px;color:var(--mute)}
+p b,li b{color:var(--ink)}
+.lede{font-size:19px}
+.scroll{overflow-x:auto}
+nav.scroll{display:flex;gap:8px;margin-top:20px;padding-bottom:4px}
+nav a{flex:none;text-decoration:none;color:var(--ink);background:var(--bg2);padding:10px 16px;border-radius:999px;font-weight:600;font-size:15px}
+nav a:hover,nav a:focus-visible{background:var(--leafbg);outline:none}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:32px;align-items:center}
+.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px}
+.hero{margin-top:12px}
+svg{display:block;width:100%;height:auto}
+figure{margin:0}
+figcaption{font-size:15px;color:var(--mute);margin-top:8px}
+.like{background:var(--skybg);border-radius:16px;padding:16px 20px;margin:10px 0 18px;max-width:64ch}
+.like b{color:var(--sky)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.card p{margin:0;font-size:16px}
+.alt .card{border-color:transparent}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;counter-reset:s;margin-top:18px}
+.steps div{background:var(--card);border-radius:16px;padding:16px 18px;counter-increment:s;border:1px solid var(--line)}
+.steps div::before{content:counter(s);display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--leaf);color:var(--bg);font-weight:800;margin-bottom:8px}
+.steps b{display:block}
+.steps span{font-size:15px;color:var(--mute)}
+.big{font-weight:800;font-size:clamp(44px,7vw,72px);line-height:1;color:var(--leaf)}
+.tog{display:inline-flex;background:var(--bg2);border-radius:999px;padding:4px;gap:4px;margin-bottom:14px}
+.alt .tog{background:var(--bg)}
+button{font:800 16px Nunito,system-ui,sans-serif;min-height:44px;padding:0 20px;border-radius:999px;border:0;background:var(--leaf);color:var(--bg);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}
+.tog button{background:transparent;color:var(--ink)}
+.tog button[aria-pressed=true]{background:var(--leaf);color:var(--bg)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+.view[hidden]{display:none}
+.checks{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.checks li{background:var(--card);border-radius:14px;padding:12px 16px;display:flex;gap:12px;align-items:flex-start}
+.checks li i{font-style:normal;flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--leafbg);color:var(--leaf);font-weight:800}
+.sim{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(16px,2.6vw,28px)}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
+#say{flex:1 1 260px;font-weight:600}
+.fam{margin-bottom:16px}
+.fam h3{font-size:16px;color:var(--mute);font-weight:600}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.app{border-radius:14px;padding:10px 12px;font-size:14px;font-weight:600;border:2px solid var(--line);background:var(--bg);transition:background .3s,border-color .3s}
+.app small{display:block;font-weight:400;font-size:13px;color:var(--mute)}
+.app.old{border-color:var(--coral)}
+.app.easy{border-color:var(--sky);border-style:dashed}
+.app.hard{border-color:var(--coral);background:var(--coralbg)}
+.app.got{border-color:var(--leaf);background:var(--leafbg)}
+.app.wait{border-color:var(--coral);border-style:dashed;background:var(--coralbg)}
+.levels{display:grid;gap:12px}
+.lv{display:grid;grid-template-columns:56px minmax(0,1fr);gap:16px;align-items:center;background:var(--card);border-radius:16px;padding:14px 18px}
+.lv .n{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:22px;background:var(--leafbg);color:var(--leaf)}
+.lv.skip{opacity:.7}
+.lv.skip .n{background:var(--bg2);color:var(--mute)}
+.lv p{margin:0;font-size:16px}
+.tag{display:inline-block;font-size:13px;font-weight:800;padding:2px 10px;border-radius:999px;background:var(--leafbg);color:var(--leaf);margin-left:6px;vertical-align:2px}
+.tag.no{background:var(--bg2);color:var(--mute)}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin:0}
+dl div{background:var(--card);border-radius:14px;padding:14px 18px;border:1px solid var(--line)}
+dt{font-weight:800;font-size:18px}
+dd{margin:2px 0 0;color:var(--mute);font-size:16px}
+.note{font-size:14px;color:var(--mute)}
+.flow{display:grid;gap:6px;margin-top:6px}
+.pbox{background:var(--leaf);color:var(--bg);border-radius:16px;padding:12px 18px}
+.pbox span{display:block;font-size:15px}
+.arrow{font-size:30px;font-weight:800;line-height:1;color:var(--coral);text-align:center}
+.arrow.x{color:var(--mute)}
+.cbox{border:2px solid var(--line);border-radius:16px;padding:12px 16px;background:var(--bg)}
+#efiles{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:8px}
+#efiles li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 12px;border-radius:10px;background:var(--bg2);font-size:15px}
+#efiles .s{font-weight:800}
+.s-got{color:var(--leaf)}.s-mine{color:var(--sky)}.s-none{color:var(--mute)}
+@media(prefers-reduced-motion:reduce){.app{transition:none}}
+</style>
+</head>
+<body>
+
+<header class="band">
+<div class="in g2 hero">
+<div>
+<h1>GitClade, explained like a family tree</h1>
+<p class="lede">Lots of small apps start as copies of a few <b>starter apps</b>. GitClade remembers who was copied from whom, so a fix in a starter can be passed down to all its copies, like a family passing things down.</p>
+<p>No jargon needed. Every new word is explained the first time, and there's a word list at the end.</p>
+<nav class="scroll" aria-label="Sections">
+<a href="#basics">Git in 1 minute</a><a href="#problem">The problem</a><a href="#today">What it does today</a><a href="#drafts">Drafts</a><a href="#idea">The new idea</a><a href="#family">Family updates</a><a href="#up">Ideas going up</a><a href="#home">Leaving home</a><a href="#export">Export</a><a href="#words">Word list</a>
+</nav>
+</div>
+<figure>
+<svg viewBox="0 0 560 400" role="img" aria-label="A family tree: one starter app at the top, five apps copied from it below, and one app copied from Sales. A fix at the top flows down to every child.">
+<defs><marker id="m1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--coral)"/></marker></defs>
+<g stroke="var(--leaf)" stroke-width="3" fill="none" stroke-linecap="round">
+<path d="M280 96V140H60V200"/><path d="M280 140H170V200"/><path d="M280 140V200"/><path d="M280 140H390V200"/><path d="M280 140H500V200"/>
+<path d="M60 250V300H110V318"/>
+</g>
+<rect x="180" y="28" width="200" height="68" rx="18" fill="var(--leaf)"/>
+<text x="280" y="58" text-anchor="middle" fill="var(--bg)" font-size="19" font-weight="800">Starter app</text>
+<text x="280" y="80" text-anchor="middle" fill="var(--bg)" font-size="14">the parent</text>
+<circle cx="380" cy="30" r="22" fill="var(--coral)"/><text x="380" y="35" text-anchor="middle" fill="#fff" font-size="13" font-weight="800">fix!</text>
+<g font-size="15" font-weight="700" text-anchor="middle" fill="var(--ink)">
+<rect x="12" y="200" width="96" height="50" rx="14" fill="var(--leafbg)"/><text x="60" y="230">Sales</text>
+<rect x="122" y="200" width="96" height="50" rx="14" fill="var(--leafbg)"/><text x="170" y="230">HR</text>
+<rect x="232" y="200" width="96" height="50" rx="14" fill="var(--leafbg)"/><text x="280" y="230">Shop</text>
+<rect x="342" y="200" width="96" height="50" rx="14" fill="var(--leafbg)"/><text x="390" y="230">Notes</text>
+<rect x="452" y="200" width="96" height="50" rx="14" fill="var(--leafbg)"/><text x="500" y="230">Quiz</text>
+<rect x="56" y="318" width="120" height="50" rx="14" fill="var(--leafbg)"/><text x="116" y="348">Sales Pro</text>
+</g>
+<g fill="none" stroke="var(--coral)" stroke-width="2.5" stroke-dasharray="6 6" marker-end="url(#m1)">
+<path d="M395 52C440 90 470 140 485 192"/><path d="M372 52C350 120 330 150 300 192"/>
+</g>
+<text x="430" y="120" fill="var(--coral)" font-size="15" font-weight="800">passed down</text>
+<text x="200" y="300" fill="var(--mute)" font-size="14">children (copies)</text>
+<text x="190" y="350" fill="var(--mute)" font-size="14">grandchild: a copy of a copy</text>
+</svg>
+<figcaption>Every app knows its parent. That link is what makes everything else on this page possible.</figcaption>
+</figure>
+</div>
+</header>
+
+<section class="band alt" id="basics">
+<div class="in">
+<h2>Git in one minute</h2>
+<p>Git is a tool that remembers every version of your files. You only need three ideas for this page.</p>
+<figure>
+<svg viewBox="0 0 900 200" role="img" aria-label="Three pictures: a line of save points; a line splitting into a side line; the side line joining back">
+<g font-size="15" font-weight="700" fill="var(--ink)">
+<text x="20" y="28">1. Save points</text><text x="320" y="28">2. A side line (branch)</text><text x="620" y="28">3. Joining back (merge)</text>
+</g>
+<g stroke="var(--leaf)" stroke-width="4" fill="none" stroke-linecap="round">
+<path d="M40 100H260"/>
+<path d="M340 100H560"/><path d="M400 100C420 100 420 160 450 160H530" stroke="var(--sky)"/>
+<path d="M640 100H870"/><path d="M700 100C720 100 720 160 750 160H790C820 160 820 100 840 100" stroke="var(--sky)"/>
+</g>
+<g fill="var(--leaf)" stroke="var(--bg2)" stroke-width="3">
+<circle cx="60" cy="100" r="12"/><circle cx="150" cy="100" r="12"/><circle cx="240" cy="100" r="12"/>
+<circle cx="360" cy="100" r="12"/><circle cx="400" cy="100" r="12"/><circle cx="520" cy="100" r="12"/>
+<circle cx="660" cy="100" r="12"/><circle cx="700" cy="100" r="12"/><circle cx="845" cy="100" r="15" fill="var(--coral)"/>
+</g>
+<g fill="var(--sky)" stroke="var(--bg2)" stroke-width="3"><circle cx="460" cy="160" r="12"/><circle cx="520" cy="160" r="12"/><circle cx="760" cy="160" r="12"/></g>
+<g font-size="13" fill="var(--mute)">
+<text x="40" y="140">each dot = one saved version</text><text x="40" y="158">(a "commit")</text>
+<text x="340" y="190">try something without touching the main line</text>
+<text x="640" y="190">bring the side line's work into the main line</text>
+</g>
+</svg>
+</figure>
+<p>A <b>repo</b> (repository) is just a folder plus its whole history of save points. Normally, one app = one repo.</p>
+</div>
+</section>
+
+<section class="band" id="problem">
+<div class="in">
+<h2>The problem: hundreds of small apps</h2>
+<p>AI helpers (we call them <b>agents</b>) can make lots of small apps quickly: dashboards, forms, little tools. Most start as copies of a few starter apps. Keeping them in git the normal way goes wrong in one of two ways.</p>
+<div class="g2">
+<figure class="card">
+<svg viewBox="0 0 400 210" role="img" aria-label="Twelve separate boxes, each holding the same three starter files">
+<g id="box"><rect width="80" height="56" rx="10" fill="var(--bg2)"/><rect x="10" y="22" width="16" height="22" rx="3" fill="var(--leaf)"/><rect x="32" y="22" width="16" height="22" rx="3" fill="var(--sky)"/><rect x="54" y="22" width="16" height="22" rx="3" fill="var(--coral)"/></g>
+<use href="#box" x="100"/><use href="#box" x="200"/><use href="#box" x="300"/>
+<use href="#box" y="70"/><use href="#box" x="100" y="70"/><use href="#box" x="200" y="70"/><use href="#box" x="300" y="70"/>
+<use href="#box" y="140"/><use href="#box" x="100" y="140"/><use href="#box" x="200" y="140"/><use href="#box" x="300" y="140"/>
+</svg>
+<h3 style="margin-top:12px">Option A: one repo per app</h3>
+<p>The same starter files are stored again and again, hundreds of times. And no app remembers which starter it came from, so a fix to the starter has no way to reach them.</p>
+</figure>
+<figure class="card">
+<svg viewBox="0 0 400 210" role="img" aria-label="One shared notebook with five people queuing to write in it">
+<rect x="250" y="30" width="120" height="150" rx="10" fill="var(--bg2)" stroke="var(--line)" stroke-width="2"/>
+<g stroke="var(--mute)" stroke-width="2"><path d="M268 70H352M268 92H352M268 114H352M268 136H340"/></g>
+<text x="310" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">everyone's</text>
+<g fill="var(--coral)"><circle cx="210" cy="105" r="16"/><path d="M190 150a20 20 0 0 1 40 0z"/></g>
+<g fill="var(--mute)" opacity=".75"><circle cx="160" cy="105" r="16"/><path d="M140 150a20 20 0 0 1 40 0z"/><circle cx="110" cy="105" r="16"/><path d="M90 150a20 20 0 0 1 40 0z"/><circle cx="60" cy="105" r="16"/><path d="M40 150a20 20 0 0 1 40 0z"/></g>
+<text x="20" y="190" font-size="13" fill="var(--mute)">waiting… waiting… waiting…</text>
+</svg>
+<h3 style="margin-top:12px">Option B: one big shared repo</h3>
+<p>Every save goes through one line, so helpers wait in a queue. And everyone's history is mixed together in one long list.</p>
+</figure>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="today">
+<div class="in g2">
+<div>
+<h2>What GitClade does today</h2>
+<p>One shared <b>storage room</b> (we call it the <b>store</b>) holds every app's history. But each app still gets:</p>
+<ul>
+<li><b>its own folder</b> of normal files you can open in any tool,</li>
+<li><b>its own line of save points</b>, never mixed with other apps,</li>
+<li><b>a link to its parent</b>, if it was copied from a starter.</li>
+</ul>
+<div class="like"><b>Think of it like</b> a library that keeps one copy of every page. If 100 books share the same first chapter, it's stored once.</div>
+<p>You talk to it with the <code>clade</code> command, for example <code>clade commit</code> to save or <code>clade fork</code> to copy a starter.</p>
+</div>
+<div>
+<div class="big">22× smaller</div>
+<p style="margin-top:10px">100 apps copied from 16 starters took <b>5.7 MB</b> as normal files, but only <b>0.26 MB</b> in the store, because identical files are kept once.</p>
+<p class="note">Measured, from the GitClade README.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="drafts">
+<div class="in">
+<h2>Drafts: try changes without breaking the real app (done ✓)</h2>
+<p>Each app has a <b>main</b> version, the one people actually use. To try something, you make a <b>draft</b> (git calls it a <b>branch</b>). The draft gets its own folder, so the real app stays safe while you work.</p>
+<div class="steps">
+<div><b>Make a draft</b><span>A copy of the app in its own folder</span></div>
+<div><b>Change things</b><span>Edit files with any tool</span></div>
+<div><b>Save</b><span>Add save points to the draft</span></div>
+<div><b>Check</b><span>See exactly what's different from main</span></div>
+<div><b>Join back</b><span>Put the draft's work into main</span></div>
+</div>
+<div class="like" style="margin-top:20px"><b>What if two people changed the same line?</b> That's called a <b>conflict</b>. GitClade doesn't guess: it stops, marks the spot in the file, and a person (or agent) picks which version to keep.</div>
+</div>
+</section>
+
+<section class="band alt" id="idea">
+<div class="in">
+<h2>The new idea: each app feels like its own normal repo</h2>
+<p>AI agents already know normal git really well. They don't know <code>clade</code>. So: give each agent something that looks and acts exactly like a normal repo for its one app. Behind the scenes, it's still the shared store.</p>
+<div class="g2">
+<div>
+<div class="tog" role="group" aria-label="Choose a view">
+<button type="button" id="vA" aria-pressed="true">What the agent sees</button>
+<button type="button" id="vB" aria-pressed="false">What's really there</button>
+</div>
+<figure class="view" id="viewA">
+<svg viewBox="0 0 460 330" role="img" aria-label="A single house labelled Sales app, with its own door, its drafts, and a note saying parent: Starter app">
+<rect x="30" y="300" width="400" height="8" rx="4" fill="var(--line)"/>
+<path d="M90 160L230 50L370 160z" fill="var(--coral)"/>
+<rect x="110" y="160" width="240" height="140" fill="var(--leafbg)" stroke="var(--leaf)" stroke-width="3"/>
+<rect x="208" y="220" width="44" height="80" rx="6" fill="var(--leaf)"/>
+<rect x="130" y="185" width="54" height="44" rx="6" fill="var(--bg)" stroke="var(--leaf)" stroke-width="2"/>
+<rect x="276" y="185" width="54" height="44" rx="6" fill="var(--bg)" stroke="var(--leaf)" stroke-width="2"/>
+<text x="230" y="140" text-anchor="middle" font-size="18" font-weight="800" fill="#fff">Sales app</text>
+<g font-size="14" fill="var(--ink)" font-weight="600">
+<text x="20" y="40">✓ my files</text><text x="20" y="62">✓ my save points</text><text x="20" y="84">✓ my drafts</text>
+<text x="330" y="40">parent:</text><text x="330" y="60">Starter app</text>
+</g>
+<text x="230" y="326" text-anchor="middle" font-size="13" fill="var(--mute)">Looks like an ordinary repo. Normal git commands just work.</text>
+</svg>
+</figure>
+<figure class="view" id="viewB" hidden>
+<svg viewBox="0 0 460 330" role="img" aria-label="An apartment building: Sales is one flat among many apps, a guard stands at the door, and a shared storage room is in the basement">
+<rect x="70" y="20" width="320" height="230" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="3"/>
+<g font-size="12.5" font-weight="700" text-anchor="middle" fill="var(--mute)">
+<rect x="88" y="36" width="90" height="46" rx="8" fill="var(--bg2)"/><text x="133" y="64">HR</text>
+<rect x="185" y="36" width="90" height="46" rx="8" fill="var(--leaf)"/><text x="230" y="64" fill="var(--bg)">Sales</text>
+<rect x="282" y="36" width="90" height="46" rx="8" fill="var(--bg2)"/><text x="327" y="64">Shop</text>
+<rect x="88" y="92" width="90" height="46" rx="8" fill="var(--bg2)"/><text x="133" y="120">Notes</text>
+<rect x="185" y="92" width="90" height="46" rx="8" fill="var(--bg2)"/><text x="230" y="120">Quiz</text>
+<rect x="282" y="92" width="90" height="46" rx="8" fill="var(--bg2)"/><text x="327" y="120">Starter</text>
+<rect x="88" y="148" width="284" height="40" rx="8" fill="var(--bg2)"/><text x="230" y="173">…and hundreds more apps</text>
+</g>
+<rect x="70" y="250" width="320" height="56" rx="8" fill="var(--skybg)" stroke="var(--sky)" stroke-width="2"/>
+<text x="230" y="276" text-anchor="middle" font-size="14" font-weight="800" fill="var(--sky)">Shared storage room</text>
+<text x="230" y="294" text-anchor="middle" font-size="12.5" fill="var(--mute)">every file kept once</text>
+<rect x="212" y="200" width="36" height="50" rx="4" fill="var(--leafbg)" stroke="var(--leaf)" stroke-width="2"/>
+<circle cx="420" cy="196" r="13" fill="var(--coral)"/><path d="M400 250a20 26 0 0 1 40 0z" fill="var(--coral)"/>
+<text x="420" y="276" text-anchor="middle" font-size="13" font-weight="800" fill="var(--coral)">guard</text>
+<path d="M404 214C380 214 270 214 252 222" stroke="var(--coral)" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+<text x="230" y="326" text-anchor="middle" font-size="13" fill="var(--mute)">Really: one flat in a big building, with a guard at the door.</text>
+</svg>
+</figure>
+</div>
+<div>
+<h3>The guard checks every save that comes in</h3>
+<p>When an agent sends its saves back (git calls this a <b>push</b>), the guard looks at them first. If anything is wrong, nothing changes and the agent gets a clear message saying how to fix it.</p>
+<ul class="checks">
+<li><i>1</i><span><b>Only your own app.</b> You can't touch another app's files.</span></li>
+<li><i>2</i><span><b>No secrets.</b> Password and key files (like <code>.env</code>) are never saved, even by accident.</span></li>
+<li><i>3</i><span><b>No overwriting.</b> If someone saved a newer version first, you have to catch up before your save goes in.</span></li>
+<li><i>4</i><span><b>No giant files.</b> Huge files and odd shortcut files are refused.</span></li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="family">
+<div class="in">
+<h2>Family updates: fix the parent once, every child can get it</h2>
+<p>This is the part a normal repo can't do. Say the starter app has a bug. Without GitClade, someone has to fix it in every copy by hand. With GitClade, you fix the starter, and it's passed down. Click through it:</p>
+<div class="sim">
+<div class="ctrl">
+<button type="button" id="go">Fix the starter app</button>
+<button type="button" id="again" class="ghost">Start over</button>
+<span id="say" aria-live="polite">Everything is up to date.</span>
+</div>
+<div class="fam"><h3>Children of Starter A</h3><div class="apps" id="kidsA"></div></div>
+<div class="fam"><h3>Children of Starter B: a different family, so they're left alone</h3><div class="apps" id="kidsB"></div></div>
+<p class="note" style="margin:0">Example apps. The family-update commands are planned, not built yet.</p>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="up">
+<div class="in g2">
+<figure>
+<svg viewBox="0 0 480 300" role="img" aria-label="A good fix made in the Sales app goes up to the starter, then down to every other child">
+<defs><marker id="m2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--coral)"/></marker><marker id="m3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--leaf)"/></marker></defs>
+<rect x="160" y="20" width="160" height="56" rx="16" fill="var(--leaf)"/><text x="240" y="54" text-anchor="middle" font-size="17" font-weight="800" fill="var(--bg)">Starter app</text>
+<g font-size="15" font-weight="700" text-anchor="middle" fill="var(--ink)">
+<rect x="10" y="220" width="100" height="50" rx="14" fill="var(--coralbg)" stroke="var(--coral)" stroke-width="2.5"/><text x="60" y="250">Sales</text>
+<rect x="130" y="220" width="100" height="50" rx="14" fill="var(--leafbg)"/><text x="180" y="250">HR</text>
+<rect x="250" y="220" width="100" height="50" rx="14" fill="var(--leafbg)"/><text x="300" y="250">Shop</text>
+<rect x="370" y="220" width="100" height="50" rx="14" fill="var(--leafbg)"/><text x="420" y="250">Notes</text>
+</g>
+<path d="M60 218C60 150 120 100 170 78" stroke="var(--coral)" stroke-width="3" fill="none" marker-end="url(#m2)"/>
+<text x="10" y="150" fill="var(--coral)" font-size="15" font-weight="800">1. good idea</text>
+<text x="10" y="170" fill="var(--coral)" font-size="15" font-weight="800">goes up</text>
+<g stroke="var(--leaf)" stroke-width="2.5" fill="none" stroke-dasharray="6 5" marker-end="url(#m3)"><path d="M230 76C210 140 190 170 182 216"/><path d="M260 76C280 140 295 170 300 216"/><path d="M300 70C380 110 410 170 418 216"/></g>
+<text x="330" y="130" fill="var(--leaf)" font-size="15" font-weight="800">2. then down</text>
+<text x="330" y="150" fill="var(--leaf)" font-size="15" font-weight="800">to everyone</text>
+</svg>
+</figure>
+<div>
+<h2>Good ideas can travel up, too</h2>
+<p>Sometimes a child app fixes something that every app needs. That fix can be sent <b>up</b> to the starter, and from there it reaches all the brothers and sisters.</p>
+<div class="like"><b>Bonus:</b> because every app lives in the same storage room, GitClade can notice things like "12 apps made the exact same change on their own" and suggest: "Should this go in the starter?"</div>
+<p class="note">An idea for later, not planned yet.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="home">
+<div class="in">
+<h2>Leaving home (emancipation): when an app stops following its parent</h2>
+<p>Some apps change so much that family updates just get in the way. Every update brings a pile of conflicts, because the app rewrote the same files. So an app should be able to say "I'm on my own now". We call that <b>emancipation</b>.</p>
+<div class="g2" style="align-items:start">
+<div>
+<div class="like"><b>The one rule:</b> you can't change who your parents were. The old history always stays, because GitClade never rewrites history. Emancipation only changes what happens <b>from now on</b>.</div>
+<h3>What stays the same after emancipation</h3>
+<ul class="checks">
+<li><i>✓</i><span><b>Same storage room.</b> The app still lives in GitClade and still saves space by sharing files.</span></li>
+<li><i>✓</i><span><b>All its history.</b> Including the parent's old save points it was born with.</span></li>
+<li><i>✓</i><span><b>Drafts and saves</b> work exactly as before.</span></li>
+<li><i>✓</i><span><b>It can rejoin.</b> Changed your mind? Join the family again and catch up on the fixes you missed.</span></li>
+</ul>
+</div>
+<div class="sim">
+<h3>Try it: the starter app sends out a fix</h3>
+<p style="font-size:15px">The fix changes two files: the chart style and the colours. Pick how the Shop app relates to its parent.</p>
+<div class="tog" role="group" aria-label="How Shop relates to its parent" style="flex-wrap:wrap">
+<button type="button" id="e0" aria-pressed="true">Normal child</button>
+<button type="button" id="e1" aria-pressed="false">Some files are mine</button>
+<button type="button" id="e2" aria-pressed="false">No more updates</button>
+</div>
+<div class="flow">
+<div class="pbox"><b>Starter app</b><span>sends a fix: new chart style and new colours</span></div>
+<div class="arrow" id="earrow" aria-hidden="true">↓</div>
+<div class="cbox"><b>Shop app</b><ul id="efiles"></ul></div>
+</div>
+<p id="esay" aria-live="polite" style="margin:14px 0 0;color:var(--ink);font-weight:600"></p>
+<p class="note" id="enote" style="margin:6px 0 0"></p>
+</div>
+</div>
+<h3 style="margin-top:36px">Four levels of leaving home</h3>
+<div class="levels">
+<div class="lv"><div class="n">1</div><div><h3>"Some things are mine now" <span class="tag">worth building</span></h3><p>The app keeps getting updates, except for a few files it owns, like its own colours or settings. Updates never touch those.</p></div></div>
+<div class="lv"><div class="n">2</div><div><h3>"No more updates, thanks" <span class="tag">worth building</span></h3><p>The app stops following its parent completely. GitClade writes down who decided it, when and why, so nobody wonders later why it missed a fix. It can rejoin later.</p></div></div>
+<div class="lv skip"><div class="n">3</div><div><h3>"New parents" <span class="tag no">skip</span></h3><p>Switching to a different starter app. Possible, but messy; better to start fresh.</p></div></div>
+<div class="lv"><div class="n">4</div><div><h3>"Moving out" <span class="tag">already planned</span></h3><p>Copying the app out to its own separate repo somewhere else, such as GitHub, with all its history. That's <a href="#export">export</a>, next.</p></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="export">
+<div class="in">
+<h2>Export: taking an app out of GitClade</h2>
+<p>Sometimes an app has to go somewhere else: to a website host, to a build tool, or to its own repo on GitHub. Exporting <b>makes a copy</b> that leaves. The original stays in GitClade unless you delete it. There are three ways, depending on what the other side needs.</p>
+<div class="g3">
+<div class="card">
+<svg viewBox="0 0 260 120" role="img" aria-label="A folder becomes a stack of plain files, with no history">
+<defs><marker id="m4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--coral)"/></marker></defs>
+<path d="M20 34h34l8 10h46v56H20z" fill="var(--leafbg)" stroke="var(--leaf)" stroke-width="2.5"/>
+<text x="64" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">Sales</text>
+<path d="M120 70H158" stroke="var(--coral)" stroke-width="3" marker-end="url(#m4)"/>
+<rect x="184" y="28" width="56" height="70" rx="6" fill="var(--bg)" stroke="var(--line)" stroke-width="2"/>
+<rect x="176" y="36" width="56" height="70" rx="6" fill="var(--bg)" stroke="var(--line)" stroke-width="2"/>
+<rect x="168" y="44" width="56" height="70" rx="6" fill="var(--bg)" stroke="var(--mute)" stroke-width="2"/>
+<g stroke="var(--mute)" stroke-width="2"><path d="M178 62h36M178 74h36M178 86h28"/></g>
+</svg>
+<h3 style="margin-top:10px">1. Just the files</h3>
+<p>Like a <b>photocopy</b> of today's version. You get a folder (or one zip file) of the app as it is right now, with no history. Good for handing to a website host.</p>
+</div>
+<div class="card">
+<svg viewBox="0 0 260 120" role="img" aria-label="The app's full line of save points, including its parent's, is copied into a separate repo">
+<defs><marker id="m5" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--coral)"/></marker></defs>
+<rect x="8" y="14" width="112" height="44" rx="10" fill="var(--bg2)"/>
+<path d="M22 36H106" stroke="var(--line)" stroke-width="3"/>
+<g stroke="var(--bg2)" stroke-width="2"><circle cx="28" cy="36" r="7" fill="var(--leaf)"/><circle cx="50" cy="36" r="7" fill="var(--leaf)"/><circle cx="76" cy="36" r="7" fill="var(--sky)"/><circle cx="100" cy="36" r="7" fill="var(--sky)"/></g>
+<path d="M120 50C150 60 150 80 162 84" stroke="var(--coral)" stroke-width="3" fill="none" marker-end="url(#m5)"/>
+<path d="M140 74L196 36L252 74z" fill="var(--coral)"/>
+<rect x="148" y="74" width="96" height="42" fill="var(--bg)" stroke="var(--coral)" stroke-width="2"/>
+<path d="M156 95H236" stroke="var(--line)" stroke-width="3"/>
+<g stroke="var(--bg)" stroke-width="2"><circle cx="162" cy="95" r="6" fill="var(--leaf)"/><circle cx="182" cy="95" r="6" fill="var(--leaf)"/><circle cx="208" cy="95" r="6" fill="var(--sky)"/><circle cx="230" cy="95" r="6" fill="var(--sky)"/></g>
+<text x="64" y="76" text-anchor="middle" font-size="12" fill="var(--mute)">in GitClade</text>
+</svg>
+<h3 style="margin-top:10px">2. Its own repo, with all its history</h3>
+<p>Like <b>moving out with the family photo album</b>. The app gets its own repo on GitHub (or anywhere), with every save point, including the ones it got from its parent. Do it again later and only the newer saves are sent.</p>
+</div>
+<div class="card">
+<svg viewBox="0 0 260 120" role="img" aria-label="An address label pointing into the store is handed to a build tool">
+<defs><marker id="m6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--coral)"/></marker></defs>
+<path d="M14 44h112l18 22-18 22H14z" fill="var(--skybg)" stroke="var(--sky)" stroke-width="2.5"/>
+<circle cx="30" cy="66" r="5" fill="var(--sky)"/>
+<text x="44" y="62" font-size="12" font-weight="700" fill="var(--ink)">address of</text>
+<text x="44" y="78" font-size="12" font-weight="700" fill="var(--ink)">Sales / main</text>
+<path d="M150 66H184" stroke="var(--coral)" stroke-width="3" marker-end="url(#m6)"/>
+<circle cx="220" cy="66" r="28" fill="var(--leafbg)" stroke="var(--leaf)" stroke-width="2.5"/>
+<text x="220" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink)">build</text>
+<text x="220" y="77" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink)">tool</text>
+</svg>
+<h3 style="margin-top:10px">3. An address for robots</h3>
+<p>Like giving someone <b>your exact shelf number</b> in the storage room. Build and test tools get a short address for the app's line, so they can read it straight from the store without knowing how GitClade is laid out inside.</p>
+</div>
+</div>
+<p class="note" style="margin-top:14px">All three are planned, not built yet.</p>
+
+<h3 style="margin-top:40px">Emancipation and export are not the same thing</h3>
+<div class="g2" style="align-items:stretch;margin-top:12px">
+<div class="card">
+<h3>Emancipation: <span style="color:var(--leaf)">stays, but stops listening</span></h3>
+<ul>
+<li>The app <b>stays</b> in GitClade.</li>
+<li>It just <b>stops getting family updates</b>.</li>
+<li>It still shows in the family tree, marked "on its own".</li>
+<li>It can rejoin later.</li>
+</ul>
+</div>
+<div class="card">
+<h3>Export: <span style="color:var(--coral)">a copy leaves</span></h3>
+<ul>
+<li>A <b>copy</b> goes somewhere else.</li>
+<li>The original <b>stays</b> in GitClade, still in the family.</li>
+<li>GitClade doesn't watch the copy after it leaves.</li>
+<li>Exporting again later sends only the newer saves.</li>
+</ul>
+</div>
+</div>
+<div class="like" style="margin-top:18px"><b>Moving out for good?</b> Export with history (way 2), then delete the original from GitClade. Deletes are soft, so it can still be brought back if needed.</div>
+</div>
+</section>
+
+<section class="band" id="more">
+<div class="in">
+<h2>A few more ideas on the list</h2>
+<div class="g3">
+<div class="card"><h3>Work from anywhere</h3><p>Let agents on other computers download an app over the internet, like downloading from GitHub.</p></div>
+<div class="card"><h3>"What changed?" feed</h3><p>One place a deploy tool can ask "what's new since last time?" instead of checking hundreds of apps.</p></div>
+<div class="card"><h3>"Who's missing the fix?"</h3><p>One question shows every app that still lacks an important fix, and why.</p></div>
+<div class="card"><h3>Locked main</h3><p>For important apps, changes only reach main after someone checks the draft.</p></div>
+<div class="card"><h3>Faster saves</h3><p>Today a save takes about a third of a second when busy; the goal is half that.</p></div>
+<div class="card"><h3>Linux testing</h3><p>It's only been tested on Mac so far.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="words">
+<div class="in">
+<h2>Word list</h2>
+<dl>
+<div><dt>Repo</dt><dd>A folder plus the full history of every saved version.</dd></div>
+<div><dt>Commit</dt><dd>One save point: a snapshot of all files at a moment.</dd></div>
+<div><dt>Branch</dt><dd>A draft: a side line of save points, separate from main.</dd></div>
+<div><dt>Main</dt><dd>The real version of an app that people use.</dd></div>
+<div><dt>Merge</dt><dd>Joining a draft's changes back into another line.</dd></div>
+<div><dt>Conflict</dt><dd>Two sides changed the same lines, so a person must choose.</dd></div>
+<div><dt>Template / starter</dt><dd>An app that others are copied from: the parent.</dd></div>
+<div><dt>Fork</dt><dd>Copying an app to make a new one that remembers its parent.</dd></div>
+<div><dt>Store</dt><dd>GitClade's one shared storage room for every app's history.</dd></div>
+<div><dt>Clone</dt><dd>Getting your own working copy of a repo.</dd></div>
+<div><dt>Push / pull</dt><dd>Sending your saves up / getting other people's saves down.</dd></div>
+<div><dt>Upstream</dt><dd>Git's name for "the place I was copied from": here, the parent.</dd></div>
+<div><dt>Agent</dt><dd>An AI helper that writes and changes code on its own.</dd></div>
+<div><dt>Emancipation</dt><dd>An app choosing to stop getting updates from its parent. Its history stays.</dd></div>
+<div><dt>Export</dt><dd>Making a copy of an app that leaves GitClade: just files, or a full repo with history.</dd></div>
+<div><dt>Genes</dt><dd>Our nickname for everything an app gets from its parents: history, fixes, upgrades.</dd></div>
+</dl>
+</div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const setView=b=>{$("vA").setAttribute("aria-pressed",String(!b));$("vB").setAttribute("aria-pressed",String(b));$("viewA").hidden=b;$("viewB").hidden=!b};
+$("vA").addEventListener("click",()=>setView(false));
+$("vB").addEventListener("click",()=>setView(true));
+
+const A=["Sales","HR","Shop","Notes","Quiz","Tickets","Payroll","Roster","Leads","Survey","Travel","Budget"];
+const B=["Timer","Poll","Recipes","Kiosk"];
+const hard=new Set(["Payroll","Travel"]);
+const stage=[
+ {btn:"Fix the starter app",say:"Everything is up to date."},
+ {btn:"Check who can take the fix",say:"Starter A got a fix. All 12 of its children are now missing it. Starter B's family isn't affected."},
+ {btn:"Send the fix down",say:"Checked without changing anything: 10 can take it easily. 2 changed the same lines themselves, so a person needs to look."},
+ {btn:"All done",say:"10 apps got the fix. The 2 tricky ones weren't changed: the fix waits for them in a draft, so nothing breaks."}
+];
+const look={
+ same:["","up to date"],old:["old","missing the fix"],easy:["easy","will be easy"],
+ hard:["hard","needs a person"],got:["got","got the fix ✓"],wait:["wait","fix waits in a draft"]
+};
+let s=0;
+const st=n=>s===0?"same":s===1?"old":s===2?(hard.has(n)?"hard":"easy"):(hard.has(n)?"wait":"got");
+const draw=()=>{
+ $("kidsA").innerHTML=A.map(n=>{const[c,t]=look[st(n)];return '<div class="app '+c+'">'+n+'<small>'+t+'</small></div>'}).join("");
+ $("kidsB").innerHTML=B.map(n=>'<div class="app">'+n+'<small>not affected</small></div>').join("");
+ $("say").textContent=stage[s].say;
+ $("go").textContent=stage[s].btn;
+ $("go").disabled=s===stage.length-1;
+};
+$("go").addEventListener("click",()=>{if(s<stage.length-1){s++;draw()}});
+$("again").addEventListener("click",()=>{s=0;draw()});
+draw();
+
+const files=[["chart style",1],["colours",1],["home page",0]];
+const modes=[
+ {arrow:"↓",say:"A normal child gets the whole fix.",note:"",
+  st:f=>f[1]?["s-got","updated ✓"]:["s-none","not part of this fix"]},
+ {arrow:"↓",say:"Shop gets the fix, except the file it owns. Its own colours are never overwritten.",note:"",
+  st:f=>!f[1]?["s-none","not part of this fix"]:f[0]==="colours"?["s-mine","mine: kept as is"]:["s-got","updated ✓"]},
+ {arrow:"✕",say:"Shop doesn't get the fix. A note records why, so nobody wonders later.",note:"Example note: on its own since 12 Dec, decided by agent builder-7, reason: full redesign. Shop can rejoin any time.",
+  st:f=>["s-none","unchanged"]}
+];
+const pick=i=>{
+ const m=modes[i];
+ ["e0","e1","e2"].forEach((id,j)=>$(id).setAttribute("aria-pressed",String(i===j)));
+ $("efiles").innerHTML=files.map(f=>{const[c,t]=m.st(f);return '<li><span>'+f[0]+'</span><span class="s '+c+'">'+t+'</span></li>'}).join("");
+ $("earrow").textContent=m.arrow;
+ $("earrow").className="arrow"+(i===2?" x":"");
+ $("esay").textContent=m.say;
+ $("enote").textContent=m.note;
+};
+["e0","e1","e2"].forEach((id,j)=>$(id).addEventListener("click",()=>pick(j)));
+pick(0);
+}
+</script>
+</body>
+</html>
