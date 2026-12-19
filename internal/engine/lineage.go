@@ -533,7 +533,7 @@ func (v *verifier) lineage(ctx context.Context, live map[string]string, projects
 			return err
 		}
 		if diff := lineageDifference(rec.Lineage, truth); diff != "" {
-			findings[i] = &finding{project, rel + " " + diff + "; the next forks or maintain rebuilds it from history"}
+			findings[i] = &finding{project, rel + " " + diff + "; maintain rewrites it from history"}
 		}
 		return nil
 	})
