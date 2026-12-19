@@ -14,6 +14,9 @@ type StatusResult struct {
 	// Merge is set while a merge is in progress on the branch.
 	Merge      *MergeState
 	Unresolved []string
+	// Notes are warnings that are not errors, such as a .clade-own that
+	// doesn't parse (roadmap spec 23).
+	Notes []string
 }
 
 type CommitOptions struct {
@@ -73,6 +76,9 @@ func (s *Store) StatusBranch(ctx context.Context, opts Options, project, branch 
 		return StatusResult{}, err
 	}
 	result := StatusResult{Project: project, Branch: branch, Head: head, Summary: summary, Merge: state}
+	if result.Notes, err = s.ownFileNotes(ctx, project, branch, head, tree, summary.Changes); err != nil {
+		return StatusResult{}, err
+	}
 	if state != nil {
 		result.Unresolved, err = s.unresolvedFiles(project, branch, state)
 		if err != nil {

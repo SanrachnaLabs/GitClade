@@ -191,6 +191,10 @@ type infoJSON struct {
 	Upstream    *forkParentJSON  `json:"upstream,omitempty"`
 	Emancipated *emancipatedJSON `json:"emancipated,omitempty"`
 	Forks       int              `json:"forks,omitempty"`
+	// Owned are the patterns of the branch head's .clade-own, as written
+	// (spec 23); OwnedError is set when that file doesn't parse.
+	Owned      []string `json:"owned"`
+	OwnedError string   `json:"owned_error,omitempty"`
 }
 
 type deletedBranchJSON struct {
@@ -235,6 +239,7 @@ type statusJSON struct {
 	summaryJSON
 	Merging *mergeStateJSON `json:"merging,omitempty"`
 	Hints   []hintJSON      `json:"hints,omitempty"`
+	Notes   []string        `json:"notes,omitempty"`
 }
 
 type commitJSON struct {

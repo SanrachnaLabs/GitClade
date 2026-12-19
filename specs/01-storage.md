@@ -307,14 +307,14 @@ Trailers, in this order:
 Clade-Actor: agent:builder-7
 Clade-Session: sess_123                   # if --session or CLADE_SESSION is set
 Clade-Op: commit                          # create | fork | commit | restore | merge | delete
-                                          # | update | update-skip | emancipate | rejoin (emancipate and rejoin: roadmap 23)
+                                          # | update | update-skip | emancipate | rejoin
 Clade-Branch: region-filter                    # branch the commit was made on
 Clade-Restored-From: <sha>                # restore only
 Clade-Forked-From: <project>@<branch>@<sha>   # fork only
 Clade-Eligible-By: line 3 "f1/**/index.json" marker index.json   # create and fork only
 Clade-Merged-From: <branch>@<sha>         # merge only
 Clade-Updated-From: <project>@<branch>@<sha>  # update and update-skip only
-Clade-Emancipated-From: <project>@<branch>    # emancipate only (roadmap 23)
+Clade-Emancipated-From: <project>@<branch>    # emancipate only
 Clade-Meta-<key>: <value>                 # one per metadata entry, keys sorted
 ```
 
@@ -327,9 +327,13 @@ callers can't spoof audit fields.
 from its head: the first `emancipate` or `rejoin` found says whether it follows
 that parent, and the first `fork` ends the walk (02, `clade forks`). `update`,
 `update-skip`, `emancipate` and `rejoin` are written by `update` and
-`update --skip` (02) and by `emancipate`/`rejoin` (roadmap 23, not built yet:
-until then `clade` only reads those two, from commits written by other
-means). The cache in `.store/lineage/` only
+`update --skip` (02) and by `emancipate`/`rejoin` (02). An `emancipate` or
+`rejoin` commit has exactly one parent (the head it was written on) and the
+head's own tree, so it changes no file. `emancipate` carries
+`Clade-Emancipated-From: <project>@<branch>` (the parent it stopped following)
+and the reason as its message body, between the subject and the trailers;
+`rejoin` has no extra trailer, and its message body, if any, is the optional
+`-m` note. The cache in `.store/lineage/` only
 saves the walk and is never trusted over it.
 
 **Rollout records** (`.store/rollouts/<template>/<unixNano>.json`, 02 `clade
@@ -499,6 +503,16 @@ commits tracked. Until the deletion is committed the workspace counts as
 dirty, so `merge` into that branch fails with `DIRTY_WORKSPACE`; `restore
 --discard` does not clear it, because the next staging drops the file again.
 Commit the deletion, or edit `.store/ignore` to keep versioning the file.
+
+### Names clade gives meaning to
+
+Besides `.store/` (internal), `.cladeprojects` (at the root) and the ignore
+files above, two file names inside a project have a meaning for clade:
+
+| Name | Meaning |
+|---|---|
+| `.clade-pending` | Left by an interrupted `create` or `fork`; internal, never versioned (store exclude rule). |
+| `.clade-own` | **Versioned**, at the project's root. The paths, in gitignore syntax, that `update` never changes (02, `clade update`). It is ordinary content for every other command: a commit of a file that doesn't parse is allowed, `status` warns about it, and only `update` fails (`INVALID_OWN_FILE`). `.clade-own` is itself always owned. |
 
 ## 9. Invoking git
 

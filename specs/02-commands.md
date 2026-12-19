@@ -19,7 +19,8 @@ clade [global flags] <command> [args] [flags]
   a workspace (`status`, and `diff` with `--to WORKSPACE`) take the branch lock
   because they refresh the index cache.
 - **Write commands** (`create`, `fork`, `delete`, `undelete`, `branch create`,
-  `branch delete`, `merge`, `commit`, `restore`) require an actor
+  `branch delete`, `merge`, `update`, `emancipate`, `rejoin`, `commit`,
+  `restore`) require an actor
   (`--actor` or `CLADE_ACTOR`, see 05). So does `push`, which isn't a store
   write: it writes to the outside world.
 - **Safe to repeat.** Running a write again after it succeeded either changes
@@ -42,7 +43,7 @@ clade [global flags] <command> [args] [flags]
 | Group | Commands |
 |---|---|
 | Store | `init`, `stats`, `verify`, `maintain`, `changes` |
-| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref`, `push`, `forks` |
+| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref`, `push`, `forks`, `emancipate`, `rejoin` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge`, `update` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
 | Help | `help [command]`, `version` |
@@ -447,11 +448,18 @@ Lineage lines (from `main`'s history, whatever `-b` says; see `clade forks`):
 
 - `parent:` is `<project>@<branch>` it was forked from, and `upstream:` the
   same while the project follows it, or `upstream: none (emancipated <date> by
-  <actor>: "<reason>")` after `emancipate` (roadmap 23). A project that was not
+  <actor>: "<reason>")` after `clade emancipate`. A project that was not
   forked has neither line.
 - `forks: <n>` is how many (non-deleted) projects have this one as their
   parent, shown only when `n > 0`: the project is a template.
 - `forked from:` stays as before: the fork commit's parent, with its SHA.
+- `owned (.clade-own):` and the file's patterns, one per line, as written and
+  without comments, when the branch head (`-b`, default `main`) has a
+  `.clade-own` with patterns. `.clade-own` itself is always owned and isn't
+  listed. A file that doesn't parse shows `owned: invalid (.clade-own line <n>:
+  <reason>)`. Only the committed file counts, never the workspace's. JSON has
+  `owned` (always a list; empty when there is none) and `owned_error` when the
+  file doesn't parse.
 
 ```text
 project: apps/sales-dash
@@ -725,7 +733,7 @@ moved. (Plain "is an ancestor" would not do: a fast-forward of a branch that
 had merged `main` in leaves the old head only as a second parent, so a cache
 naming an emancipate commit there would outlive it.) `create`, `fork` write the
 cache after their ref update (temp file, `fsync`, rename; a failure is only a
-`note:`), and so will `emancipate` and `rejoin`. A missing, stale, unreadable
+`note:`), and so do `emancipate` and `rejoin`. A missing, stale, unreadable
 or malformed cache is rebuilt by walking, and is brought up to date when
 `forks` or `info` had to check it; it is never trusted over history.
 `verify` reports a cache that disagrees with history (`stale_lineage`, info),
@@ -935,6 +943,98 @@ actor: agent:builder-7
 
 Author emails are `<id>@<kind>.clade.invalid` (01 §5), so GitHub shows the
 commits as unlinked authors; the `Clade-*` trailers stay in the messages.
+
+### `clade emancipate`
+
+Takes the project lock shared and `main`'s branch lock exclusive (04 §2).
+
+```text
+clade emancipate <project> -m <reason> [--expected-head <sha>]
+```
+
+Makes a project stop following the project it was forked from, on the record.
+Use it when the project has changed so much that template updates only get in
+the way. Only the project's `main` is concerned: a project has one lineage.
+
+1. Validate the project and `-m`. **`-m` is required** (`INVALID_ARGUMENT`,
+   with a hint that shows an example); it is the reason, and follows the
+   commit message rules (01 §4: Clade-* lines are rejected).
+2. Take the locks, read `main`'s head and its lineage. A project that wasn't
+   forked is `NO_UPSTREAM`.
+3. **Already emancipated:** print `already emancipated since <date> by
+   <actor>: "<reason>"` (the original's), write nothing, exit 0. This check
+   comes before `--expected-head`, so a retry after success is a no-op.
+4. `--expected-head` that isn't the head is `HEAD_MOVED`. A merge or update in
+   progress on `main` is `MERGE_IN_PROGRESS`: finish or abort it first.
+5. Write a commit with **the head's own tree**, one parent (the head),
+   `Clade-Op: emancipate`, `Clade-Emancipated-From: <parent project>@<parent
+   branch>`, the subject `Emancipate from <parent>` (the parent's project,
+   with `@<branch>` unless `main`) and the reason as the body. Then
+   `update-ref` `main` with compare-and-swap; the reflog says `clade
+   emancipate <actor>`.
+6. Refresh the lineage cache (01, 02 `forks`) after the ref update. A failure to
+   write it is only a `note:`.
+
+Files don't change, so **the workspace is not touched and may be dirty**; other
+branches are not touched either. History is never rewritten: the fork commit
+and the template's history stay in the project, and `log` still shows them.
+
+```text
+emancipated apps/tiny-tool from templates/react: new head 3b1c9d7e5f2a4c6e8d0b1a3c5e7f9d2b4a6c8e0f
+reason: full redesign
+```
+
+and on stderr `hint: to follow it again: clade rejoin apps/tiny-tool`.
+
+Effects while emancipated:
+
+| Where | Effect |
+|---|---|
+| `forks` | State `emancipated`; hidden unless `--include-emancipated`; counted in `--templates`. Never behind. |
+| `forks --missing` | `emancipated <date>: "<reason>"`. |
+| `update` | `EMANCIPATED`, with `clade rejoin` as a command hint (also for `-b <branch>`). |
+| `info` | `upstream: none (emancipated <date> by <actor>: "<reason>")`. |
+| Forks of this project | Unaffected: it is still their parent, they still update from it (and receive the emancipation commit like any other commit). |
+| Rollouts (roadmap 22), git-native clone (roadmap 30) | Leave it out; no `upstream` remote. |
+
+JSON: `project`, `outcome` (`emancipated` or `already`), `head`, `parent`
+`{project, branch}`, `reason`, `since` (UTC time), `actor`, `notes`. For
+`already` they are the original emancipation's.
+
+Errors: `NO_UPSTREAM`, `INVALID_ARGUMENT`, `MERGE_IN_PROGRESS`, `HEAD_MOVED`,
+`PROJECT_NOT_FOUND`, `ACTOR_REQUIRED`, `LOCKED`.
+
+### `clade rejoin`
+
+Same locks as `emancipate`.
+
+```text
+clade rejoin <project> [-m <message>] [--expected-head <sha>]
+```
+
+Makes an emancipated project follow its **original** parent again; there is no
+rejoining a different one (roadmap 50). The steps are those of `emancipate`:
+
+- A project that isn't emancipated prints `already follows <parent>`, writes
+  nothing and exits 0 (checked before `--expected-head`). A project that
+  wasn't forked is `NO_UPSTREAM`; a merge or update in progress on `main` is
+  `MERGE_IN_PROGRESS`.
+- The commit has the head's own tree, one parent, `Clade-Op: rejoin`, the
+  subject `Rejoin <parent>` and `-m`, when given, as its body. The workspace is
+  not touched. The lineage cache is refreshed.
+- Afterwards `forks` shows the project behind straight away. Catching up is a
+  normal `clade update`.
+
+```text
+rejoined apps/tiny-tool to templates/react: new head 8e2f4a6c0b1d3f5a7c9e1b3d5f7a9c2e4b6d8f0a
+behind: 2 commits
+```
+
+with `hint: catch up: clade update apps/tiny-tool` on stderr when behind. JSON:
+`project`, `outcome` (`rejoined` or `already`), `head`, `parent`, `behind`
+(commits of the parent the project lacks, counted as `forks` does and capped
+at 1000 with `behind_capped: true`; left out when the parent's branch is
+gone), `notes`.
 
 ---
 
@@ -1320,7 +1420,8 @@ Errors: `NO_UPSTREAM` ("`<project>` wasn't forked from anything, so it has
 nothing to update from. To merge a branch, use `clade merge`."), `EMANCIPATED`
 ("`<project>` stopped following `<parent>` on `<date>`: "<reason>". To follow
 it again: `clade rejoin <project>`.", date and reason from the emancipation
-commit), `INVALID_OWN_FILE`, and those of `merge`.
+commit; the command is a structured hint: `argv` `["clade","rejoin","<project>"]`
+in JSON), `INVALID_OWN_FILE`, and those of `merge`.
 
 #### `--all-forks-of`: roll a template commit out to every fork
 
@@ -1502,6 +1603,14 @@ hint: to abort: clade restore apps/sales-dash --rev HEAD --discard
 
 Once no conflicted file has a marker line left, the `unresolved:` list is
 omitted and the first hint reads `all conflicts resolved; finish with: …`.
+
+A `.clade-own` that doesn't parse (roadmap 23) is a warning, never an error:
+`note: .clade-own in the head doesn't parse: line 3: <reason> (<text>); clade
+update fails until it is fixed and committed`, with `in the workspace` (and
+`fix it before committing`) for the workspace's file, or `in the head and the
+workspace` when both are the same bad file. JSON has them as `notes`. A plain
+commit of the bad file is allowed (it's content); only `update` fails, with
+`INVALID_OWN_FILE`.
 
 During an update (`clade update`), the `merging:` line is replaced by
 `updating from <upstream> (<short>)` and the hints suggest the message `Update

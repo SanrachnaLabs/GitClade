@@ -1,0 +1,13 @@
+project: apps/hr-portal
+workspace: <ROOT>/apps/hr-portal
+head: dbbd52efe2c859ec84cc400cf2ec62164064798b
+updated: 2026-12-10T16:02:11Z
+forked from: templates/react@f566c7a8f38d
+parent: templates/react@main
+upstream: templates/react@main
+forks: 1
+owned (.clade-own):
+  src/theme.css
+branches:
+  BRANCH  HEAD          UPDATED               AHEAD  BEHIND  MERGING  CREATED_BY  WORKSPACE
+  main    dbbd52efe2c8  2026-12-10T16:02:11Z  -      -       -        -           <ROOT>/apps/hr-portal

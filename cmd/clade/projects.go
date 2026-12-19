@@ -8,6 +8,7 @@ import (
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/ownfile"
 	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
@@ -101,7 +102,10 @@ func runInfo(ctx context.Context, inv invocation) error {
 	if inv.output.json {
 		out := infoJSON{Schema: schemaVersion, Project: info.Project, Branch: info.Branch, Workspace: info.Workspace, Head: info.Head,
 			Updated: timeJSON(info.Updated), ForkedFrom: forkOrigin(info.Origin), WorkspaceMissing: info.WorkspaceMissing, Branches: []branchJSON{},
-			Emancipated: newEmancipatedJSON(info.Emancipated), Forks: info.Forks}
+			Emancipated: newEmancipatedJSON(info.Emancipated), Forks: info.Forks, Owned: append([]string{}, info.Owned...)}
+		if e := info.OwnedError; e != nil {
+			out.OwnedError = fmt.Sprintf("%s line %d: %s", ownfile.FileName, e.Line, e.Reason)
+		}
 		if p := info.Parent; p != nil {
 			out.Parent = &forkParentJSON{Project: p.Project, Branch: p.Branch}
 			if info.Emancipated == nil {
@@ -134,6 +138,14 @@ func runInfo(ctx context.Context, inv invocation) error {
 	}
 	if info.Forks > 0 {
 		inv.output.Result("forks: %d\n", info.Forks)
+	}
+	if e := info.OwnedError; e != nil {
+		inv.output.Result("owned: invalid (%s line %d: %s)\n", ownfile.FileName, e.Line, e.Reason)
+	} else if len(info.Owned) > 0 {
+		inv.output.Result("owned (%s):\n", ownfile.FileName)
+		for _, pattern := range info.Owned {
+			inv.output.Result("  %s\n", pattern)
+		}
 	}
 	if info.WorkspaceMissing {
 		inv.output.Result("workspace state: missing\n")

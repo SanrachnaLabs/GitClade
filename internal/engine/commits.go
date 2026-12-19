@@ -19,7 +19,9 @@ type commitInput struct {
 	MergedFrom               string
 	// UpdatedFrom is the Clade-Updated-From value, for update and update-skip.
 	UpdatedFrom string
-	Metadata    []validate.MetadataEntry
+	// EmancipatedFrom is the Clade-Emancipated-From value, <project>@<branch>.
+	EmancipatedFrom string
+	Metadata        []validate.MetadataEntry
 }
 
 func (s *Store) writeCommit(ctx context.Context, opts Options, input commitInput) (string, error) {
@@ -56,6 +58,9 @@ func (s *Store) writeCommit(ctx context.Context, opts Options, input commitInput
 	}
 	if input.UpdatedFrom != "" {
 		lines = append(lines, "Clade-Updated-From: "+input.UpdatedFrom)
+	}
+	if input.EmancipatedFrom != "" {
+		lines = append(lines, "Clade-Emancipated-From: "+input.EmancipatedFrom)
 	}
 	metadata := append([]validate.MetadataEntry(nil), input.Metadata...)
 	sort.Slice(metadata, func(i, j int) bool { return metadata[i].Key < metadata[j].Key })

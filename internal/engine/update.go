@@ -231,8 +231,8 @@ func (s *Store) updateSource(ctx context.Context, project, intoHead, into, revis
 	if e := lineage.Emancipated; e != nil {
 		return mergeSource{}, &clierr.Error{Code: clierr.Emancipated, Message: project + " doesn't follow " + parent.Project + " any more",
 			Data: map[string]any{"parent": map[string]any{"project": parent.Project, "branch": parent.Branch}, "since": e.At.UTC().Format("2006-01-02"), "reason": e.Reason},
-			Hints: []clierr.Hint{clierr.Say(project + " stopped following " + parent.Project + " on " + e.At.UTC().Format("2006-01-02") + ": \"" + e.Reason +
-				"\". To follow it again: `clade rejoin " + project + "`.")}}
+			Hints: []clierr.Hint{clierr.Command(project+" stopped following "+parent.Project+" on "+e.At.UTC().Format("2006-01-02")+": \""+e.Reason+
+				"\". To follow it again: ", "rejoin", project)}}
 	}
 	if pinned != "" {
 		name := branchLabel(parent.Project, parent.Branch)

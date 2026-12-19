@@ -324,6 +324,36 @@ return**.
 - `maintain` deletes records older than 90 days (and empty template folders),
   keeps newer ones and unrelated files; the record reader picks the newest
   covering record that lists the project, ignores garbage and other branches.
+
+**`emancipate` and `rejoin`** (roadmap 23)
+- `emancipate` writes one commit with the head's own tree, one parent,
+  `Clade-Op: emancipate`, `Clade-Emancipated-From`, the subject `Emancipate
+  from <parent>` and the reason (several lines too) as the body; actor and
+  session are recorded and the reflog says `clade emancipate <actor>`. The
+  workspace, even dirty, and other branches are untouched; the lineage cache is
+  at the new head with the emancipation in it, and answers as history does.
+- Safe to repeat: a second `emancipate` (another reason, even a stale
+  `--expected-head`) and a second `rejoin` write nothing, exit 0, and say who,
+  when and why; `rejoin` of a project that follows says `already follows`.
+- `rejoin` writes `Clade-Op: rejoin`, subject `Rejoin <parent>`, `-m` as body
+  when given, reports `behind` (as `forks` counts it), and `forks` shows the
+  project behind immediately; emancipating again after a rejoin works.
+- While emancipated: hidden from `forks` (counted, shown with
+  `--include-emancipated`, never behind), `--missing` says `emancipated` with
+  date and reason, `update` is `EMANCIPATED` with `clade rejoin` as an `argv`
+  hint (also `-b`), a fork of it still updates from it. After `rejoin`, `update`
+  catches up on everything missed. `log` still shows the fork commit and the
+  template's history, with the emancipate and rejoin commits on top.
+- Errors: `NO_UPSTREAM` (both), missing or blank `-m` and `Clade-*` lines in
+  `-m` are `INVALID_ARGUMENT`, `ACTOR_REQUIRED`, `PROJECT_NOT_FOUND`,
+  `HEAD_MOVED` (nothing written; the right head works, any case), and
+  `MERGE_IN_PROGRESS` for an update or merge in progress on `main`.
+- `info` shows `upstream: none (…)` and the owned patterns (also as `owned`
+  and `owned_error` in JSON, from the committed file only); `status` warns
+  with a `note:` (and `notes` in JSON) about a `.clade-own` that doesn't parse
+  in the head, in the workspace or both, and stops when it is fixed.
+- `--json` for both commands, in `TestJSONEveryCommand`; the goldens of the
+  text output.
 **`push`** (remotes are local bare repositories, served over `file://` by a
 hook only Go tests can set; nothing real is contacted)
 - A first push of a fork has the template history and the fork commit, the

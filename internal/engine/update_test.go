@@ -624,7 +624,8 @@ func TestUpdateOfEmancipatedProject(t *testing.T) {
 	_, err := s.Update(context.Background(), projectOptions(), fork.Project, UpdateOptions{})
 	wantCode(t, err, clierr.Emancipated)
 	e := clierr.From(err)
-	if len(e.Hints) != 1 || !strings.HasPrefix(e.Hints[0].Text, "apps/hr-portal stopped following templates/react on 2026-12-12: \"full redesign\". To follow it again: `clade rejoin apps/hr-portal`.") {
+	if len(e.Hints) != 1 || e.Hints[0].Text != "apps/hr-portal stopped following templates/react on 2026-12-12: \"full redesign\". To follow it again: clade rejoin apps/hr-portal" ||
+		!reflect.DeepEqual(e.Hints[0].Argv, []string{"clade", "rejoin", "apps/hr-portal"}) {
 		t.Fatalf("hints = %v", e.HintTexts())
 	}
 	if mainHead(t, s, fork.Project) != head {

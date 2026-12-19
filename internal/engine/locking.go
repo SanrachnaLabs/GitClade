@@ -9,6 +9,7 @@ package engine
 // diff --to WORKSPACE             -         S        -     X
 // merge                           -         S        -     X (--into only)
 // update, update --all-forks-of   -         S        -     X (target only; a rollout takes these per project and holds none across projects)
+// emancipate, rejoin              -         S        -     X (main)
 // branch create, branch delete    -         S        X     X
 // list, info, log, cat, ls, diff  -         -        -     -
 // branch list                     -         -        -     -

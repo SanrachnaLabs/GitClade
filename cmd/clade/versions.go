@@ -72,6 +72,9 @@ func runStatus(ctx context.Context, inv invocation) error {
 			inv.output.Hint("%s", hint.Text)
 		}
 	}
+	for _, note := range result.Notes {
+		inv.output.Note("%s", note)
+	}
 	return nil
 }
 
@@ -89,7 +92,7 @@ func mergeHints(result engine.StatusResult) []clierr.Hint {
 }
 
 func newStatusJSON(result engine.StatusResult, limit int) statusJSON {
-	out := statusJSON{Schema: schemaVersion, Project: result.Project, Branch: result.Branch, Head: result.Head, State: "clean", summaryJSON: newSummaryJSON(result.Summary, limit)}
+	out := statusJSON{Schema: schemaVersion, Project: result.Project, Branch: result.Branch, Head: result.Head, State: "clean", summaryJSON: newSummaryJSON(result.Summary, limit), Notes: result.Notes}
 	if len(result.Summary.Changes) > 0 {
 		out.State = "dirty"
 	}
