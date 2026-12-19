@@ -188,6 +188,27 @@ return**.
 - `--allow-conflict-markers` overrides the marker check.
 - `restore --rev HEAD --discard` aborts the merge, with no commit.
 
+**`changes`**
+- No change: the same cursor comes back and no file is written.
+- Create, commit, merge, fork, branch create, delete and undelete each show
+  once, with the right op and actor, and not again on the next call.
+- Two commits between calls: one line with two `updates`; commits from
+  before the cursor are not replayed.
+- Raw `git update-ref` (and a lookalike reflog message) is `external`; a ref
+  that moved with its reflog gone is `unknown`, which is also the "killed
+  after the ref update" case. A ref removed by raw git is `external`.
+- `--project` patterns (include, `!`, a folder taking its children, more than
+  one), `--all-branches`, and a cursor that moves past hidden changes.
+- `--limit`: cut lines, `omitted`, the note, and the next calls walking the
+  backlog with no repeats and no gaps (also when an omitted branch changes
+  again or is deleted meanwhile, which still shows as `delete` with its actor).
+- `--wait` wakes on a change, times out with the same cursor, is not woken by
+  a change the filters hide, and ends on cancellation (exit 130).
+- A malformed cursor is `INVALID_ARGUMENT`; a missing, expired or damaged one
+  is `CURSOR_EXPIRED`; a used snapshot's age is refreshed.
+- `maintain` removes snapshots idle for more than 7 days
+  (`snapshots_removed`); `verify` reports `bad_snapshot`.
+
 **Revs**
 - `HEAD~N`, `@main`, `@feature~2` and abbreviated SHAs resolve.
 - `AMBIGUOUS_REVISION`.
@@ -320,6 +341,7 @@ timings are for the whole `clade` process.
 | storage, identical | 1,000 forks with no edits | store bytes vs 1,000 separate repos |
 | storage, similar | 1,000 forks × 20 commits of small random edits, after `maintain --full` | store bytes vs separate repos |
 | scale | 10,000 projects × 5 branches, nested up to 4 levels | `list` page, `info`, `branch list` |
+| changes poll | 10,000 branches, none or one changed (`BenchmarkChangesPoll10000` in `internal/engine`, in-process; also timed as a whole process) | time per call; target under 200 ms |
 
 Results are written to `benchmarks/RESULTS.md` with the machine, OS and git
 version.

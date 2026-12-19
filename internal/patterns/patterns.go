@@ -287,3 +287,56 @@ func (f *File) evaluate(ctx context.Context, root string, candidates []string) (
 func patternIO(operation string, cause error) error {
 	return &clierr.Error{Code: clierr.Internal, Message: "could not " + operation, Cause: cause}
 }
+
+// Select reports, for each project ID, whether the gitignore-style rules
+// select it. Each folder on the way (the project last) is judged by the
+// last matching rule, as in .gitignore, and the project is selected when one
+// of them is matched by an include rule: a matched folder takes everything
+// inside it, and a `!` rule can't bring back a child of a matched folder.
+// The rules are the caller's own list, not .cladeprojects, and need no
+// trailing slash. Results are in the order of projectIDs.
+func Select(ctx context.Context, store Store, rules []string, projectIDs []string) ([]bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range projectIDs {
+		if err := validate.ProjectID(id); err != nil {
+			return nil, err
+		}
+	}
+	if len(projectIDs) == 0 {
+		return nil, nil
+	}
+	file := &File{Path: "--project"}
+	for i, rule := range rules {
+		file.Rules = append(file.Rules, Rule{Line: i + 1, Text: rule})
+	}
+	index := map[string]int{}
+	var candidates []string
+	for _, id := range projectIDs {
+		segments := strings.Split(id, "/")
+		for i := range segments {
+			candidate := strings.Join(segments[:i+1], "/") + "/"
+			if _, seen := index[candidate]; !seen {
+				index[candidate] = len(candidates)
+				candidates = append(candidates, candidate)
+			}
+		}
+	}
+	matches, err := file.evaluate(ctx, store.StoreRoot(), candidates)
+	if err != nil {
+		return nil, err
+	}
+	selected := make([]bool, len(projectIDs))
+	for n, id := range projectIDs {
+		segments := strings.Split(id, "/")
+		for i := range segments {
+			state := matches[index[strings.Join(segments[:i+1], "/")+"/"]].State
+			if state == Include {
+				selected[n] = true
+				break
+			}
+		}
+	}
+	return selected, nil
+}

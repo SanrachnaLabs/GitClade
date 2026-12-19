@@ -1,6 +1,6 @@
 # 12 — Change feed: `clade changes`
 
-Status: **planned** · Size: **M** · Depends on: nothing · Milestone 1
+Status: **done** · Size: **M** · Depends on: nothing · Milestone 1
 
 ## Why
 
@@ -25,13 +25,22 @@ second write that could be skipped.
 ### Snapshots
 
 - Stored as `.store/changes/<id>.snap`: sorted `<ref> <sha>` lines, gzip.
-  `<id>` is the SHA-256 of the content, so identical states share one file
-  and a poll with no changes returns the same cursor without writing.
-- Written with temp file, `fsync`, rename. Readers need no lock.
-- `maintain` deletes snapshots older than **7 days** (`--keep` in
-  `.store/clade.json` later if needed). A cursor whose snapshot is gone is
-  `CURSOR_EXPIRED`.
-- Size: about 80 bytes per branch before gzip; 10,000 branches ≈ 200 KiB.
+  `<id>` is the SHA-256 of the uncompressed content, so identical states
+  share one file and a poll with no changes returns the same cursor without
+  writing.
+- Written with temp file (in `.store/tmp`), `fsync`, rename, then the folder
+  is synced. Readers need no lock.
+- `maintain` deletes snapshots **not written or used for 7 days** (`--keep`
+  in `.store/clade.json` later if needed). Using a snapshot as `--since`
+  refreshes its modification time, at most once an hour, so a service that
+  keeps polling a quiet store never loses its cursor. (The first draft said
+  "older than 7 days"; a cursor handed out once and polled for a week with no
+  change would have expired under a poller.) A cursor whose snapshot is
+  gone, or damaged, is `CURSOR_EXPIRED`.
+- Size: about 90 bytes per ref before gzip. 10,000 branches are about
+  860 KB, and about 280 KB gzipped (the first draft said 200 KiB; SHAs
+  hardly compress). Every state a poll sees change leaves one file for a
+  week.
 
 ## Command
 
@@ -44,13 +53,22 @@ clade changes [--since <cursor>] [--project <pattern>]... [--all-branches]
 - With `--since`: one line per **changed branch**, oldest change first, then
   the next cursor.
 - `--project` filters with gitignore-style patterns (`apps/*`), repeatable.
+  They are matched with git's own matcher (`patterns.Select`): a pattern
+  that matches a folder takes everything below it, `!` excludes.
 - Only `main` branches by default; `--all-branches` includes every branch.
-- `--limit` (default 1000) bounds the lines. When cut, the cursor still
-  covers everything (the next call doesn't repeat lines) and a `note:` says
-  how many were left out; with `--json`, `omitted` counts them.
-- `--wait <dur>` (max 5 min): if nothing changed, re-check every second
-  until something does or the time is up. Lets a deploy service long-poll.
-- Read-only, no lock, no actor.
+- `--limit` (default 1000, 1–10000) bounds the lines, keeping the oldest.
+  When cut, the returned cursor does not cover the cut changes: it is the
+  refs now, except that each omitted branch keeps its value from the `--since`
+  snapshot (absent if it didn't exist then), and the new tombstones of an
+  omitted deletion are left out so the next call still finds the deletion and
+  its actor. The next call therefore continues with the omitted changes, with
+  no repeats and no gaps, and an omitted branch that changes again shows as
+  one line covering all its updates. A `note:` says how many were left out and
+  that the next call continues with them; with `--json`, `omitted` counts them.
+- `--wait <dur>` (max 5 min, needs `--since`): if nothing that passes the
+  filters changed, re-check every second until something does or the time is
+  up. Lets a deploy service long-poll. Cancellation ends it at once.
+- Read-only, no lock, no actor. (Its one write is the snapshot file.)
 
 Each line describes one branch:
 
@@ -66,24 +84,54 @@ cursor: 8f2c…(64 hex)
   When the reflog shows several updates since the snapshot, `updates` (JSON)
   lists them all; the text line shows the last op and `(+N earlier)`.
 - `-` means the branch didn't exist (created) or no longer exists (deleted).
+- The op is the one in the reflog message, verbatim: `create`, `fork`,
+  `commit`, `restore`, `merge`, `branch-create`, `delete`, `undelete`. The
+  actor is the message's `<kind>:<id>`.
 - An undelete shows as `undelete`. A ref changed by something other than
-  `clade` (raw git) has op `external` and no actor.
+  `clade` (raw git) has op `external` and no actor. That includes a message
+  that only looks like clade's: the whole message must be
+  `clade <op> <kind>:<id>`.
 - If a reflog entry is missing (expired, or written by a tool that skipped
   it), the line still shows `old..new` with op `unknown`. The change itself
   is never lost, because it comes from the refs.
+
+### How deletes show (found by experiment on reftable, git 2.50)
+
+Deleting a ref **also deletes its reflog**: after `clade delete`, the
+branch ref and its log are gone, and `git reflog list` shows only the
+tombstone `refs/clade/deleted/<project>/_b/<branch>/<unixNano>`, whose log
+has the single entry `clade delete <actor>`. `undelete` creates the branch
+ref again (at the head it had) with a fresh log whose first entry is
+`clade undelete <actor>`. So:
+
+- A branch in the snapshot and absent now is a `delete`: op and actor come
+  from the reflog of the newest tombstone of that branch that wasn't in the
+  snapshot. No new tombstone: `external` (only raw git removes a branch
+  without one). A tombstone with no log: `unknown`.
+- An undelete is an ordinary creation whose reflog entry says `undelete`.
+- The feed is the difference between two states. A branch created and then
+  deleted between two polls, or deleted and undeleted back to the same
+  commit, shows nothing, because nothing differs. A deleted ref's reflog is
+  gone, so when a branch is deleted and created again under the same name the
+  entries of the new life all count as newer than the cursor.
 
 ## Errors (new)
 
 | Code | Retry | When | Hint |
 |---|---|---|---|
-| `CURSOR_EXPIRED` | | The cursor's snapshot was deleted (older than 7 days) or never existed | "Start again: `clade changes` prints a new cursor. Use `clade list` once to catch up." |
+| `CURSOR_EXPIRED` | | The cursor's snapshot was deleted (unused for more than 7 days), is damaged, or never existed | "Start again; this prints a new cursor: `clade changes`", then "Catch up once with: `clade list`" (two hints, so each has an `argv` in JSON). |
+
+A cursor that isn't 64 lowercase hex characters is `INVALID_ARGUMENT`, as
+are `--wait` without `--since`, a wait over 5 minutes, a `--limit` outside
+1–10000 and an empty or `#` pattern.
 
 ## JSON
 
 One object per changed branch: `project`, `branch`, `old` (null when
-created), `new` (null when deleted), `time`, `op`, `actor`, `updates`:
-`[{time, op, actor, old, new}]` oldest first. The last line is
-`{"schema":1,"cursor":"…"}` (and `omitted` when cut).
+created), `new` (null when deleted), `time`, `op`, `actor` (left out when
+there is none), `updates`: `[{time, op, actor, old, new}]` oldest first. The
+last line is `{"schema":1,"cursor":"…"}` (and `omitted` when cut; that cursor leaves the omitted changes pending). Without
+`--since` that line is the only one.
 
 ## Changes to existing specs
 
@@ -92,6 +140,10 @@ created), `new` (null when deleted), `time`, `op`, `actor`, `updates`:
   `snapshots_removed`.
 - `verify`: reports a snapshot file that fails to parse (`bad_snapshot`,
   warning).
+- 01: `.store/changes/` in the layout, and the reftable fact that deleting a
+  ref drops its reflog. 03: `CURSOR_EXPIRED`. 04: the feed takes no lock.
+  05 §7: the `changes` JSON rows, `snapshots_removed`. 06: tests and the
+  benchmark.
 
 ## Tests
 
@@ -100,9 +152,14 @@ created), `new` (null when deleted), `time`, `op`, `actor`, `updates`:
   the right op and actor.
 - Two commits between polls: one line, `updates` has both.
 - A ref updated by raw `git update-ref`: op `external`.
-- Kill `clade commit` after its ref update: the next `changes` still reports it.
+- Kill `clade commit` after its ref update: the next `changes` still reports
+  it. (Tested as: a ref moved with its reflog entry gone, which reports
+  `unknown`; the feed never looks at anything but refs and reflogs, so a
+  kill at that point is exactly this state.)
 - 10,000 branches, one changed: a poll finishes in under 200 ms on the
-  benchmark machine.
+  benchmark machine. (`BenchmarkChangesPoll10000`, in-process: 28 ms with no
+  change, 47 ms with one; a whole `clade` process takes about 30 and 50 ms,
+  on an Apple M1.)
 
 ## Done when
 

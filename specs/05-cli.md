@@ -213,6 +213,7 @@ Some codes add fields with the same facts as their detail lines:
 | `UNRESOLVED_CONFLICTS`, `SYMLINK_NOT_ALLOWED`, `INVALID_PATH` (workspace names), `TOO_MANY_FILES`, `FILE_TOO_LARGE`, `NESTED_REPOSITORY` | `paths`. |
 | `IGNORED_FILES_IN_THE_WAY` | `paths` (at most 20), `paths_omitted`, `workspace`. |
 | `AMBIGUOUS_REVISION` | `candidates` (SHAs). |
+| `CURSOR_EXPIRED` | `cursor`. |
 | `MERGE_CONFLICT` | None; the conflicts are in the result on stdout. The exit code is 4. |
 
 ### Results
@@ -239,6 +240,7 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `undelete` | `project` (the restored ID), `source` (the deleted ID), `deleted_at`, `actor`, `head`, `workspace`, `branches`: `{branch, head, workspace, uncommitted, rebuilt}` for each, `notes`. |
 | `export` | `project`, `branch`, `commit` (full SHA), `format`, `to`, `files`, `bytes`. |
 | `ref` | `project`, `branch`, `ref`, `head`; with `--git-dir`: `git_dir` only. |
+| `changes` | Without `--since`, one line: `cursor`. With it, one object per changed branch: `project`, `branch`, `old` and `new` (full SHAs; `null` when the branch was created or deleted), `time`, `op`, `actor` (left out when there is none), `updates`: `{time, op, actor, old, new}` for each update, oldest first. The last line is `{"schema":1,"cursor":"…"}`, with `omitted` (a count) when `--limit` cut lines; that cursor leaves the omitted changes pending, so the next call continues with them. The same fact is also a note on stderr. |
 | `status` | `project`, `branch`, `head`, `state` (`clean` or `dirty`), a change list cut at `--limit`, and while a merge is in progress `merging`: `{from, from_commit, base, started_at, started_by, conflicts: [{path, kind}], unresolved: [paths]}` with `hints` to finish or abort it. |
 | `commit` | `project`, `branch`, `committed` (`false` for nothing to commit), `head`, `previous`, `merged`: `{branch, commit}` when it finished a merge, a change list cut at 1000, `notes`. |
 | `log` | Per commit: `sha`, `parents`, `time`, `actor`, `session`, `op`, `branch`, `subject`, `body` (the rest of the message), `meta`, and by operation `forked_from` `{project, branch, commit}`, `restored_from` (SHA) or `merged_from` `{branch, commit}`. With `--stat`, a change list. `--full` changes nothing: JSON always has every field. Then `next_cursor`. |
@@ -250,7 +252,7 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `branch list` | Per branch: `project` and a branch. `--full` changes nothing. |
 | `branch delete` | `project`, `branch`, `merged`, `ref`, `tombstone`, `trash`, `notes`. |
 | `merge` | `project`, `from`, `into`, `from_commit`, `outcome` (`up_to_date`, `fast_forward`, `merged` or `conflict`), `dry_run`, `previous`, `head`, a change list for a fast-forward or merge, and for a conflict `conflicts`: `[{path, kind, message}]` and `workspace`. A conflict exits 4, with the `MERGE_CONFLICT` error object on stderr. |
-| `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `duration_ms`. |
+| `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `snapshots_removed`, `duration_ms`. |
 | `stats` | `projects`, `branches`, `deleted_projects`, `deleted_branches`, `merges_in_progress`, `objects` (`{loose, in_pack, packs, loose_bytes, pack_bytes}`), `workspace_files`, `workspace_bytes`, `trash_entries`, `trash_bytes`, `notes`. |
 | `verify` | `errors`, `warnings`, `infos`, `issues`: `{severity, kind, subject, detail}` for each, and `omitted`: the issues cut from the list, counted by kind. A store with errors exits 1 after the result is printed, with the `STORE_UNHEALTHY` error object on stderr. |
 | `version` | `version` (`dev` when the build recorded none), `commit` and `date` when recorded, and `line`, the text output. `--version` prints the same. |

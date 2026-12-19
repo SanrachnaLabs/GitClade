@@ -21,7 +21,7 @@ the **ref database**, where every update is a compare-and-swap.
 
 | Command pair | Same branch | Other branch, same project | Different projects |
 |---|---|---|---|
-| read ↔ read (`log`, `cat`, `ls`, `diff` between revs, `info`, `list`, `branch list`) | concurrent | concurrent | concurrent |
+| read ↔ read (`log`, `cat`, `ls`, `diff` between revs, `info`, `list`, `branch list`, `changes`) | concurrent | concurrent | concurrent |
 | read ↔ write | concurrent (reads see a committed snapshot) | concurrent | concurrent |
 | workspace command ↔ workspace command (`status`, `commit`, `restore`, `merge` into, `diff --to WORKSPACE`) | **serialized** | concurrent | concurrent |
 | `branch create` / `branch delete` ↔ the above | serialized on that branch | concurrent | concurrent |
@@ -153,6 +153,12 @@ documented command. **The ref update is always the commit point.**
   the old or the new table list, never a mix. A leftover `tables.list.lock`
   older than 10 minutes is reported by `verify` as `stale_ref_lock`. Phase 1
   doesn't delete it automatically.
+- **Change feed:** `clade changes` takes no lock. Its only write, a snapshot
+  under `.store/changes/`, goes temp file, `fsync`, rename, so a reader sees
+  a whole file or none; two processes writing the same state write the same
+  bytes. The feed is computed from the refs, so a kill of a writer after its
+  ref update (before anything else) can't hide a change: the next call
+  reports it (`unknown` if the reflog entry is missing too).
 - **Durability:** `core.fsync=committed`, so a commit that was reported
   survives power loss.
 
@@ -167,3 +173,5 @@ All times are wall-clock for the whole `clade` process, including startup.
 - A clean `merge` of two branches of a 300-file project: **p95 < 300 ms**.
 - The ref database stays fast up to **10,000 projects × 5 branches**. This is
   the reason for reftable.
+- `clade changes --since` on **10,000 branches** with one changed: **under
+  200 ms** (spec 12; benchmark in `internal/engine`, 06 §8).

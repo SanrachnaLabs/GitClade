@@ -18,7 +18,9 @@ type MaintainResult struct {
 	Full                     bool
 	Before, After            git.ObjectStats
 	TrashRemoved, TmpRemoved int
-	Duration                 time.Duration
+	// SnapshotsRemoved counts change-feed snapshots unused for seven days.
+	SnapshotsRemoved int
+	Duration         time.Duration
 }
 
 // Maintain takes only the maintenance lock, never waits, and passes ownership
@@ -46,6 +48,10 @@ func (s *Store) Maintain(ctx context.Context, full bool) (MaintainResult, error)
 		return MaintainResult{}, err
 	}
 	result.TmpRemoved, err = s.removeOldEntries(ctx, "tmp", started.Add(-24*time.Hour))
+	if err != nil {
+		return MaintainResult{}, err
+	}
+	result.SnapshotsRemoved, err = s.removeOldSnapshots(ctx, started.Add(-SnapshotMaxAge))
 	if err != nil {
 		return MaintainResult{}, err
 	}

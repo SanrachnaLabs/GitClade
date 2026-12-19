@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
 )
@@ -39,7 +40,10 @@ type commandFlags struct {
 	format                                             string
 	limit, context                                     int
 	offset, maxBytes                                   int64
-	patterns, metadata, paths                          stringList
+	patterns, metadata, paths, projects                stringList
+	allBranches                                        bool
+	since                                              string
+	wait                                               time.Duration
 	messageSet, prefixSet, limitSet                    bool
 	expectedHeadSet                                    bool
 	revSet, pathSet, branchSet                         bool
@@ -411,6 +415,42 @@ flight could cause is checked twice before it is reported.`,
 			examples: []string{"clade verify", "clade verify --full"},
 		},
 		{
+			name: "changes", summary: "List which branches changed since a cursor.",
+			usage: "clade changes [--since <cursor>] [--project <pattern>]... [--all-branches]\n              [--limit <n>] [--wait <dur>]", minArgs: 0, maxArgs: 0,
+			description: `Answer "what changed since I last asked?" so a deploy service can learn when
+main moves without running hooks. With no --since, print only a fresh cursor:
+the starting point. With --since <cursor>, print one line per changed branch,
+oldest change first, then the next cursor to pass to the next call:
+
+  time  project  branch  old..new  op  actor
+
+old and new are 12-character SHAs; - means the branch did not exist (created)
+or no longer exists (deleted). The time, op and actor are those of the branch's
+latest update; when several happened since the cursor the line adds (+N
+earlier), and --json lists every one under updates. op is what clade recorded
+(create, fork, commit, merge, restore, branch-create, delete, undelete). A
+branch moved by something other than clade, such as git update-ref, has op
+external and no actor; one whose log entry is missing has op unknown. The
+change itself is never lost: it is read from the refs, and the reflog only
+explains it. A delete and an undelete between two calls that leave the branch
+at the same commit show nothing, because nothing differs.
+
+Only main branches are listed unless --all-branches is given. --project keeps
+projects that match a gitignore-style pattern such as apps/* (repeatable; a
+project matching any one is kept). --limit (default 1000, at most 10000) cuts
+the list and says how many were left out on stderr (omitted in --json); the
+cursor leaves them pending, so the next call continues with them and does not
+repeat lines. --wait <dur>
+(at most 5m) holds the call open, re-checking every second, until a listed
+change appears or the time is up; call again with the cursor to keep waiting.
+
+A cursor names a snapshot of all heads under .store/changes. One whose
+snapshot is gone, because clade maintain removed it after 7 days unused or it
+never existed, gives CURSOR_EXPIRED; a malformed one is INVALID_ARGUMENT.
+Takes no lock and needs no actor.`,
+			examples: []string{"clade changes", "clade changes --since 8f2c0d1e9a7b4c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5", "clade changes --since $CURSOR --project 'apps/*' --wait 30s", "clade changes --since $CURSOR --all-branches --limit 100 --json"},
+		},
+		{
 			name: "version", summary: "Show the clade version.",
 			usage: "clade version", minArgs: 0, maxArgs: 0,
 			description: `Print one line: the clade version, plus the commit and build date when the
@@ -443,6 +483,8 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 			cmd.handler = runStats
 		case "verify":
 			cmd.handler = runVerify
+		case "changes":
+			cmd.handler = runChanges
 		case "init":
 			cmd.handler = runInit
 		case "create":
@@ -497,6 +539,12 @@ func registerFlags(cmd *command) {
 		f.BoolVar(&v.full, "full", false, "Recompress all objects; preserve unreachable objects younger than two weeks.")
 	case "verify":
 		f.BoolVar(&v.full, "full", false, "Also run git fsck --connectivity-only (slow on large stores).")
+	case "changes":
+		f.StringVar(&v.since, "since", "", "Cursor from an earlier call; without it only a fresh cursor is printed.")
+		f.Var(&v.projects, "project", "Keep projects matching this gitignore-style pattern, such as apps/*; repeatable.")
+		f.BoolVar(&v.allBranches, "all-branches", false, "List every branch, not only main.")
+		f.IntVar(&v.limit, "limit", 1000, "Maximum changes to list; 1–10000. The next call continues with the rest.")
+		f.DurationVar(&v.wait, "wait", 0, "With --since: wait up to this long, at most 5m, for a change.")
 	case "init":
 		f.Var(&v.patterns, "pattern", "Folder pattern ending in /; repeatable (default: apps/*/ when none given).")
 	case "create":
@@ -715,8 +763,14 @@ func flagPlaceholder(command, name string) string {
 		return "key=value"
 	case "limit", "context", "offset", "max-bytes":
 		return "n"
-	case "cursor":
+	case "cursor", "since":
 		return "cursor"
+	case "project":
+		if command == "changes" {
+			return "pattern"
+		}
+	case "wait":
+		return "dur"
 	case "path":
 		return "path"
 	case "prefix":

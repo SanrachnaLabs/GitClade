@@ -23,7 +23,7 @@ that shares one store, one set of safety checks and one audit trail.
 |---|---|---|---|---|
 | **Milestone 1: getting apps out** (pilot blocker) |||||
 | 10 | [Export and `clade ref`](10-export-and-ref.md) | S | | Deploys and CI can read any project at any version. ✓ done |
-| 12 | [Change feed: `clade changes`](12-changes-feed.md) | M | | Deploy services learn when `main` moves. |
+| 12 | [Change feed: `clade changes`](12-changes-feed.md) | M | | Deploy services learn when `main` moves. ✓ done |
 | 11 | [Push to an outside repo](11-push-remote.md) | M | | A project can move out to GitHub with its history. |
 | 43 | [Linux support and where a store can live](43-linux-and-hosting.md) | S | | CI on Linux; refuse network filesystems; README answers. |
 | **Milestone 2: genes** (why people pick GitClade) |||||

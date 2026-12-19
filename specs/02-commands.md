@@ -40,7 +40,7 @@ clade [global flags] <command> [args] [flags]
 
 | Group | Commands |
 |---|---|
-| Store | `init`, `stats`, `verify`, `maintain` |
+| Store | `init`, `stats`, `verify`, `maintain`, `changes` |
 | Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
@@ -143,6 +143,7 @@ summary and shown as one `… and <n> more not listed` line.
 | `blocked_candidate` | warning | A folder is selected by a marker but contains an existing project, so it can't become one (the marker was added after the inner project was created). |
 | `stale_merge_state` | warning | A merge state file exists for a branch that no longer exists, or whose head doesn't match it. |
 | `corrupt_index` | warning | A live branch's index cache has a bad header, version or trailing checksum. It is rebuilt on next use. |
+| `bad_snapshot` | warning | A file in `.store/changes/` doesn't parse as a change-feed snapshot: it isn't gzip, a line is malformed or out of order, its content doesn't hash to its name, or its name isn't a cursor. A cursor that names it gets `CURSOR_EXPIRED`. |
 | `stale_ref_lock` | error | A `*.lock` file in `repo.git/reftable/` is older than 10 minutes. |
 | `nested_projects` | error | Two projects nest. This can only happen if refs were edited by hand. |
 | `project_excluded` | info | An existing project is no longer eligible under `.cladeprojects` because the rules changed. |
@@ -162,10 +163,150 @@ summary and shown as one `… and <n> more not listed` line.
   way.
 - Removes trash entries older than 7 days and `.store/tmp/` entries older
   than 24 hours.
+- Removes change-feed snapshots (`.store/changes/*.snap`, see `clade
+  changes`) that were last written or used more than 7 days ago. A cursor
+  whose snapshot is gone is `CURSOR_EXPIRED`.
 - It is safe to run while other commands are running (see 04 §5).
 
-Output: `stats`-style before and after figures, trash entries removed, and
-the time taken.
+Output: `stats`-style before and after figures, trash entries, temporary
+entries and snapshots removed, and the time taken:
+
+```text
+maintained store (default)
+objects: 412 loose, 3 packs, 8.2 MiB -> 12 loose, 4 packs, 6.9 MiB
+trash removed: 1
+tmp removed: 0
+snapshots removed: 14
+took: 1.2s
+```
+
+### `clade changes`
+
+```text
+clade changes [--since <cursor>] [--project <pattern>]... [--all-branches]
+              [--limit <n>] [--wait <dur>]
+```
+
+Answers "what changed since I last asked?", so a deploy service can learn
+when `main` moves without hooks and without diffing `clade list` by hand.
+
+**How it works.** There is no event log to keep in sync. A **cursor** names a
+saved snapshot of every branch head and every deletion tombstone (01 §3). The
+command reads the refs now (`for-each-ref refs/heads/projects/
+refs/clade/deleted/`, one git process), compares them with the snapshot, and
+reads the reflog (`git log -g`, in chunks) of only the refs that differ. The
+changes are always the ref differences, so a crash between a ref update and
+anything else can't lose one; the reflog only says what happened and who did
+it.
+
+- **Without `--since`**: prints only a fresh cursor, the starting point.
+- **With `--since <cursor>`**: one line per **changed branch**, oldest change
+  first (equal times in project, then branch order), then the next cursor.
+  Pass that cursor to the next call. The same cursor comes back when nothing
+  changed.
+- **Branches.** Only `main` by default; `--all-branches` includes every
+  branch.
+- **`--project <pattern>`**: keep changes of projects matching a
+  gitignore-style pattern such as `apps/*` (repeatable; matching any one
+  keeps it). Matching uses git's own matcher, as `.cladeprojects` does: a
+  matched folder takes everything below it, a `!` pattern excludes. A
+  pattern must be one non-empty line, not starting with `#`
+  (`INVALID_ARGUMENT`). A change the filters hide still moves the cursor on.
+- **`--limit <n>`** (default 1000, 1–10000): at most this many lines, the
+  oldest. When changes are cut, the cursor does **not** cover the cut ones: it
+  is a snapshot of the refs now, except that each omitted branch keeps its
+  value from the `--since` snapshot (absent if it didn't exist then) and the
+  new tombstones of an omitted deletion are left out. The next call continues
+  with the omitted changes (a branch that changed again meanwhile shows once,
+  with all its updates), so a poller that follows the cursor never misses a
+  change and never sees a line twice. A `note:` on stderr says how many were
+  left out, that the next call continues with them, and that `clade list`
+  shows every current head; `--json` adds `omitted` to the last line.
+- **`--wait <dur>`** (needs `--since`; at most 5 minutes, `INVALID_ARGUMENT`
+  beyond that): if nothing that passes the filters has changed, re-read the
+  refs every second until something does or the time is up. The time-out
+  prints the cursor with no lines; call again to keep waiting. `SIGINT` and
+  `SIGTERM` end the wait at once (`INTERRUPTED`, exit 130).
+- Read-only: **no lock, no actor.** The one thing it writes is a snapshot
+  file, below.
+
+Output, one line per branch (columns padded):
+
+```text
+2026-12-11T09:14:52Z  apps/sales-dash  main  5d0e7b19c2aa..c4d1e2f3a4b5  commit   agent:builder-7 (+1 earlier)
+2026-12-11T09:15:03Z  apps/hr-portal   main  a81c03f2e9d1..0c9d2e4f1a7b  merge    user:sahil
+2026-12-11T09:20:41Z  apps/new-board   main  -..77ab01c3d9e0             fork     agent:builder-2
+2026-12-11T09:31:00Z  apps/old-crm     main  3f90b2a11c0d..-             delete   user:sahil
+cursor: 8f2c0d1e9a7b4c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5
+```
+
+- `old..new` are 12-character SHAs. `-` means the branch didn't exist at the
+  cursor (created) or doesn't exist now (deleted).
+- The time, op and actor are those of the branch's **latest** update. When
+  several updates happened since the cursor, the text line shows the last one
+  and `(+N earlier)`; `--json` lists all of them under `updates`.
+- **Op** is the op in the reflog message (below): `create`, `fork`, `commit`,
+  `merge`, `restore`, `branch-create`, `delete`, `undelete`. The actor is
+  `-` when there is none.
+- **`external`**: the ref changed, and its reflog entry doesn't have clade's
+  message (`clade <op> <kind>:<id>`), for example raw `git update-ref`. No
+  actor. A ref removed by raw git (no tombstone) is also `external`; its time
+  is when the call saw it.
+- **`unknown`**: the ref changed, but the reflog has no entry for the change
+  (expired, or written by a tool that skipped it). The line still shows
+  `old..new`; the time is the previous entry's, or the call's.
+
+**Where op and actor come from.** Every ref update clade makes passes
+`-m "clade <op> <kind>:<id>"` (01 §3): `create`, `fork`, `commit`, `restore`,
+`merge`, `branch-create`, `delete` and `undelete`. An entry is clade's only
+if the whole message has that shape; the time is the reflog's, with
+one-second resolution. The updates of a branch are the reflog entries after
+the one that produced the cursor's value (the latest entry whose new value is
+the snapshot's), up to the one that produced the value now. Entries after
+that belong to the next call, because a commit can land while the call runs.
+If the cursor's value isn't in the reflog (the branch was deleted and made
+again, which wipes its reflog, or old entries expired), every entry counts as
+newer. Anything the entries don't add up to is closed by one `unknown`
+update, so the change is never lost.
+
+**Deletes and undeletes.** Under reftable, deleting a ref also deletes its
+reflog, so a deleted branch leaves no log. `delete` (and `branch delete`)
+instead creates a tombstone ref, in the same ref transaction, whose reflog
+holds `clade delete <actor>`. A branch present at the cursor and gone now is
+reported as `delete` with the actor of the newest **new** tombstone of that
+branch (one that wasn't in the snapshot); with no such tombstone it is
+`external`, and a tombstone whose log is gone is `unknown`. `undelete` creates
+the branch ref again with `clade undelete <actor>`, so it shows as
+`undelete` through the ordinary reflog path. Every branch of a deleted
+project gets its own line; the default `main`-only view shows the project's
+`main`.
+
+**Limits of the state-based view.** The feed reports the difference between
+two states, not every step: a branch created and deleted between two calls,
+or deleted and undeleted back to the same commit, shows nothing, because
+nothing differs. A branch that goes A→B→A→C between calls shows its updates
+from the last A.
+
+**Snapshots.** `.store/changes/<id>.snap` is the gzip of the sorted lines
+`<ref> <sha>` of every watched ref, and `<id>`, the cursor, is the SHA-256 of
+the uncompressed lines (64 lowercase hex). Identical states share one file, so a
+call with no changes returns the same cursor without writing. A new file is
+written to `.store/tmp`, `fsync`ed, renamed into place and the folder synced,
+before its cursor is printed; readers need no lock. Size is about 90 bytes
+per ref before gzip: 10,000 branches are about 860 KB, and about 280 KB
+gzipped (the SHAs hardly compress).
+Using a snapshot refreshes its modification time, at most once an hour, so
+`clade maintain` (which removes snapshots untouched for 7 days) never expires
+the cursor of a service that keeps polling a quiet store. A cursor whose
+snapshot is gone, damaged or never existed is `CURSOR_EXPIRED`; one that isn't
+64 lowercase hex characters is `INVALID_ARGUMENT`. Every state a poll sees
+change creates one file, so a store with many changes a day keeps a week of
+them; `maintain` removes them.
+
+**Speed.** One `for-each-ref` and one `git log -g` per 200 changed refs, and
+no work proportional to history. On the benchmark machine (06 §8) a call on
+10,000 branches takes about 28 ms with nothing changed and 47 ms with one change
+in-process, and about 30 and 50 ms as a whole `clade` process.
 
 ---
 
