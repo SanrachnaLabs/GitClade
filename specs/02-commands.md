@@ -43,7 +43,7 @@ clade [global flags] <command> [args] [flags]
 |---|---|
 | Store | `init`, `stats`, `verify`, `maintain`, `changes` |
 | Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref`, `push`, `forks` |
-| Branches | `branch create`, `branch list`, `branch delete`, `merge` |
+| Branches | `branch create`, `branch list`, `branch delete`, `merge`, `update` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
 | Help | `help [command]`, `version` |
 
@@ -744,8 +744,8 @@ apps/sales-dash   9c41e07ab2d3  3       follows      2026-12-11T09:14:52Z
   fork whose parent branch was deleted since).
 - `STATE`: `follows`; `updating` (an update from the parent is in progress on
   `main`); `emancipated` (only with `--include-emancipated`); `deleted` (only
-  with `--include-deleted`). `updating` is produced by roadmap 21, so no fork
-  shows it yet.
+  with `--include-deleted`). `updating` is an unfinished `clade update` on
+  `main` (an update of another branch is not shown).
 - `UPDATED`: the time of the fork's `main` head (for a deleted one, of its
   deletion).
 - `--behind`: only forks with `BEHIND > 0`. Emancipated forks are never behind.
@@ -776,8 +776,8 @@ state, the first that applies:
 | State | Meaning |
 |---|---|
 | `has it` | `<rev>` is in the child's `main` history, brought in by an update, a pushed merge or by the fork itself. Not listed unless `--all`. |
-| `skipped` | The first commit on the child's own history that brought `<rev>` in is an `update-skip` (roadmap 21): it names its date, actor and reason (the commit's message body). A skip of a commit the child already had, or one before the child's fork commit, doesn't count. |
-| `updating` | An update merge with `<rev>` in its source is in progress on `main` (roadmap 21). |
+| `skipped` | The first commit on the child's own history that brought `<rev>` in is an `update-skip` (written by `clade update --skip`): it names its date, actor and reason (the commit's message body). A skip of a commit the child already had, or one before the child's fork commit, doesn't count. |
+| `updating` | An update merge with `<rev>` in its source is in progress on `main` (`clade update`). |
 | `on branch <b>` | A branch of the child has the update, in progress or finished but not merged (left by a rollout, roadmap 22). |
 | `emancipated` | The child doesn't follow its parent: its date and reason. |
 | `not updated` | None of the above; with the latest rollout's reason when one is recorded (roadmap 22), for example `DIRTY_WORKSPACE`. |
@@ -792,9 +792,9 @@ apps/tiny-tool   emancipated 2026-11-30: "full redesign"
 ```
 
 That list is a sign-off: every child appears until it has the commit or has
-declined it on the record. `updating`, `on branch` and the rollout reason come
-from roadmap 21 and 22 and are never shown before those are built; `skipped`
-and `emancipated` are read from history and work now. `skipped` counts as
+declined it on the record. `on branch` and the rollout reason come from
+roadmap 22 and are never shown before that is built; `updating` (a `clade
+update` in progress), `skipped` and `emancipated` work now. `skipped` counts as
 missing. `--behind`, `--include-emancipated` and `--include-deleted` don't
 apply to `--missing` (usage error); `--limit` and `--cursor` do. Reasons in
 the table are cut to 100 characters and put on one line; `--json` has them
@@ -1147,7 +1147,173 @@ it adds information.
 the merge state file and resets the workspace, like `git merge --abort`.
 
 **Updating a branch from main** is the same command in the other
-direction: `clade merge apps/sales-dash main --into region-filter`.
+direction: `clade merge apps/sales-dash main --into region-filter`. Bringing a
+fork's *template* in is `clade update` (below).
+
+### `clade update`
+
+```text
+clade update <project> [-b <branch>] [--rev <rev>] [--expected-head <sha>]
+             [-m <message>] [--dry-run]
+             [--take-upstream <path>]... [--keep-own <path>]...
+clade update <project> [-b <branch>] [--rev <rev>] --skip -m <reason>
+```
+
+Merges the upstream's committed head into branch `-b` (default `main`) of
+`<project>`. It is `clade merge` with `I` = the branch head and `F` = the
+upstream commit, and shares its code: one conflict model.
+
+- **Source.** Always the project's upstream: the parent project and branch of
+  its lineage (see `clade forks`), read from `main`'s history, also when a
+  branch other than `main` is updated. There is no `--from`. A project that
+  wasn't forked is `NO_UPSTREAM`; one that stopped following its parent is
+  `EMANCIPATED`. If the upstream project or branch was deleted since, the
+  error is `PROJECT_NOT_FOUND` or `BRANCH_NOT_FOUND`, naming it.
+- `--rev` takes an older upstream commit (`HEAD`, `HEAD~N`, a SHA, resolved in
+  the upstream project). It must be on the upstream branch, else
+  `REVISION_NOT_FOUND`: a commit of another branch or project is refused, so an
+  update never brings in work the upstream branch doesn't hold.
+
+The steps are those of `merge`: the project lock in shared mode and the
+branch lock exclusive; `--expected-head` (`HEAD_MOVED`); `MERGE_IN_PROGRESS`;
+the workspace must be clean (`DIRTY_WORKSPACE`) and an ignored file in the way
+of the result fails with `IGNORED_FILES_IN_THE_WAY`. Then:
+
+1. `F` reachable from `I`: **already up to date**, exit 0, nothing changes.
+2. Otherwise `git merge-tree --write-tree` of `I` and `F`. An update is never a
+   fast-forward: `I` holds the fork commit, which `F` never does.
+3. **Owned paths.** The project's `.clade-own` is read from `I`'s tree, never
+   from the workspace or the template (syntax: roadmap 23; the parser is in
+   `internal/ownfile`). For every path it matches, the result takes `I`'s
+   entry, or no entry when `I` has none. Conflicts on owned paths are dropped
+   and reported as `kept (owned)`. `.clade-own` itself is always owned, so a
+   template's `.clade-own` never reaches a fork. A `.clade-own` that doesn't
+   parse is `INVALID_OWN_FILE`, naming the line.
+4. `--keep-own <path>` and `--take-upstream <path>`, for this update only: every
+   file at that path (a file, or a folder when it ends in `/`) takes `I`'s or
+   `F`'s entry, or no entry when that side has none. They resolve conflicts
+   there without editing markers, and they also discard the other side's
+   change on a path that didn't conflict. When several names match a file, the
+   longest wins, and a named path wins over `.clade-own`. A path given to both
+   flags is `INVALID_ARGUMENT`; one that is in none of `I`, `F` and the merge
+   result is `PATH_NOT_FOUND` (a folder needs its trailing `/`).
+5. **Clean:** update the workspace, write a commit with parents `[I, F]`,
+   `Clade-Op: update` and `Clade-Updated-From: <project>@<branch>@<F>`, then
+   compare-and-swap the ref from `I`. The default message is `Update from
+   templates/react (e5f6a7b8c9d0)`; `-m` replaces it.
+6. **Conflicts:** as `merge`. The merge state file (01 §6) gets `"op":
+   "update"` and `"source": {"project", "branch"}`; the workspace gets markers
+   labelled `<<<<<<< <branch>` and `>>>>>>> <upstream project>`; exit code 4.
+   `clade status` shows `updating from <upstream> (<sha>)`, and `clade forks`
+   shows the project as `updating`. `clade commit` on that branch finishes it
+   with `Clade-Op: update` and `Clade-Updated-From`. `restore --rev HEAD
+   --discard` aborts it (`merge aborted: update from <upstream>`).
+7. `--dry-run` prints the result and changes nothing; a would-be conflict
+   exits 4.
+
+`MERGE_IN_PROGRESS` while an update is in progress says "an update from
+`<upstream>` is in progress since `<time>`, started by `<actor>`", and its
+hints say that `clade update <project> --take-upstream <path>` or `--keep-own
+<path>` settles a file during the update. An update never starts over a merge in
+progress.
+
+**Settling files during an update.** While an update is in progress on the
+branch, `clade update <project> [-b <branch>] --take-upstream <path>...
+--keep-own <path>...` resolves just those paths, in place, for that update. The
+source is the upstream commit `F` recorded in the merge state, `I` is the branch
+head, and the locks are those of `update`. For every file matched by a named
+path (the matching rules of step 4: a file, or a folder ending in `/`, longest
+name wins, both flags on a path is `INVALID_ARGUMENT`, a path in none of `I`,
+`F` and the workspace is `PATH_NOT_FOUND`), the workspace gets `F`'s version
+(`--take-upstream`) or `I`'s (`--keep-own`), content and mode, or the file is
+removed when that side has none. A conflict on a named path leaves the merge
+state, so `status` stops listing it as unresolved. Every other file, with the
+user's own edits and the markers still in it, is left alone, and the finishing
+`commit` is as before (`Clade-Op: update`, `Clade-Updated-From`).
+`--rev` must be omitted or name `F` (else `MERGE_IN_PROGRESS`, so two updates
+are never mixed); `--skip`, a mismatched `--expected-head`, and an in-progress
+merge that is not an update keep their errors; without `--take-upstream` or
+`--keep-own` the command is `MERGE_IN_PROGRESS` as before. `--dry-run` reports
+what would be taken and changes nothing. The output names the files taken or
+kept, then the conflicts still unresolved (exit 4, with the `diff`, commit and
+abort hints), or `all conflicts resolved` and the commit hint (exit 0). With
+`--json` it is the `update` object with `outcome` `conflict` (conflicts left)
+or `resolved`, and `taken_upstream` and `kept_own` list the files settled now.
+
+**`--skip`: declining a change on the record.** `--skip -m <reason>` writes a
+commit with **`I`'s tree**, parents `[I, F]`, `Clade-Op: update-skip`,
+`Clade-Updated-From`, a generated subject and the reason as the message body
+(`-m` is required, `INVALID_ARGUMENT` without it; `--skip` can't be combined
+with `--take-upstream` or `--keep-own`). Like `git merge -s ours`. No file
+changes, so the workspace is untouched and may be dirty. It still refuses
+while a merge is in progress. After it `F` counts as merged: `forks --behind`
+stops counting those commits, the next update doesn't raise the same conflict,
+and `forks --missing` shows `skipped` with the reason.
+
+Output, one of (`<up>` is the upstream project, `@<branch>` added unless main):
+
+```text
+already up to date: templates/react (e5f6a7b8c9d0) is in apps/hr-portal
+```
+
+```text
+updated apps/hr-portal from templates/react (e5f6a7b8c9d0): new head c4d1e2f3a4b5…
+kept (owned): src/theme.css
+template changes (2):
+  e5f6a7b8c9d0  Fix build output path for Vite 6
+  c11d0a4e7f21  Bump vite to 6.0.3
+1 file changed (+30 -5)
+  M vite.config.ts (+30 -5)
+```
+
+```text
+skipped the update of apps/hr-portal from templates/react (e5f6a7b8c9d0): new head c4d1e2f3a4b5…
+reason: uses webpack, not Vite
+```
+
+and on a conflict, so an agent learns **why** the template changed, not only
+the two versions:
+
+```text
+CONFLICT updating apps/hr-portal from templates/react (1a2b3c4d..e5f6a7b8)
+  content  package-lock.json
+  content  vite.config.ts
+kept (owned): src/theme.css
+template changes (2):
+  e5f6a7b8c9d0  Fix build output path for Vite 6
+  c11d0a4e7f21  Bump vite to 6.0.3
+workspace: /srv/clade/apps/hr-portal
+```
+
+stderr (no `error:` line):
+
+```text
+hint: see what the template changed:  clade diff templates/react --from 1a2b3c4d --to e5f6a7b8 --path vite.config.ts --patch
+hint: lockfile conflict: take one side, then regenerate it:  clade update apps/hr-portal --take-upstream package-lock.json
+hint: resolve the markers, then:      clade commit apps/hr-portal -m 'Update from templates/react'
+hint: to abort:                       clade restore apps/hr-portal --rev HEAD --discard
+```
+
+- `template changes` lists the upstream commits `F` has and `I` lacks, newest
+  first, at most 10, then `… and N more`. The header range is the merge base
+  to `F`; `diff` on the template from the merge base is allowed because the
+  base is reachable there. The `diff` hint names the first conflicted path that isn't a lockfile
+  (the first path when all are).
+- The lockfile hint appears when a conflicted path's base name is
+  `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lockb`, `Cargo.lock`,
+  `poetry.lock` or `go.sum`; it repeats `-b` and `--rev` when given.
+- `taken (upstream): …` and `kept (own): …` list the files `--take-upstream`
+  and `--keep-own` set differently from the merge, as `kept (owned)` does for
+  owned paths. Conflicts are sorted by path, as in `merge`.
+- A dry run prints `dry run: CONFLICT updating …` and `N conflicted files;
+  nothing was changed`; its hints are the `diff` and lockfile hints and one
+  saying to run it without `--dry-run`.
+
+Errors: `NO_UPSTREAM` ("`<project>` wasn't forked from anything, so it has
+nothing to update from. To merge a branch, use `clade merge`."), `EMANCIPATED`
+("`<project>` stopped following `<parent>` on `<date>`: "<reason>". To follow
+it again: `clade rejoin <project>`.", date and reason from the emancipation
+commit), `INVALID_OWN_FILE`, and those of `merge`.
 
 ---
 
@@ -1197,6 +1363,11 @@ hint: to abort: clade restore apps/sales-dash --rev HEAD --discard
 Once no conflicted file has a marker line left, the `unresolved:` list is
 omitted and the first hint reads `all conflicts resolved; finish with: …`.
 
+During an update (`clade update`), the `merging:` line is replaced by
+`updating from <upstream> (<short>)` and the hints suggest the message `Update
+from <upstream>`. JSON `merging` then also has `op: "update"` and `source:
+{project, branch}`.
+
 ### `clade commit`
 
 ```text
@@ -1215,6 +1386,11 @@ clade commit <project> [-b <branch>] -m <message> [--meta key=value]...
    - write the merge commit with parents `[P, fromCommit]`. It is written even
      if `W == tree(P)`, because recording the merge matters.
    - CAS the ref and delete the state file.
+   If the merge in progress is an update, the commit has `Clade-Op: update` and
+   `Clade-Updated-From: <project>@<branch>@<fromCommit>` instead of
+   `Clade-Op: merge` and `Clade-Merged-From`, and the output says `updated from:
+   <upstream> (<short>)` (JSON `updated: {project, branch, commit}` in place of
+   `merged`).
 5. Otherwise, if `W == tree(P)` and `--allow-empty` isn't set, print
    `nothing to commit` and **exit 0**. Retrying a commit is always safe.
 6. Otherwise write a commit with tree `W`, parent `P`, `Clade-Op: commit`,

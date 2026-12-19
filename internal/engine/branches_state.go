@@ -128,17 +128,50 @@ func (s *Store) workspaceMissing(project, branch string) (bool, error) {
 	return false, err
 }
 
-// MergeState is the merge-in-progress file (01 §6).
+// MergeState is the merge-in-progress file (01 §6). An update (roadmap spec
+// 21) is a merge whose Op is "update": From then names the upstream project
+// (with @branch unless main) and Source says where the commit came from.
 type MergeState struct {
 	From       string          `json:"from"`
 	FromCommit string          `json:"fromCommit"`
 	Base       string          `json:"base"`
+	Op         string          `json:"op,omitempty"`
+	Source     *MergeSource    `json:"source,omitempty"`
 	Conflicts  []MergeConflict `json:"conflicts"`
 	StartedAt  string          `json:"startedAt"`
 	Actor      struct {
 		Kind string `json:"kind"`
 		ID   string `json:"id"`
 	} `json:"actor"`
+}
+
+// MergeSource is the project and branch an update merges from.
+type MergeSource struct {
+	Project string `json:"project"`
+	Branch  string `json:"branch"`
+}
+
+// opUpdate is the merge state op, and commit op, of an update.
+const opUpdate = "update"
+
+// IsUpdate reports whether the merge in progress is an update from the
+// project's upstream.
+func (m MergeState) IsUpdate() bool { return m.Op == opUpdate }
+
+// Display names what is being merged: the branch, or "update from <upstream>".
+func (m MergeState) Display() string {
+	if m.IsUpdate() {
+		return "update from " + m.From
+	}
+	return m.From
+}
+
+// CommitSubject is the message the hints suggest for finishing the merge.
+func (m MergeState) CommitSubject(into string) string {
+	if m.IsUpdate() {
+		return UpdateSubject(m.From)
+	}
+	return MergeSubject(m.From, into)
 }
 
 type MergeConflict struct {
@@ -156,11 +189,22 @@ func (s *Store) readMergeState(project, branch string) (*MergeState, error) {
 		return nil, storeIOError("read merge state", path, err)
 	}
 	var state MergeState
-	if err := json.Unmarshal(data, &state); err != nil || state.From == "" || state.FromCommit == "" || state.Base == "" {
+	if err := json.Unmarshal(data, &state); err != nil || state.From == "" || state.FromCommit == "" || state.Base == "" || !state.validOp() {
 		return nil, &clierr.Error{Code: clierr.Internal, Message: "merge state file is corrupt: " + path,
 			Hints: []clierr.Hint{branchCommand("Abort the merge: ", "restore", project, branch, "--rev", "HEAD", "--discard")}, Cause: err}
 	}
 	return &state, nil
+}
+
+// validOp checks the optional update fields: an update names its source.
+func (m MergeState) validOp() bool {
+	switch m.Op {
+	case "":
+		return m.Source == nil
+	case opUpdate:
+		return m.Source != nil && validate.ProjectID(m.Source.Project) == nil && validate.BranchName(m.Source.Branch) == nil
+	}
+	return false
 }
 
 // loadMergeState runs after taking the branch lock (04 §6). A state file whose

@@ -218,6 +218,7 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade branch list <app>` | List branches: ahead/behind `main`, creator, workspace folder (`--full` for creation details). |
 | `clade branch delete <app> <name> --confirm <name>` | Soft-delete a branch; uncommitted work is kept in a tombstone commit. |
 | `clade merge <app> <branch>` | Merge a branch into `main` (or `--into <branch>`): fast-forward, merge commit, or conflicts to resolve. |
+| `clade update <app>` | Bring the app's upstream (template) changes into `main` or `-b <branch>`, keeping its own edits: a merge that behaves like `merge`, with `--dry-run`, `--rev`, `--take-upstream`/`--keep-own <path>`, and `--skip -m <reason>` to decline a change on the record. Paths listed in the app's `.clade-own` are never changed. |
 | `clade maintain` | Repack and compress the store now (`--full` for maximum compression). Also runs automatically. |
 | `clade stats` | Show the store's size: apps, branches, objects, packs, workspaces and trash. Suggests when to run `maintain`. |
 | `clade verify` | Check the store for problems (missing or orphan workspaces, stale merge states or locks, broken index caches, folders that look like apps). Exits 1 on any error, so a nightly job can alert on it; `--full` also runs `git fsck`. |
@@ -351,9 +352,27 @@ apps/old-crm      ae850d2742c2  2       follows       2026-12-10T16:02:11Z
 has declined it on the record (`skipped`, with who and why), or has left the
 family (`emancipated`). Everything is read from the apps' own history, so it
 can't drift from what happened; the small cache under `.store/lineage` only
-saves time, and is rebuilt if it is missing or wrong. Pulling a template's
-changes into a fork (`update`), and the states that come with it (`updating`),
-arrive in later releases; `forks` already understands their commits.
+saves time, and is rebuilt if it is missing or wrong.
+
+### Taking a template's changes
+
+```bash
+clade update apps/hr-portal                       # merge the template's head into main
+clade update apps/hr-portal --dry-run             # what would happen; exit 4 if it would conflict
+clade update apps/hr-portal --take-upstream package-lock.json   # take the template's lockfile; also settles it in an update in progress
+clade update apps/hr-portal --skip -m "uses webpack, not Vite"  # decline it, on the record
+```
+
+`update` is `merge` with the template's committed head as the source, so it
+has the same safety rules (clean workspace, `--expected-head`, a lock) and the
+same conflict handling: markers in the workspace, exit code 4, `clade commit`
+to finish, `clade restore --rev HEAD --discard` to abort. A conflict also lists
+the template's commits that were not in the app yet, so an agent can see why
+the template changed. Paths named in the app's own `.clade-own` file (gitignore
+syntax; `!path` takes a path back) keep the app's version and never conflict.
+`--skip` writes a commit that says the change was seen and declined; `forks
+--missing` then shows the app as `skipped` with the reason. An app made with
+`create` has no upstream (`NO_UPSTREAM`).
 
 ## Choosing which folders are apps
 
@@ -393,7 +412,7 @@ so they get it right on the first try:
 
 - **Exit codes that mean something:** 0 success, 1 error, 2 wrong usage,
   3 "try again" (a lock is busy, or someone else committed first),
-  4 "merge stopped with conflicts, resolve them", 130 interrupted.
+  4 "merge or update stopped with conflicts, resolve them", 130 interrupted.
 - **Safe to retry.** Committing twice doesn't create two commits. The second
   run prints `nothing to commit`.
 - **Bounded output.** Long diffs, logs, listings and files are cut off with a

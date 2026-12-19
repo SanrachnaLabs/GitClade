@@ -306,13 +306,13 @@ Trailers, in this order:
 Clade-Actor: agent:builder-7
 Clade-Session: sess_123                   # if --session or CLADE_SESSION is set
 Clade-Op: commit                          # create | fork | commit | restore | merge | delete
-                                          # | update | update-skip | emancipate | rejoin (roadmap 21, 23)
+                                          # | update | update-skip | emancipate | rejoin (emancipate and rejoin: roadmap 23)
 Clade-Branch: region-filter                    # branch the commit was made on
 Clade-Restored-From: <sha>                # restore only
 Clade-Forked-From: <project>@<branch>@<sha>   # fork only
 Clade-Eligible-By: line 3 "f1/**/index.json" marker index.json   # create and fork only
 Clade-Merged-From: <branch>@<sha>         # merge only
-Clade-Updated-From: <project>@<branch>@<sha>  # update and update-skip only (roadmap 21)
+Clade-Updated-From: <project>@<branch>@<sha>  # update and update-skip only
 Clade-Emancipated-From: <project>@<branch>    # emancipate only (roadmap 23)
 Clade-Meta-<key>: <value>                 # one per metadata entry, keys sorted
 ```
@@ -325,9 +325,10 @@ callers can't spoof audit fields.
 `Clade-Forked-From` of its fork commit, found by walking `main` first-parent
 from its head: the first `emancipate` or `rejoin` found says whether it follows
 that parent, and the first `fork` ends the walk (02, `clade forks`). `update`,
-`update-skip`, `emancipate` and `rejoin` are written by `update` (roadmap 21)
-and `emancipate`/`rejoin` (roadmap 23); until those exist `clade` only reads
-them, from commits written by other means. The cache in `.store/lineage/` only
+`update-skip`, `emancipate` and `rejoin` are written by `update` and
+`update --skip` (02) and by `emancipate`/`rejoin` (roadmap 23, not built yet:
+until then `clade` only reads those two, from commits written by other
+means). The cache in `.store/lineage/` only
 saves the walk and is never trusted over it.
 
 ## 6. Merge state file and branch creation record
@@ -345,6 +346,11 @@ progress on that branch:
   "actor": { "kind": "agent", "id": "builder-7" }
 }
 ```
+
+An update (`clade update`) is a merge that also has `"op": "update"` and
+`"source": {"project": "templates/react", "branch": "main"}`; its `from` is the
+upstream project (with `@<branch>` unless main). Both fields are absent for a
+merge of a branch.
 
 This file is GitClade's equivalent of git's `MERGE_HEAD`. It is written with
 write-to-temp, `fsync`, then `rename`. It is only read or written while

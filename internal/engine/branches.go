@@ -55,7 +55,7 @@ func (s *Store) Branches(ctx context.Context, project string) ([]BranchInfo, err
 		}
 		// Unlocked reads: a corrupt or racing file only hides the value.
 		if state, err := s.readMergeState(project, ref.Name); err == nil && state != nil {
-			info.Merging = state.From
+			info.Merging = state.Display()
 		}
 		if ref.Name != MainBranch {
 			if record, err := s.readBranchCreation(project, ref.Name); err == nil {
@@ -350,12 +350,13 @@ type MergeOptions struct {
 	NoFF, DryRun                bool
 }
 
-// Merge outcomes.
+// Merge outcomes. MergeSkipped is update --skip (roadmap spec 21).
 const (
 	MergeUpToDate    = "up-to-date"
 	MergeFastForward = "fast-forward"
 	MergeMerged      = "merged"
 	MergeConflicted  = "conflict"
+	MergeSkipped     = "skipped"
 )
 
 type MergeResult struct {
@@ -365,6 +366,9 @@ type MergeResult struct {
 	DryRun                     bool
 	Summary                    ChangeSummary
 	Conflicts                  []git.Conflict
+	// Update is set by update only: where the commit came from and what the
+	// update did to owned and named paths.
+	Update *UpdateDetails
 }
 
 // Merge merges the committed head of from into --into (default main). Only
@@ -403,6 +407,55 @@ func (s *Store) Merge(ctx context.Context, opts Options, project, from string, i
 			return MergeResult{}, err
 		}
 	}
+	return s.mergeInto(ctx, opts, mergeRun{
+		Project: project, Into: into, Message: message, ExpectedHead: input.ExpectedHead, NoFF: input.NoFF, DryRun: input.DryRun,
+		Source: func(ctx context.Context, _ string) (mergeSource, error) {
+			head, err := s.Executor().BranchHead(ctx, project, from)
+			return mergeSource{Name: from, Commit: head}, err
+		},
+	})
+}
+
+// mergeRun is one merge of a commit into a branch. Merge (a branch into
+// another) and Update (the upstream's commit into a branch) both run through
+// mergeInto, so there is one conflict model (roadmap spec 21).
+type mergeRun struct {
+	Project, Into string
+	// Message is the commit message when set; DefaultMessage names it
+	// otherwise. For a skip, Message is the reason and goes under the subject.
+	Message, ExpectedHead string
+	NoFF, DryRun, Skip    bool
+	// Source reads the commit to merge once the locks are held and the
+	// target's head I is known.
+	Source         func(ctx context.Context, intoHead string) (mergeSource, error)
+	DefaultMessage func(mergeSource) string
+	// Describe and Adjust are update's: Describe fills in what the update
+	// brings, and Adjust applies owned paths and --take-upstream/--keep-own
+	// to the merge result before anything is written.
+	Describe func(ctx context.Context, intoHead string, src mergeSource, details *UpdateDetails) error
+	Adjust   func(ctx context.Context, intoHead string, src mergeSource, merged git.MergeTreeResult, details *UpdateDetails) (git.MergeTreeResult, error)
+	// Resume, when set, takes over where an update is already in progress on
+	// the target: it settles the paths named on the command line in place.
+	// The base is the result so far (project, branch, head).
+	Resume func(ctx context.Context, intoHead string, src mergeSource, state *MergeState, base MergeResult) (MergeResult, error)
+}
+
+// mergeSource is F: what is merged in. Name labels it in messages and
+// conflict markers: a branch, or the upstream project of an update.
+type mergeSource struct {
+	Name, Commit string
+	Update       *UpdateSource
+}
+
+func (r mergeRun) op() string {
+	if r.Describe != nil {
+		return opUpdate
+	}
+	return "merge"
+}
+
+func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (MergeResult, error) {
+	project, into, op := run.Project, run.Into, run.op()
 	locks, err := s.workspaceLocks(ctx, opts, project, into)
 	if err != nil {
 		return MergeResult{}, err
@@ -413,21 +466,34 @@ func (s *Store) Merge(ctx context.Context, opts Options, project, from string, i
 	if err != nil {
 		return MergeResult{}, err
 	}
-	fromHead, err := s.Executor().BranchHead(ctx, project, from)
+	src, err := run.Source(ctx, intoHead)
 	if err != nil {
 		return MergeResult{}, err
 	}
-	if input.ExpectedHead != "" && !strings.EqualFold(input.ExpectedHead, intoHead) {
-		return MergeResult{}, headMoved(project, into, strings.ToLower(input.ExpectedHead), intoHead)
+	fromHead, from := src.Commit, src.Name
+	if run.ExpectedHead != "" && !strings.EqualFold(run.ExpectedHead, intoHead) {
+		return MergeResult{}, headMoved(project, into, strings.ToLower(run.ExpectedHead), intoHead)
 	}
 	if state, err := s.loadMergeState(ctx, project, into, intoHead, false); err != nil {
 		return MergeResult{}, err
 	} else if state != nil {
-		return MergeResult{}, &clierr.Error{Code: clierr.MergeInProgress, Message: "a merge of " + state.From + " is already in progress on " + branchLabel(project, into),
-			Details: []string{"started: " + state.StartedAt + " by " + state.Actor.Kind + ":" + state.Actor.ID},
-			Data:    map[string]any{"merging": state.From, "merging_commit": state.FromCommit, "started_at": state.StartedAt, "started_by": state.Actor.Kind + ":" + state.Actor.ID},
-			Hints: []clierr.Hint{branchCommand("Resolve the conflicts and commit: ", "commit", project, into, "-m", MergeSubject(state.From, into)),
-				branchCommand("Or abort it: ", "restore", project, into, "--rev", "HEAD", "--discard")}}
+		if run.Resume != nil && state.IsUpdate() {
+			return run.Resume(ctx, intoHead, src, state, MergeResult{Project: project, Into: into, Previous: intoHead, Head: intoHead,
+				Workspace: s.BranchWorkspace(project, into), DryRun: run.DryRun})
+		}
+		return MergeResult{}, mergeInProgress(project, into, state)
+	}
+	result := MergeResult{Project: project, From: from, Into: into, FromCommit: fromHead, Previous: intoHead, Head: intoHead,
+		Workspace: s.BranchWorkspace(project, into), DryRun: run.DryRun}
+	if src.Update != nil {
+		result.Update = &UpdateDetails{Source: *src.Update}
+	}
+	message := run.Message
+	if message == "" && run.DefaultMessage != nil {
+		message = run.DefaultMessage(src)
+	}
+	if run.Skip {
+		return s.skipMerge(ctx, opts, run, src, result)
 	}
 	if err := s.requireWorkspace(project, into); err != nil {
 		return MergeResult{}, err
@@ -446,11 +512,9 @@ func (s *Store) Merge(ctx context.Context, opts Options, project, from string, i
 			return MergeResult{}, err
 		}
 		failure := dirtyWorkspace(project, into, "HEAD", summary)
-		failure.Message += "; merges never mix with uncommitted work"
+		failure.Message += "; " + op + "s never mix with uncommitted work"
 		return MergeResult{}, failure
 	}
-	result := MergeResult{Project: project, From: from, Into: into, FromCommit: fromHead, Previous: intoHead, Head: intoHead,
-		Workspace: s.BranchWorkspace(project, into), DryRun: input.DryRun}
 	if upToDate, err := s.Executor().IsAncestor(ctx, fromHead, intoHead); err != nil {
 		return MergeResult{}, err
 	} else if upToDate {
@@ -462,25 +526,32 @@ func (s *Store) Merge(ctx context.Context, opts Options, project, from string, i
 		return MergeResult{}, err
 	}
 	executor := s.BranchExecutor(project, into)
-	if fastForward && !input.NoFF {
+	// An update is never a fast-forward: the target holds the fork commit,
+	// which the upstream never does. Merge may fast-forward.
+	if fastForward && !run.NoFF && run.Describe == nil {
 		result.Outcome = MergeFastForward
 		if result.Summary, err = s.CompareTrees(ctx, intoHead, fromHead); err != nil {
 			return MergeResult{}, err
 		}
-		if err := s.checkIgnoredObstructions(ctx, project, into, intoHead, fromHead, "merge"); err != nil {
+		if err := s.checkIgnoredObstructions(ctx, project, into, intoHead, fromHead, op); err != nil {
 			return MergeResult{}, err
 		}
-		if input.DryRun {
+		if run.DryRun {
 			return result, nil
 		}
 		if _, err := executor.Run(ctx, []string{"read-tree", "--reset", "-u", fromHead}, git.RunOptions{}); err != nil {
 			return MergeResult{}, restoreRecovery(project, into, git.Failure(err))
 		}
-		if err := s.Executor().UpdateRef(ctx, s.BranchRef(project, into), fromHead, intoHead, "merge", opts.Actor.String()); err != nil {
+		if err := s.Executor().UpdateRef(ctx, s.BranchRef(project, into), fromHead, intoHead, op, opts.Actor.String()); err != nil {
 			return MergeResult{}, restoreRecovery(project, into, err)
 		}
 		result.Head = fromHead
 		return result, nil
+	}
+	if run.Describe != nil {
+		if err := run.Describe(ctx, intoHead, src, result.Update); err != nil {
+			return MergeResult{}, err
+		}
 	}
 	merged, err := s.Executor().MergeTree(ctx, intoHead, fromHead)
 	if err != nil {
@@ -492,20 +563,29 @@ func (s *Store) Merge(ctx context.Context, opts Options, project, from string, i
 	for i := range merged.Conflicts {
 		merged.Conflicts[i].Message = names.Replace(merged.Conflicts[i].Message)
 	}
+	if run.Adjust != nil {
+		if merged, err = run.Adjust(ctx, intoHead, src, merged, result.Update); err != nil {
+			return MergeResult{}, err
+		}
+	}
 	if result.Summary, err = s.CompareTrees(ctx, intoHead, merged.Tree); err != nil {
 		return MergeResult{}, err
 	}
-	if err := s.checkIgnoredObstructions(ctx, project, into, intoHead, merged.Tree, "merge"); err != nil {
+	if err := s.checkIgnoredObstructions(ctx, project, into, intoHead, merged.Tree, op); err != nil {
 		return MergeResult{}, err
 	}
 	if !merged.Clean {
 		result.Outcome, result.Conflicts = MergeConflicted, merged.Conflicts
-		if input.DryRun {
+		if run.DryRun {
 			return result, nil
 		}
 		// State first: if the workspace update is interrupted, status still
 		// shows the merge, and restore --discard aborts it.
-		if err := s.writeMergeState(project, into, newMergeState(opts, from, fromHead, intoHead, merged.Conflicts)); err != nil {
+		state := newMergeState(opts, from, fromHead, intoHead, merged.Conflicts)
+		if src.Update != nil {
+			state.Op, state.Source = opUpdate, &MergeSource{Project: src.Update.Project, Branch: src.Update.Branch}
+		}
+		if err := s.writeMergeState(project, into, state); err != nil {
 			return MergeResult{}, err
 		}
 		if _, err := executor.Run(ctx, []string{"read-tree", "--reset", "-u", merged.Tree}, git.RunOptions{}); err != nil {
@@ -515,22 +595,47 @@ func (s *Store) Merge(ctx context.Context, opts Options, project, from string, i
 		return result, nil
 	}
 	result.Outcome = MergeMerged
-	if input.DryRun {
+	if run.DryRun {
 		return result, nil
 	}
 	if _, err := executor.Run(ctx, []string{"read-tree", "--reset", "-u", merged.Tree}, git.RunOptions{}); err != nil {
 		return MergeResult{}, restoreRecovery(project, into, git.Failure(err))
 	}
-	newHead, err := s.writeCommit(ctx, opts, commitInput{Tree: merged.Tree, Parent: intoHead, SecondParent: fromHead, Message: message,
-		Op: "merge", Branch: into, MergedFrom: from + "@" + fromHead})
+	commit := commitInput{Tree: merged.Tree, Parent: intoHead, SecondParent: fromHead, Message: message, Op: op, Branch: into}
+	if src.Update != nil {
+		commit.UpdatedFrom = src.Update.Trailer()
+	} else {
+		commit.MergedFrom = from + "@" + fromHead
+	}
+	newHead, err := s.writeCommit(ctx, opts, commit)
 	if err != nil {
 		return MergeResult{}, restoreRecovery(project, into, err)
 	}
-	if err := s.Executor().UpdateRef(ctx, s.BranchRef(project, into), newHead, intoHead, "merge", opts.Actor.String()); err != nil {
+	if err := s.Executor().UpdateRef(ctx, s.BranchRef(project, into), newHead, intoHead, op, opts.Actor.String()); err != nil {
 		return MergeResult{}, restoreRecovery(project, into, err)
 	}
 	result.Head = newHead
 	return result, nil
+}
+
+// mergeInProgress is MERGE_IN_PROGRESS: the target already holds an
+// unfinished merge, or an update.
+func mergeInProgress(project, into string, state *MergeState) error {
+	by := state.Actor.Kind + ":" + state.Actor.ID
+	commit := branchCommand("Resolve the conflicts and commit: ", "commit", project, into, "-m", state.CommitSubject(into))
+	abort := branchCommand("Or abort it: ", "restore", project, into, "--rev", "HEAD", "--discard")
+	data := map[string]any{"merging": state.From, "merging_commit": state.FromCommit, "started_at": state.StartedAt, "started_by": by}
+	message := "a merge of " + state.From + " is already in progress on " + branchLabel(project, into)
+	details := []string{"started: " + state.StartedAt + " by " + by}
+	hints := []clierr.Hint{commit, abort}
+	if state.IsUpdate() {
+		message = "an update from " + state.From + " is in progress since " + state.StartedAt + ", started by " + by
+		details = []string{"branch: " + branchLabel(project, into)}
+		data["op"] = opUpdate
+		data["source"] = map[string]any{"project": state.Source.Project, "branch": state.Source.Branch}
+		hints = append(hints, clierr.Say("To settle a file during the update, take a side of it: clade update "+project+branchArgs(into)+" --take-upstream <path> or --keep-own <path>."))
+	}
+	return &clierr.Error{Code: clierr.MergeInProgress, Message: message, Details: details, Data: data, Hints: hints}
 }
 
 // labelConflictMarkers rewrites the marker lines git wrote with full SHAs

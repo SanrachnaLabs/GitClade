@@ -1,0 +1,5 @@
+error: MERGE_IN_PROGRESS: an update from templates/react is in progress since 2026-12-10T16:02:11Z, started by agent:builder-7
+  branch: apps/hr-portal
+hint: Resolve the conflicts and commit: clade commit apps/hr-portal -m 'Update from templates/react'
+hint: Or abort it: clade restore apps/hr-portal --rev HEAD --discard
+hint: To settle a file during the update, take a side of it: clade update apps/hr-portal --take-upstream <path> or --keep-own <path>.

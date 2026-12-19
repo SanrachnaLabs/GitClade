@@ -26,8 +26,11 @@ type CommitOptions struct {
 type CommitResult struct {
 	Project, Branch, Head, Previous string
 	NothingToCommit                 bool
-	// MergedFrom is set when this commit finished a merge.
+	// MergedFrom is set when this commit finished a merge; for an update it is
+	// the upstream (project, with @branch unless main), and Updated is true.
 	MergedFrom, MergedCommit string
+	Updated                  bool
+	UpdateSource             *MergeSource
 	Summary                  ChangeSummary
 	Notes                    []string
 }
@@ -155,6 +158,12 @@ func (s *Store) Commit(ctx context.Context, opts Options, project string, input 
 		// A merge commit is written even when the tree is unchanged: the
 		// merge itself is what must be recorded.
 		commit.Op, commit.SecondParent, commit.MergedFrom = "merge", state.FromCommit, state.From+"@"+state.FromCommit
+		if state.IsUpdate() {
+			// An update is finished as an update: its trailer says where it came from.
+			commit.Op, commit.MergedFrom = opUpdate, ""
+			commit.UpdatedFrom = state.Source.Project + "@" + state.Source.Branch + "@" + state.FromCommit
+			result.Updated, result.UpdateSource = true, state.Source
+		}
 		result.MergedFrom, result.MergedCommit = state.From, state.FromCommit
 	} else if len(result.Summary.Changes) == 0 && !input.AllowEmpty {
 		result.NothingToCommit = true

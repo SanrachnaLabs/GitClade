@@ -26,8 +26,9 @@ hint: <next step>            # one or more lines
 - Raw git stderr is never printed, except for `GIT_FAILED` and the three
   remote codes below (`clade push`), where it is shown as detail lines, cut to
   2 KiB, with any token removed.
-- A merge that hits conflicts is **not** an error. It exits with code 4 and
-  prints the conflicts to stdout (02, `clade merge`). With `--json`, stderr
+- A merge or update that hits conflicts is **not** an error. It exits with
+  code 4 and prints the conflicts to stdout (02, `clade merge`, `clade
+  update`). With `--json`, stderr
   still gets a `MERGE_CONFLICT` object, whose hints say how to resolve or
   abort.
 
@@ -75,15 +76,31 @@ hint: <next step>            # one or more lines
 | `PATH_NOT_FOUND` | | Path not in the given commit | "`clade ls <project> --rev <rev>` lists its files." |
 | `NOT_A_FILE` | | `cat` on a directory | "`clade ls <project> <dir>` lists the directory." |
 | `HEAD_MOVED` | **yes** | `--expected-head` doesn't match the current head | "Someone committed first. Review: `clade diff <project> --from <expected> --to <head>`, then retry with `--expected-head <head>`." |
-| `DIRTY_WORKSPACE` | | `restore` or `merge` with uncommitted changes (`restore` also: a merge in progress) | Lists the files, then: "Keep them: `clade commit …`. Drop them: `clade restore … --discard`." |
+| `DIRTY_WORKSPACE` | | `restore`, `merge` or `update` with uncommitted changes (`restore` also: a merge in progress) | Lists the files, then: "Keep them: `clade commit …`. Drop them: `clade restore … --discard`." |
 
 ### Merging
 
 | Code | When | Hint |
 |---|---|---|
-| `MERGE_IN_PROGRESS` | `merge` into a branch with an unfinished merge | "Resolve the conflicts and `clade commit`, or abort: `clade restore <project> -b <into> --rev HEAD --discard`." |
+| `MERGE_IN_PROGRESS` | `merge` or `update` of a branch with an unfinished merge or update | "Resolve the conflicts and `clade commit`, or abort: `clade restore <project> -b <into> --rev HEAD --discard`." |
 | `UNRESOLVED_CONFLICTS` | `commit` while conflicted files still contain markers | Lists the files, then: "Remove the `<<<<<<<`/`=======`/`>>>>>>>` markers, then commit again." |
-| `IGNORED_FILES_IN_THE_WAY` | `merge` or `restore` would write a file over an ignored local file | Lists up to 20 files, then: "These files are ignored, so clade never saves or replaces them. Move or delete them, then run the command again." |
+| `IGNORED_FILES_IN_THE_WAY` | `merge`, `update` or `restore` would write a file over an ignored local file | Lists up to 20 files, then: "These files are ignored, so clade never saves or replaces them. Move or delete them, then run the command again." |
+
+### Families (`clade update`)
+
+| Code | Retry | When | Hint |
+|---|---|---|---|
+| `NO_UPSTREAM` | | `update` of a project that isn't a fork | "`<project>` wasn't forked from anything, so it has nothing to update from. To merge a branch, use `clade merge`." |
+| `EMANCIPATED` | | `update` of a project that stopped following its parent | "`<project>` stopped following `<parent>` on `<date>`: "<reason>". To follow it again: `clade rejoin <project>`." (date and reason from the emancipation commit) |
+| `INVALID_OWN_FILE` | | `.clade-own` doesn't parse, found by `update` | "Fix line `<n>` of `<project>/.clade-own`, commit it, then run the update again." |
+
+`update` also uses `INVALID_ARGUMENT` (`--skip` without `-m`, or a path given
+to both `--take-upstream` and `--keep-own`), `PATH_NOT_FOUND` (a named path is
+nowhere), `REVISION_NOT_FOUND` (`--rev` isn't on the upstream branch) and the
+errors of `merge`. `MERGE_IN_PROGRESS` says "an update from `<upstream>` is in
+progress since `<time>`, started by `<actor>`" when the merge is an update; it
+is also what `update --rev` gives when `--rev` names another commit than the
+one the update in progress brings.
 
 ### Workspace content
 

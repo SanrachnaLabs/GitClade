@@ -1,0 +1,4 @@
+hint: see what the template changed:  clade diff templates/react --from f566c7a8 --to 2489187a --path vite.config.ts --patch
+hint: lockfile conflict: take one side, then regenerate it:  clade update apps/hr-portal --take-upstream package-lock.json
+hint: resolve the markers, then:      clade commit apps/hr-portal -m 'Update from templates/react'
+hint: to abort:                       clade restore apps/hr-portal --rev HEAD --discard

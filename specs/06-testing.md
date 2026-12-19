@@ -178,6 +178,55 @@ return**.
 - `MERGE_IN_PROGRESS`.
 - Updating a branch from main (`merge p main --into feature`).
 
+**`update`** (`internal/engine/update_test.go`, `cmd/clade/update_test.go`,
+`internal/ownfile`)
+- A clean update keeps the fork's own edits and applies the template's; the
+  commit has parents `[I, F]`, `Clade-Op: update`, `Clade-Updated-From`, the
+  default message, and the reflog says `clade update`. Lineage is unchanged.
+- Running it twice (also after the fork's own commits): already up to date,
+  exit 0, nothing written. A second update merges only new template commits
+  (the merge base moved) and lists them.
+- Conflict flow: markers labelled `<branch>` and `<upstream project>`; the
+  merge state has `op` and `source`; `status`, `branch list` and `forks` (and
+  `--missing`) show the update; a second update is `MERGE_IN_PROGRESS` with the
+  update message; `commit` refuses markers, then finishes with `Clade-Op:
+  update` and the trailer; `restore --rev HEAD --discard` aborts it.
+- The exact conflict output and hints (golden files): the template changes
+  newest first, at most 10 then `… and N more`, the `diff` hint (which works as
+  printed), the lockfile hint (also with `-b` and `--rev`), the commit and abort
+  hints; the dry run exits 4 and changes nothing.
+- Owned paths: kept and reported with no conflict for a changed file, a file
+  the fork deleted, a new upstream file and a modify/delete; `!` re-includes;
+  a template's `.clade-own` never arrives; the file is read from the branch
+  head, not the workspace; `INVALID_OWN_FILE` names the line; the parser has
+  its own table of patterns (`internal/ownfile`).
+- `--take-upstream` and `--keep-own` change those paths (files and `dir/`)
+  and nothing else; the longest name wins and beats `.clade-own`; the same path
+  in both, an invalid path and `--skip` with them are `INVALID_ARGUMENT` or
+  `INVALID_PATH`; a path nowhere is `PATH_NOT_FOUND`.
+- During an update in progress, `--take-upstream`/`--keep-own` settle only the
+  named paths in place (a conflicted file, a cleanly merged one, a deleted and a
+  new one, a folder): the other files keep their markers and uncommitted edits,
+  `status` lists only what is left, `commit` finishes with the update trailers;
+  `--rev` other than `F`, a plain merge in progress and `--skip` are refused,
+  `--dry-run` changes nothing, and the lockfile hint runs as printed.
+- `--skip`: `-m` required; the tree is unchanged, parents `[I, F]`, `Clade-Op:
+  update-skip`, the reason as body; a dirty workspace is fine; the next update
+  and a second skip are already up to date; `forks` stops counting it as
+  behind and `--missing` says `skipped` with the reason, also after later
+  updates; refused while a merge is in progress.
+- `NO_UPSTREAM`, `EMANCIPATED` (date and reason from the emancipation commit;
+  an update works again after a rejoin), an upstream that was deleted.
+- `--rev`: an older commit by SHA and by `HEAD~N`; a commit of another upstream
+  branch, of another project, or unknown is `REVISION_NOT_FOUND`.
+- A grandchild takes its own parent's head, not the top template's.
+- A non-main branch updates from main's upstream and leaves `main` and
+  `forks` alone.
+- `--expected-head` (`HEAD_MOVED`), `DIRTY_WORKSPACE`, `IGNORED_FILES_IN_THE_WAY`,
+  `ACTOR_REQUIRED`, `Clade-*` lines in `-m`.
+- `--json`: golden files for the conflict, the clean update, the dry run, the
+  skip and "up to date"; `TestJSONEveryCommand` covers the command.
+
 **Conflict flow**
 - Exit code 4, with conflict kinds listed correctly for `content`, `add_add`
   and `modify_delete`.
@@ -232,8 +281,9 @@ return**.
 - `--templates`: counts per column, a deleted child not counted, a fork of a
   fork making its parent a template, paging.
 - `info` shows `parent:`, `upstream:`, `forks:`; `log` shows the new ops.
-- `updating`, `on branch` and the rollout reason are seams that return nothing
-  until roadmap 21 and 22; a test pins that.
+- `updating` is read from a real conflicted `update` (a branch's update doesn't
+  count); `on branch` and the rollout reason are seams that return nothing
+  until roadmap 22; a test pins that.
 **`push`** (remotes are local bare repositories, served over `file://` by a
 hook only Go tests can set; nothing real is contacted)
 - A first push of a fork has the template history and the fork commit, the

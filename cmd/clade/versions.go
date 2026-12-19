@@ -57,7 +57,11 @@ func runStatus(ctx context.Context, inv invocation) error {
 		printChanges(inv.output, result.Summary, inv.flags.limit, "use --limit to see more")
 	}
 	if merge := result.Merge; merge != nil {
-		inv.output.Result("merging: %s (%s)\n", merge.From, shortSHA(merge.FromCommit))
+		if merge.IsUpdate() {
+			inv.output.Result("updating from %s (%s)\n", merge.From, shortSHA(merge.FromCommit))
+		} else {
+			inv.output.Result("merging: %s (%s)\n", merge.From, shortSHA(merge.FromCommit))
+		}
 		if len(result.Unresolved) > 0 {
 			inv.output.Result("unresolved:\n")
 			for _, path := range result.Unresolved {
@@ -79,7 +83,7 @@ func mergeHints(result engine.StatusResult) []clierr.Hint {
 	}
 	target := append([]string{result.Project}, branchArgv(result.Branch)...)
 	return []clierr.Hint{
-		clierr.Command(label, append(append([]string{"commit"}, target...), "-m", engine.MergeSubject(result.Merge.From, result.Branch))...),
+		clierr.Command(label, append(append([]string{"commit"}, target...), "-m", result.Merge.CommitSubject(result.Branch))...),
 		clierr.Command("to abort: ", append(append([]string{"restore"}, target...), "--rev", "HEAD", "--discard")...),
 	}
 }
@@ -92,6 +96,9 @@ func newStatusJSON(result engine.StatusResult, limit int) statusJSON {
 	if merge := result.Merge; merge != nil {
 		state := &mergeStateJSON{From: merge.From, FromCommit: merge.FromCommit, Base: merge.Base, StartedAt: merge.StartedAt,
 			StartedBy: merge.Actor.Kind + ":" + merge.Actor.ID, Conflicts: []conflictJSON{}, Unresolved: append([]string{}, result.Unresolved...)}
+		if merge.IsUpdate() {
+			state.Op, state.Source = "update", &forkParentJSON{Project: merge.Source.Project, Branch: merge.Source.Branch}
+		}
 		for _, c := range merge.Conflicts {
 			state.Conflicts = append(state.Conflicts, conflictJSON{Path: c.Path, Kind: c.Kind})
 		}
@@ -153,7 +160,9 @@ func runCommit(ctx context.Context, inv invocation) error {
 	if inv.output.json {
 		out := commitJSON{Schema: schemaVersion, Project: result.Project, Branch: result.Branch, Committed: !result.NothingToCommit, Head: result.Head,
 			Previous: result.Previous, summaryJSON: newSummaryJSON(result.Summary, 1000), Notes: result.Notes}
-		if result.MergedFrom != "" {
+		if result.Updated {
+			out.Updated = &originJSON{Project: result.UpdateSource.Project, Branch: result.UpdateSource.Branch, Commit: result.MergedCommit}
+		} else if result.MergedFrom != "" {
 			out.Merged = &originJSON{Branch: result.MergedFrom, Commit: result.MergedCommit}
 		}
 		return inv.output.JSON(out)
@@ -163,7 +172,9 @@ func runCommit(ctx context.Context, inv invocation) error {
 		return nil
 	}
 	inv.output.Result("committed %s on %s\nprevious: %s\n", result.Head, onTarget(result.Project, result.Branch), result.Previous)
-	if result.MergedFrom != "" {
+	if result.Updated {
+		inv.output.Result("updated from: %s (%s)\n", result.MergedFrom, shortSHA(result.MergedCommit))
+	} else if result.MergedFrom != "" {
 		inv.output.Result("merged: %s (%s)\n", result.MergedFrom, shortSHA(result.MergedCommit))
 	}
 	inv.output.Result("%s\n", formatTotals(result.Summary))

@@ -1,0 +1,10 @@
+project: apps/hr-portal
+branch: main
+head: 980ba4bf1b15b2924438c8c5d206ff55c880629f
+state: dirty, 2 files changed (+12 -0)
+  M package-lock.json (+6 -0)
+  M vite.config.ts (+6 -0)
+updating from templates/react (2489187aad61)
+unresolved:
+  package-lock.json
+  vite.config.ts

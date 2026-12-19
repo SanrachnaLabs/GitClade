@@ -56,6 +56,9 @@ type commandFlags struct {
 	missing                                    string
 	expectedHeadSet                            bool
 	revSet, pathSet, branchSet                 bool
+	// update (roadmap spec 21)
+	skip                  bool
+	takeUpstream, keepOwn stringList
 }
 
 type stringList []string
@@ -436,6 +439,47 @@ An actor is required.`,
 			examples: []string{"clade merge apps/sales-dash region-filter", "clade merge apps/sales-dash region-filter --dry-run", "clade merge apps/sales-dash main --into region-filter"},
 		},
 		{
+			name: "update", summary: "Bring the project's upstream (template) changes into a branch.",
+			usage: "clade update <project> [-b <branch>] [--rev <rev>] [--expected-head <sha>]\n             [-m <message>] [--dry-run]\n             [--take-upstream <path>]... [--keep-own <path>]...\n       clade update <project> [-b <branch>] [--rev <rev>] --skip -m <reason>", minArgs: 1, maxArgs: 1, write: true,
+			description: `Merge the committed head of the project's upstream (the project and branch
+it was forked from, see clade info) into branch -b (default main), with the
+same merge as clade merge. There is no --from: the source is always the
+upstream. A project that wasn't forked has NO_UPSTREAM; one that stopped
+following its parent has EMANCIPATED. A non-main branch is updated from main's
+upstream. --rev takes an older upstream commit: it must be on the upstream
+branch (REVISION_NOT_FOUND).
+
+The branch's workspace must be clean (DIRTY_WORKSPACE). The result is "already
+up to date", or a merge commit with Clade-Op: update and Clade-Updated-From. An
+update is never a fast-forward. Paths matched by the project's .clade-own
+(read from the branch head) keep the project's version and are reported as kept
+(owned); they never conflict. --take-upstream and --keep-own take the
+upstream's or the project's version of a file, or a folder when the path ends
+in /, for this update only; the same path in both is INVALID_ARGUMENT, and a
+path that is nowhere is PATH_NOT_FOUND.
+
+While an update is in progress, update <project> --take-upstream <path> or
+--keep-own <path> settles just those files in place (the other files, markers
+and your edits stay); --rev must then be omitted or name the update's own
+upstream commit. It exits 4 while conflicts remain, 0 once none do (then run
+commit).
+
+Conflicts are not an error: the workspace gets diff3 markers, status shows
+"updating from <upstream>", and the command exits 4. The output lists what the
+upstream changed. Resolve the files and run commit on the branch to finish
+(Clade-Op: update), or abort with restore --rev HEAD --discard. --dry-run
+reports the outcome and changes nothing; a would-be conflict exits 4.
+--expected-head fails with HEAD_MOVED if the branch moved.
+
+--skip -m <reason> declines the upstream change on the record: a commit with
+the branch's own files, parents [head, upstream commit] and Clade-Op:
+update-skip. The change counts as merged, so forks --behind stops counting it,
+the next update doesn't raise it again, and forks --missing shows it as
+skipped with the reason. The workspace is not touched and may be dirty.
+An actor is required.`,
+			examples: []string{"clade update apps/hr-portal", "clade update apps/hr-portal --dry-run", "clade update apps/hr-portal --take-upstream package-lock.json", "clade update apps/hr-portal --skip -m 'uses webpack, not Vite'"},
+		},
+		{
 			name: "maintain", summary: "Repack objects and remove expired store files.",
 			usage: "clade maintain [--full]", minArgs: 0, maxArgs: 0,
 			description: `Repack the shared object store, compact refs and prune unreachable objects
@@ -601,6 +645,8 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 			cmd.handler = runBranchDelete
 		case "merge":
 			cmd.handler = runMerge
+		case "update":
+			cmd.handler = runUpdate
 		}
 	}
 	return commands
@@ -728,6 +774,15 @@ func registerFlags(cmd *command) {
 		expectedHeadFlag(f, &v.expectedHead)
 		f.BoolVar(&v.noFF, "no-ff", false, "Always write a merge commit, even when a fast-forward is possible.")
 		f.BoolVar(&v.dryRun, "dry-run", false, "Report the outcome without changing the workspace, refs or merge state.")
+	case "update":
+		branchFlag(f, &v.branch)
+		f.StringVar(&v.rev, "rev", "", "Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–64 lowercase hex SHA on the upstream branch.")
+		f.StringVar(&v.message, "m", "", "Commit message (default: Update from <upstream> (<short>)); with --skip, the required reason.")
+		expectedHeadFlag(f, &v.expectedHead)
+		f.BoolVar(&v.dryRun, "dry-run", false, "Report the outcome without changing the workspace, refs or merge state.")
+		f.BoolVar(&v.skip, "skip", false, "Decline the upstream change on the record (needs -m <reason>); changes no files.")
+		f.Var(&v.takeUpstream, "take-upstream", "Take the upstream's version of this file, or folder if it ends in /, for this update only; repeatable.")
+		f.Var(&v.keepOwn, "keep-own", "Keep the project's version of this file, or folder if it ends in /, for this update only; repeatable.")
 	}
 }
 
@@ -760,8 +815,8 @@ func findCommand(commands []*command, name string) *command {
 const globalHelp = `global flags (before or after the command; later flags override earlier flags and environment):
   --root <dir>          Store root (CLADE_ROOT; required except for help).
   --actor <kind>:<id>   Writer (CLADE_ACTOR; required for create, fork, delete,
-                        undelete, commit, restore, merge and branch
-                        create/delete).
+                        undelete, commit, restore, merge, update and
+                        branch create/delete).
                         Kind: user, agent or system.
   --session <id>        Optional audit session (CLADE_SESSION; default: unset).
   --lock-timeout <dur>  Lock wait (CLADE_LOCK_TIMEOUT; default: 30s; minimum: 0).
@@ -782,7 +837,7 @@ and, on failure, one {"error": ...} object with code, message, details and
 hints, each hint with the argv of its command. Every object has "schema": 1;
 later versions only add fields.
 Exit codes: 0 success, 1 error, 2 usage, 3 retryable (LOCKED or HEAD_MOVED),
-4 merge stopped with conflicts (resolve and commit, or abort),
+4 merge or update stopped with conflicts (resolve and commit, or abort),
 130 interrupted (INTERRUPTED; retryable).
 `
 
@@ -869,7 +924,7 @@ func flagPlaceholder(command, name string) string {
 		}
 	case "wait":
 		return "dur"
-	case "path":
+	case "path", "take-upstream", "keep-own":
 		return "path"
 	case "prefix":
 		return "path-prefix"

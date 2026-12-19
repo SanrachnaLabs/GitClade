@@ -1,0 +1,8 @@
+dry run: CONFLICT updating apps/hr-portal from templates/react (f566c7a8..2489187a)
+  content  package-lock.json
+  content  vite.config.ts
+kept (owned): src/theme.css
+template changes (2):
+  2489187aad61  Bump vite to 6.0.3
+  c1ac44d61a37  Fix build output path for Vite 6
+2 conflicted files; nothing was changed
