@@ -111,12 +111,22 @@ func TestJSONEveryCommand(t *testing.T) {
 	check("undelete", 0, "undelete", "templates/sales")
 	check("version", 0, "version")
 	check("verify", 0, "verify")
+	// templates/sales is a fork of p, taken before p's later commits.
+	forks := check("forks", 0, "forks", p)
+	if len(forks) != 1 || forks[0]["project"] != "templates/sales" || forks[0]["state"] != "follows" || forks[0]["behind"].(float64) < 1 {
+		t.Fatalf("forks = %v", forks)
+	}
+	check("forks-missing-head", 0, "forks", p, "--missing", "HEAD")
+	check("forks-templates-store", 0, "forks", "--templates")
 
 	// Sizes and durations of maintenance vary, so check its shape only.
 	code, out, stderr := run("--json", "maintain")
 	maintain := jsonLines(t, out)
 	if code != 0 || stderr != "" || len(maintain) != 1 || maintain[0]["mode"] != "default" || maintain[0]["after"] == nil {
 		t.Fatalf("maintain = %d, %q, %q", code, out, stderr)
+	}
+	if maintain[0]["lineage_refreshed"] == nil {
+		t.Fatalf("maintain lineage_refreshed missing: %q", out)
 	}
 	if maintain[0]["snapshots_removed"] != float64(0) {
 		t.Fatalf("maintain snapshots_removed = %v", maintain[0]["snapshots_removed"])

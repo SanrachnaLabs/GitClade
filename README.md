@@ -200,7 +200,8 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade init` | Create a new store. `--pattern` sets which folders are apps (default `apps/*/`). |
 | `clade create <app>` | Start a new, empty app, or start tracking an existing folder with `--adopt`. |
 | `clade fork <source> <app>` | Start an app from a template or any other app. History is shared, not copied. |
-| `clade list` / `clade info <app>` | List apps / show one app and its branches. |
+| `clade list` / `clade info <app>` | List apps / show one app and its branches (and its parent and forks). |
+| `clade forks <app>` | List the apps forked from this one and how far behind each is (`--behind`, `--recursive`, `--include-emancipated`, `--include-deleted`). `--missing <commit>` says who still lacks a fix; `--templates` lists every template with counts. |
 | `clade status <app>` | Show uncommitted changes. |
 | `clade diff <app>` | Show changes between commits, or against the working folder. |
 | `clade commit <app> -m "…"` | Snapshot the app's folder. |
@@ -287,6 +288,34 @@ For a deploy service: poll, and for each line `clade export` the new commit
 cursor not used for 7 days stops working (`CURSOR_EXPIRED`); start again with
 `clade changes` and use `clade list` once to catch up. A line with op
 `external` means something other than `clade` moved the branch.
+
+## Families of apps
+
+A fork remembers where it came from. `clade info apps/sales-dash` shows its
+`parent:` and `upstream:`, and on the template it shows `forks: 5`.
+`clade forks` answers the questions that follow:
+
+```bash
+clade forks templates/react                 # who was forked from this, and how far behind each is
+clade forks templates/react --behind        # only the ones that are behind
+clade forks templates/react --missing e5f6a7b8c9d0   # who still lacks this fix?
+clade forks --templates                     # every template, with counts
+```
+
+```text
+PROJECT           FORKED AT     BEHIND  STATE         UPDATED
+apps/churn-board  40048017df57  0       follows       2026-12-10T16:02:11Z
+apps/old-crm      ae850d2742c2  2       follows       2026-12-10T16:02:11Z
+2 forks: 1 up to date, 1 behind
+```
+
+`--missing` is a sign-off list: each fork is `has it`, or `not updated`, or
+has declined it on the record (`skipped`, with who and why), or has left the
+family (`emancipated`). Everything is read from the apps' own history, so it
+can't drift from what happened; the small cache under `.store/lineage` only
+saves time, and is rebuilt if it is missing or wrong. Pulling a template's
+changes into a fork (`update`), and the states that come with it (`updating`),
+arrive in later releases; `forks` already understands their commits.
 
 ## Choosing which folders are apps
 

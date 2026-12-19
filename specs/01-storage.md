@@ -17,6 +17,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── merges/<project>/_b/<branch>.json     # merge-in-progress state (02, `clade merge`)
 │   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why (§6)
 │   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor (02, `clade changes`); created on first use
+│   ├── lineage/<project>.json          # lineage cache: a project's parent and whether it follows it (§5, 02 `clade forks`); a cache of history, rebuilt when missing
 │   ├── locks/_create.lock              # project creation/deletion lock
 │   ├── locks/_maintenance.lock
 │   ├── locks/<project>/_p.lock         # project lock
@@ -305,17 +306,29 @@ Trailers, in this order:
 Clade-Actor: agent:builder-7
 Clade-Session: sess_123                   # if --session or CLADE_SESSION is set
 Clade-Op: commit                          # create | fork | commit | restore | merge | delete
+                                          # | update | update-skip | emancipate | rejoin (roadmap 21, 23)
 Clade-Branch: region-filter                    # branch the commit was made on
 Clade-Restored-From: <sha>                # restore only
 Clade-Forked-From: <project>@<branch>@<sha>   # fork only
 Clade-Eligible-By: line 3 "f1/**/index.json" marker index.json   # create and fork only
 Clade-Merged-From: <branch>@<sha>         # merge only
+Clade-Updated-From: <project>@<branch>@<sha>  # update and update-skip only (roadmap 21)
+Clade-Emancipated-From: <project>@<branch>    # emancipate only (roadmap 23)
 Clade-Meta-<key>: <value>                 # one per metadata entry, keys sorted
 ```
 
 `clade log` parses these trailers back into readable fields. A trailer named
 `Clade-*` in the caller's own message is rejected with `INVALID_ARGUMENT`, so
 callers can't spoof audit fields.
+
+**Lineage is read from these trailers.** A project's parent is the
+`Clade-Forked-From` of its fork commit, found by walking `main` first-parent
+from its head: the first `emancipate` or `rejoin` found says whether it follows
+that parent, and the first `fork` ends the walk (02, `clade forks`). `update`,
+`update-skip`, `emancipate` and `rejoin` are written by `update` (roadmap 21)
+and `emancipate`/`rejoin` (roadmap 23); until those exist `clade` only reads
+them, from commits written by other means. The cache in `.store/lineage/` only
+saves the walk and is never trusted over it.
 
 ## 6. Merge state file and branch creation record
 

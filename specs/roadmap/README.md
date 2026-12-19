@@ -27,7 +27,7 @@ that shares one store, one set of safety checks and one audit trail.
 | 11 | [Push to an outside repo](11-push-remote.md) | M | | A project can move out to GitHub with its history. |
 | 43 | [Linux support and where a store can live](43-linux-and-hosting.md) | S | | CI on Linux; refuse network filesystems; README answers. |
 | **Milestone 2: genes** (why people pick GitClade) |||||
-| 20 | [Lineage and `clade forks`](20-lineage-and-forks.md) | M | | Who came from whom; who's behind; who lacks a fix. |
+| 20 | [Lineage and `clade forks`](20-lineage-and-forks.md) | M | | Who came from whom; who's behind; who lacks a fix. ✓ done |
 | 21 | [`clade update`](21-update.md) | L | 20 | One project takes its template's changes; `--skip` declines one. |
 | 22 | [Rollout to every fork](22-rollout.md) | L | 20, 21 | One command updates a whole family, safely. |
 | 23 | [Emancipation](23-emancipation.md) | M | 20, 21 | Owned paths; stop following a parent; rejoin. |

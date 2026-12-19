@@ -185,6 +185,12 @@ type infoJSON struct {
 	WorkspaceMissing bool         `json:"workspace_missing"`
 	Branches         []branchJSON `json:"branches"`
 	Hints            []hintJSON   `json:"hints,omitempty"`
+	// Lineage (spec 20): parent is who the project was forked from, upstream
+	// the same while it follows it, forks how many projects have it as parent.
+	Parent      *forkParentJSON  `json:"parent,omitempty"`
+	Upstream    *forkParentJSON  `json:"upstream,omitempty"`
+	Emancipated *emancipatedJSON `json:"emancipated,omitempty"`
+	Forks       int              `json:"forks,omitempty"`
 }
 
 type deletedBranchJSON struct {
@@ -241,20 +247,24 @@ type commitJSON struct {
 }
 
 type logEntryJSON struct {
-	Schema       int               `json:"schema"`
-	SHA          string            `json:"sha"`
-	Parents      []string          `json:"parents"`
-	Time         string            `json:"time"`
-	Actor        string            `json:"actor"`
-	Session      string            `json:"session,omitempty"`
-	Op           string            `json:"op,omitempty"`
-	Branch       string            `json:"branch,omitempty"`
-	Subject      string            `json:"subject"`
-	Body         string            `json:"body,omitempty"`
-	ForkedFrom   *originJSON       `json:"forked_from,omitempty"`
-	RestoredFrom string            `json:"restored_from,omitempty"`
-	MergedFrom   *originJSON       `json:"merged_from,omitempty"`
-	Meta         map[string]string `json:"meta,omitempty"`
+	Schema       int         `json:"schema"`
+	SHA          string      `json:"sha"`
+	Parents      []string    `json:"parents"`
+	Time         string      `json:"time"`
+	Actor        string      `json:"actor"`
+	Session      string      `json:"session,omitempty"`
+	Op           string      `json:"op,omitempty"`
+	Branch       string      `json:"branch,omitempty"`
+	Subject      string      `json:"subject"`
+	Body         string      `json:"body,omitempty"`
+	ForkedFrom   *originJSON `json:"forked_from,omitempty"`
+	RestoredFrom string      `json:"restored_from,omitempty"`
+	MergedFrom   *originJSON `json:"merged_from,omitempty"`
+	// UpdatedFrom is set for ops update and update-skip, EmancipatedFrom for
+	// emancipate (roadmap specs 21 and 23; read from history since spec 20).
+	UpdatedFrom     *originJSON       `json:"updated_from,omitempty"`
+	EmancipatedFrom *forkParentJSON   `json:"emancipated_from,omitempty"`
+	Meta            map[string]string `json:"meta,omitempty"`
 	*summaryJSON
 }
 
@@ -272,6 +282,14 @@ func newLogEntryJSON(entry engine.LogEntry, stat bool) logEntryJSON {
 	}
 	if c.Op == "merge" {
 		result.MergedFrom = mergeOrigin(c.MergedFrom)
+	}
+	if c.Op == "update" || c.Op == "update-skip" {
+		result.UpdatedFrom = forkOrigin(c.UpdatedFrom)
+	}
+	if c.Op == "emancipate" {
+		if project, branch, ok := strings.Cut(c.EmancipatedFrom, "@"); ok {
+			result.EmancipatedFrom = &forkParentJSON{Project: project, Branch: branch}
+		}
 	}
 	if stat {
 		summary := newSummaryJSON(entry.Summary, len(entry.Summary.Changes))
@@ -404,7 +422,9 @@ type maintainJSON struct {
 	TrashRemoved int         `json:"trash_removed"`
 	TmpRemoved   int         `json:"tmp_removed"`
 	// SnapshotsRemoved counts change-feed snapshots expired by maintain.
-	SnapshotsRemoved int   `json:"snapshots_removed"`
+	SnapshotsRemoved int `json:"snapshots_removed"`
+	// LineageRefreshed counts lineage cache files maintain wrote (spec 20).
+	LineageRefreshed int   `json:"lineage_refreshed"`
 	DurationMS       int64 `json:"duration_ms"`
 }
 

@@ -209,6 +209,32 @@ return**.
 - `maintain` removes snapshots idle for more than 7 days
   (`snapshots_removed`); `verify` reports `bad_snapshot`.
 
+**`forks` and lineage**
+- Lineage of a fork, a fork of a fork and a project that wasn't forked; the
+  `emancipate` and `rejoin` commits made with plain git decide `follows`
+  (the newest wins; an older one doesn't).
+- The first-parent walk is not fooled by a merged branch whose history holds
+  a fork or emancipate commit, by an `update` merge whose second parent is the
+  template's history, or by the template's own older fork commit.
+- The cache: missing, truncated, garbage, wrong-shaped, stale (one bounded
+  `git log`), current (no git call), a fast-forward of a branch that merged
+  `main` in, an emancipate after the cache was written, and a cache written
+  for another head: every case answers as history does, with the cache deleted.
+- `verify` reports a lying cache as `stale_lineage` and `maintain` rewrites it.
+- `forks`: list, `-b`, `--behind`, `--recursive` (DEPTH, a grandchild behind
+  its own upstream), `--include-emancipated`, `--include-deleted` (deleted
+  children hidden otherwise; no cache for them), paging, BEHIND cut at 1000
+  (`1000+`), a fork whose parent branch is gone.
+- `--missing`: `has it`, `skipped` (first commit that brought it in; an old
+  skip or a skip of what the child already had doesn't count), `emancipated`,
+  `not updated`, each made by a real scenario; `--all`; `HEAD` and short
+  SHAs; unreachable and unknown revisions.
+- `--templates`: counts per column, a deleted child not counted, a fork of a
+  fork making its parent a template, paging.
+- `info` shows `parent:`, `upstream:`, `forks:`; `log` shows the new ops.
+- `updating`, `on branch` and the rollout reason are seams that return nothing
+  until roadmap 21 and 22; a test pins that.
+
 **Revs**
 - `HEAD~N`, `@main`, `@feature~2` and abbreviated SHAs resolve.
 - `AMBIGUOUS_REVISION`.
@@ -341,6 +367,7 @@ timings are for the whole `clade` process.
 | storage, identical | 1,000 forks with no edits | store bytes vs 1,000 separate repos |
 | storage, similar | 1,000 forks × 20 commits of small random edits, after `maintain --full` | store bytes vs separate repos |
 | scale | 10,000 projects × 5 branches, nested up to 4 levels | `list` page, `info`, `branch list` |
+| forks | one template with 100 children (`BenchmarkForks100Children` in `internal/engine`: current caches, no caches, and `--missing`); 1,000 projects for `--templates` (`BenchmarkForksTemplates1000`) | time per call; targets under 1 s and under 2 s with current caches |
 | changes poll | 10,000 branches, none or one changed (`BenchmarkChangesPoll10000` in `internal/engine`, in-process; also timed as a whole process) | time per call; target under 200 ms |
 
 Results are written to `benchmarks/RESULTS.md` with the machine, OS and git

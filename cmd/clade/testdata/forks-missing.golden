@@ -1,0 +1,5 @@
+PROJECT         STATE
+apps/hr-portal  skipped 2026-12-12 by user:sahil: "uses webpack, not Vite"
+apps/old-crm    not updated
+apps/tiny-tool  emancipated 2026-12-12: "full redesign"
+3 of 5 forks don't have 40048017df57

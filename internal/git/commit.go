@@ -17,7 +17,12 @@ type Commit struct {
 	Time                     time.Time
 	RestoredFrom, ForkedFrom string
 	Branch, MergedFrom       string
-	Metadata                 map[string]string
+	// UpdatedFrom is Clade-Updated-From (<project>@<branch>@<sha>, ops update
+	// and update-skip) and EmancipatedFrom is Clade-Emancipated-From
+	// (<project>@<branch>, op emancipate). Roadmap specs 21 and 23 write them;
+	// they are read from history already (spec 20).
+	UpdatedFrom, EmancipatedFrom string
+	Metadata                     map[string]string
 }
 
 const commitFormat = "format:%H%x00%P%x00%ct%x00%an%x00%B%x00"
@@ -100,6 +105,10 @@ func ParseCommits(data []byte) ([]Commit, error) {
 						c.Branch = value
 					case "Clade-Merged-From":
 						c.MergedFrom = value
+					case "Clade-Updated-From":
+						c.UpdatedFrom = value
+					case "Clade-Emancipated-From":
+						c.EmancipatedFrom = value
 					default:
 						if strings.HasPrefix(key, "Clade-Meta-") {
 							c.Metadata[strings.TrimPrefix(key, "Clade-Meta-")] = value

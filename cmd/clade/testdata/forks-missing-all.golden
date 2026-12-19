@@ -1,0 +1,8 @@
+PROJECT           DEPTH  STATE
+apps/churn-board  1      has it
+apps/hr-portal    1      skipped 2026-12-12 by user:sahil: "uses webpack, not Vite"
+apps/old-crm      1      not updated
+apps/sales-dash   1      has it
+apps/sales-kid    2      not updated
+apps/tiny-tool    1      emancipated 2026-12-12: "full redesign"
+4 of 6 forks don't have 40048017df57

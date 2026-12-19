@@ -21,7 +21,7 @@ the **ref database**, where every update is a compare-and-swap.
 
 | Command pair | Same branch | Other branch, same project | Different projects |
 |---|---|---|---|
-| read ↔ read (`log`, `cat`, `ls`, `diff` between revs, `info`, `list`, `branch list`, `changes`) | concurrent | concurrent | concurrent |
+| read ↔ read (`log`, `cat`, `ls`, `diff` between revs, `info`, `list`, `branch list`, `changes`, `forks`) | concurrent | concurrent | concurrent |
 | read ↔ write | concurrent (reads see a committed snapshot) | concurrent | concurrent |
 | workspace command ↔ workspace command (`status`, `commit`, `restore`, `merge` into, `diff --to WORKSPACE`) | **serialized** | concurrent | concurrent |
 | `branch create` / `branch delete` ↔ the above | serialized on that branch | concurrent | concurrent |
@@ -159,6 +159,14 @@ documented command. **The ref update is always the commit point.**
   bytes. The feed is computed from the refs, so a kill of a writer after its
   ref update (before anything else) can't hide a change: the next call
   reports it (`unknown` if the reflog entry is missing too).
+- **Lineage cache:** `forks` and `info` take no lock. A cache file
+  (`.store/lineage/<project>.json`) is written temp file, `fsync`, rename, by
+  `create` and `fork` after their ref update, and by `forks`, `info` and
+  `maintain` when they find it behind or wrong. Two writers can race, and
+  whichever lands last wins; both files say something true of their own
+  `checked_head`, and the validity check reads history, not the file's word, so
+  a stale file only costs one bounded `git log`. A kill before the cache write
+  leaves no cache or an older one, and the next reader rebuilds it.
 - **Durability:** `core.fsync=committed`, so a commit that was reported
   survives power loss.
 

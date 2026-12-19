@@ -159,6 +159,8 @@ func (a *app) run(ctx context.Context, args []string) int {
 			cmd.values.pathSet = true
 		case "b", "branch":
 			cmd.values.branchSet = true
+		case "missing":
+			cmd.values.missingSet = true
 		}
 	})
 	a.quiet, a.json = globals.quiet, globals.json

@@ -1,0 +1,8 @@
+PROJECT           DEPTH  FORKED AT     BEHIND  STATE         UPDATED
+apps/churn-board  1      40048017df57  0       follows       2026-12-10T16:02:11Z
+apps/hr-portal    1      ae850d2742c2  0       follows       2026-12-12T09:02:00Z
+apps/old-crm      1      ae850d2742c2  2       follows       2026-12-10T16:02:11Z
+apps/sales-dash   1      ae850d2742c2  0       follows       2026-12-12T09:01:00Z
+apps/sales-kid    2      72e2a60650bc  3       follows       2026-12-10T16:02:11Z
+apps/tiny-tool    1      ae850d2742c2  -       emancipated   2026-12-12T09:03:00Z
+6 forks: 3 up to date, 2 behind, 1 emancipated

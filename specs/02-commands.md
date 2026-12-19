@@ -41,7 +41,7 @@ clade [global flags] <command> [args] [flags]
 | Group | Commands |
 |---|---|
 | Store | `init`, `stats`, `verify`, `maintain`, `changes` |
-| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref` |
+| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref`, `forks` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
 | Help | `help [command]`, `version` |
@@ -150,6 +150,7 @@ summary and shown as one `… and <n> more not listed` line.
 | `marker_missing` | info | A project was created through a marker (per its `Clade-Eligible-By` trailer) and that marker file is gone. The project keeps working. |
 | `untracked_candidate` | info | An eligible folder exists that isn't a project. Only the outermost candidates are listed (01 §2, Discovery), at most 100. The line says which rule makes it eligible. |
 | `inner_marker` | info | A file inside an existing project matches a marker rule. It is a plain file of that project. At most 100 are listed. |
+| `stale_lineage` | info | A project's lineage cache (`.store/lineage/<project>.json`) says something different from the project's history, or can't be read. The detail says what each says. A cache that is only behind `main`'s head but says the right thing, or is missing, isn't reported. `forks` and `maintain` rewrite it. |
 | `invalid_pattern_file` | error | `.cladeprojects` can't be parsed. |
 | `fsck` | error | `git fsck` reported a problem (`--full` only). |
 
@@ -166,10 +167,15 @@ summary and shown as one `… and <n> more not listed` line.
 - Removes change-feed snapshots (`.store/changes/*.snap`, see `clade
   changes`) that were last written or used more than 7 days ago. A cursor
   whose snapshot is gone is `CURSOR_EXPIRED`.
+- Refreshes the lineage caches (`.store/lineage/`, see `clade forks`): it walks
+  every project's history and rewrites each cache that is missing, unreadable,
+  behind `main`'s head or different from what history says. Unlike the
+  commands that read lineage, it never takes a cache's word for anything. The
+  automatic run after a write (the threshold in `clade stats`) only repacks and leaves the caches alone.
 - It is safe to run while other commands are running (see 04 §5).
 
 Output: `stats`-style before and after figures, trash entries, temporary
-entries and snapshots removed, and the time taken:
+entries and snapshots removed, lineage caches written, and the time taken:
 
 ```text
 maintained store (default)
@@ -177,6 +183,7 @@ objects: 412 loose, 3 packs, 8.2 MiB -> 12 loose, 4 packs, 6.9 MiB
 trash removed: 1
 tmp removed: 0
 snapshots removed: 14
+lineage refreshed: 3
 took: 1.2s
 ```
 
@@ -386,6 +393,9 @@ History is shared with the source, not copied. This is how templates work:
   `<root>/<project>`, create the ref with expected-old zero, then remove
   `.clade-pending`.
 - Only `main` is created. The source's other branches are not copied.
+- After the ref update, writes the new project's lineage cache (01 §5, `clade
+  forks`); `create` writes one too. A failed write is a `note:`: the fork has
+  happened and the cache is rebuilt from history when needed.
 - Uncommitted changes in the source workspace are **not** included. The output
   says exactly what was forked.
 
@@ -427,12 +437,24 @@ clade info <project> [-b <branch>]
 (default `main`); a `branch:` line is added when it isn't `main`. The branch
 table is the one `clade branch list` prints, indented.
 
+Lineage lines (from `main`'s history, whatever `-b` says; see `clade forks`):
+
+- `parent:` is `<project>@<branch>` it was forked from, and `upstream:` the
+  same while the project follows it, or `upstream: none (emancipated <date> by
+  <actor>: "<reason>")` after `emancipate` (roadmap 23). A project that was not
+  forked has neither line.
+- `forks: <n>` is how many (non-deleted) projects have this one as their
+  parent, shown only when `n > 0`: the project is a template.
+- `forked from:` stays as before: the fork commit's parent, with its SHA.
+
 ```text
 project: apps/sales-dash
 workspace: /srv/clade/apps/sales-dash
 head: 5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e
 updated: 2026-12-11T09:14:52Z
 forked from: templates/react@9c41e07ab2d3
+parent: templates/react@main
+upstream: templates/react@main
 branches:
   BRANCH         HEAD          UPDATED               AHEAD  BEHIND  MERGING  CREATED_BY       WORKSPACE
   main           5d0e7b19c2aa  2026-12-11T09:14:52Z  -      -       -        -                /srv/clade/apps/sales-dash
@@ -638,6 +660,172 @@ refs/heads/projects/apps/sales-dash/_b/main
   works, and the change is called out in the release notes.
 - Plain git reading the store is fine (01 FAQ). Writing to it with plain git
   is not supported: that skips every check.
+
+### `clade forks`
+
+```text
+clade forks <project> [-b <branch>] [--recursive] [--behind] [--include-emancipated]
+            [--include-deleted] [--limit <n>] [--cursor <c>]
+clade forks <project> --missing <rev> [-b <branch>] [--recursive] [--all]
+            [--limit <n>] [--cursor <c>]
+clade forks --templates [--limit <n>] [--cursor <c>]
+```
+
+Answers "which apps came from this one, who is out of date, and who still
+lacks this fix?". Read-only: takes **no lock** and needs **no actor**. It
+never changes a project; at most it rewrites a lineage cache that had fallen
+behind (below).
+
+**Terms.** The **parent** of a project is the project and branch it was
+forked from, as its fork commit records (`Clade-Forked-From`); a fork has
+exactly one, forever. The **upstream** is the parent while the project
+follows it: an emancipated project (roadmap 23) has a parent and no upstream.
+A **template** is any project with at least one fork. A fork is **behind** by
+the commits its upstream branch has that its own `main` lacks:
+`rev-list --count <child-main>..<upstream-head>`, shown up to 1000 (`1000+`).
+
+**Lineage is read from history.** A project's lineage comes from its own
+`main`, walked first-parent from the head (newest first):
+
+1. The first `Clade-Op: emancipate` or `rejoin` found decides whether the
+   project follows its parent: `emancipate` means it doesn't. Older ones don't
+   matter.
+2. The first `Clade-Op: fork` found names the parent
+   (`Clade-Forked-From: <project>@<branch>@<sha>`) and ends the walk.
+3. A root commit reached first means the project was not forked: no parent.
+
+Every merge and update keeps the target as first parent, so the walk only
+meets the project's own commits until its fork commit. A merged branch, an
+`update` or `update-skip` merge (whose second parent is the template's
+history), and the template's own fork commit further back are never read.
+Pushed commits (roadmap 30) carry no `Clade-*` trailers, so they can't fake a
+fork, emancipate or rejoin. The walk reads 100 commits at a time (doubling),
+so its cost follows the project's own history, not the template's.
+
+**Lineage cache.** `.store/lineage/<project>.json` saves that walk:
+
+```json
+{"fork_commit":"<sha>","parent":{"project":"templates/react","branch":"main","commit":"<sha>"},
+ "emancipated":null,"checked_head":"<sha>"}
+```
+
+`emancipated` is `{commit, at, actor, reason}` or `null`; `reason` is the
+emancipate commit's message body. A project that was not forked has
+`"parent":null,"fork_commit":""`. The cache is **valid** while
+`checked_head` is still on the first-parent chain of `main`'s head and none of
+the commits since has the op `fork`, `emancipate` or `rejoin`: one bounded
+`git log` over the new commits only, and no git call at all when `main` hasn't
+moved. (Plain "is an ancestor" would not do: a fast-forward of a branch that
+had merged `main` in leaves the old head only as a second parent, so a cache
+naming an emancipate commit there would outlive it.) `create`, `fork` write the
+cache after their ref update (temp file, `fsync`, rename; a failure is only a
+`note:`), and so will `emancipate` and `rejoin`. A missing, stale, unreadable
+or malformed cache is rebuilt by walking, and is brought up to date when
+`forks` or `info` had to check it; it is never trusted over history.
+`verify` reports a cache that disagrees with history (`stale_lineage`, info),
+and `maintain` rewrites it (a full walk).
+
+#### The list
+
+Lists the children of `<project>` whose parent branch is `-b` (default
+`main`), sorted by project path:
+
+```text
+PROJECT           FORKED AT     BEHIND  STATE        UPDATED
+apps/churn-board  d216f15aa7b5  0       follows      2026-12-10T10:00:00Z
+apps/hr-portal    1a2b3c4d5e6f  7       follows      2026-12-02T16:02:11Z
+apps/sales-dash   9c41e07ab2d3  3       follows      2026-12-11T09:14:52Z
+3 forks: 1 up to date, 2 behind
+```
+
+- `FORKED AT`: the parent commit the fork started from.
+- `BEHIND`: as above; `-` when it doesn't apply (emancipated, deleted, or a
+  fork whose parent branch was deleted since).
+- `STATE`: `follows`; `updating` (an update from the parent is in progress on
+  `main`); `emancipated` (only with `--include-emancipated`); `deleted` (only
+  with `--include-deleted`). `updating` is produced by roadmap 21, so no fork
+  shows it yet.
+- `UPDATED`: the time of the fork's `main` head (for a deleted one, of its
+  deletion).
+- `--behind`: only forks with `BEHIND > 0`. Emancipated forks are never behind.
+- `--recursive`: also forks of forks, and deeper, listed right after their
+  parent with a `DEPTH` column (children `1`, grandchildren `2`). Deeper
+  generations are forks of their parent on any branch. A grandchild is behind
+  **its own** upstream, not the top template: a fix reaches it in two hops. An
+  emancipated child's own forks are still listed.
+- `--include-deleted`: also soft-deleted forks (state `deleted`, found from
+  the tombstone of their `main`, whose history is walked: there is no cache for
+  a deleted project, because its path may be in use again). `deleted` rows
+  are leaves; they have no `BEHIND`.
+- The last line counts every matching fork, not only the page:
+  `<n> forks: <a> up to date, <b> behind`, plus `, <c> emancipated` and
+  `, <d> deleted` when those are shown. When emancipated forks are left out,
+  `note: <n> emancipated fork(s) not shown; add --include-emancipated`.
+- `--limit` (default 200, 1–1000) and `--cursor` page like `list`; the next
+  page is a `note:` with the exact command.
+- Needs `<project>` and the branch to exist (`PROJECT_NOT_FOUND`,
+  `BRANCH_NOT_FOUND`).
+
+#### `--missing <rev>`: who still lacks this fix
+
+`<rev>` must resolve in `<project>` (the reachability rule, 01 §4; `HEAD` is
+the head of `-b`). Every child (and with `--recursive` deeper ones) is in one
+state, the first that applies:
+
+| State | Meaning |
+|---|---|
+| `has it` | `<rev>` is in the child's `main` history, brought in by an update, a pushed merge or by the fork itself. Not listed unless `--all`. |
+| `skipped` | The first commit on the child's own history that brought `<rev>` in is an `update-skip` (roadmap 21): it names its date, actor and reason (the commit's message body). A skip of a commit the child already had, or one before the child's fork commit, doesn't count. |
+| `updating` | An update merge with `<rev>` in its source is in progress on `main` (roadmap 21). |
+| `on branch <b>` | A branch of the child has the update, in progress or finished but not merged (left by a rollout, roadmap 22). |
+| `emancipated` | The child doesn't follow its parent: its date and reason. |
+| `not updated` | None of the above; with the latest rollout's reason when one is recorded (roadmap 22), for example `DIRTY_WORKSPACE`. |
+
+```text
+PROJECT          STATE
+apps/hr-portal   updating (conflict, 2 files) since 2026-12-12 by agent:fixer-3
+apps/old-crm     not updated (DIRTY_WORKSPACE in rollout 2026-12-12T10:00Z)
+apps/legacy-ui   skipped 2026-12-12 by user:sahil: "uses webpack, not Vite"
+apps/tiny-tool   emancipated 2026-11-30: "full redesign"
+4 of 82 forks don't have e5f6a7b8c9d0
+```
+
+That list is a sign-off: every child appears until it has the commit or has
+declined it on the record. `updating`, `on branch` and the rollout reason come
+from roadmap 21 and 22 and are never shown before those are built; `skipped`
+and `emancipated` are read from history and work now. `skipped` counts as
+missing. `--behind`, `--include-emancipated` and `--include-deleted` don't
+apply to `--missing` (usage error); `--limit` and `--cursor` do. Reasons in
+the table are cut to 100 characters and put on one line; `--json` has them
+whole.
+
+#### `--templates`: the whole fleet
+
+```text
+TEMPLATE         FORKS  UP TO DATE  BEHIND  UPDATING  EMANCIPATED
+apps/sales-dash  1      0           1       0         0
+templates/react  5      3           1       0         1
+```
+
+Every project with at least one non-deleted child, by direct children
+(whatever the parent branch), sorted by path. `FORKS` is every such child;
+`UP TO DATE` and `BEHIND` split those still following the template; `UPDATING`
+are those with an update in progress (also counted in `BEHIND`, as they are
+behind); `EMANCIPATED` are those that no longer follow it. So
+`FORKS = UP TO DATE + BEHIND + EMANCIPATED`, except for a fork whose parent
+branch was deleted, which is counted only in `FORKS`. It takes only `--limit`
+and `--cursor`.
+
+**Speed.** One ref listing, one small file read per project, and one git
+process per parent branch for the `BEHIND` counts (`for-each-ref` with
+`%(ahead-behind:<head>)`, however many children it has). A project whose
+`main` moved since its cache was written costs one bounded `git log`, a few
+at a time. `--missing` adds one `for-each-ref --contains` for all children,
+and one `git log` for each child that has the commit (to look for an
+`update-skip`). On the benchmark machine (06 §8), in-process: `forks` on a
+template with 100 children, 48 ms with current caches and 620 ms with none;
+`forks --templates` on 1,000 projects, 113 ms and 5.8 s; `--missing` on 100
+children, 0.45 s.
 
 ---
 
@@ -952,6 +1140,9 @@ clade log <project> [-b <branch>] [--rev <rev>] [--path <path>]
   `log` on that branch.
 - For a fork, the walk continues into the source's history past the fork
   commit.
+- The ops `update`, `update-skip`, `emancipate` and `rejoin` (01 §5) show in
+  the op column; `--full` adds `updated from: <project>@<short sha>` for the
+  first two and `emancipated from: <project>@<branch>` for `emancipate`.
 - `--path` keeps only commits that touch that path or prefix.
 - The default limit is 20, with a maximum of 200. Takes no lock.
 

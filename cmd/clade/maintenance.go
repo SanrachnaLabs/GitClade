@@ -21,10 +21,10 @@ func runMaintain(ctx context.Context, inv invocation) error {
 		return inv.output.JSON(maintainJSON{Schema: schemaVersion, Mode: mode,
 			Before:       objectsJSON{Loose: result.Before.Loose, Packs: result.Before.Packs, Bytes: result.Before.Bytes},
 			After:        objectsJSON{Loose: result.After.Loose, Packs: result.After.Packs, Bytes: result.After.Bytes},
-			TrashRemoved: result.TrashRemoved, TmpRemoved: result.TmpRemoved, SnapshotsRemoved: result.SnapshotsRemoved, DurationMS: result.Duration.Milliseconds()})
+			TrashRemoved: result.TrashRemoved, TmpRemoved: result.TmpRemoved, SnapshotsRemoved: result.SnapshotsRemoved, LineageRefreshed: result.LineageRefreshed, DurationMS: result.Duration.Milliseconds()})
 	}
-	inv.output.Result("maintained store (%s)\nobjects: %s -> %s\ntrash removed: %d\ntmp removed: %d\nsnapshots removed: %d\ntook: %s\n",
-		mode, formatObjectStats(result.Before), formatObjectStats(result.After), result.TrashRemoved, result.TmpRemoved, result.SnapshotsRemoved, result.Duration.Round(100*time.Millisecond))
+	inv.output.Result("maintained store (%s)\nobjects: %s -> %s\ntrash removed: %d\ntmp removed: %d\nsnapshots removed: %d\nlineage refreshed: %d\ntook: %s\n",
+		mode, formatObjectStats(result.Before), formatObjectStats(result.After), result.TrashRemoved, result.TmpRemoved, result.SnapshotsRemoved, result.LineageRefreshed, result.Duration.Round(100*time.Millisecond))
 	return nil
 }
 

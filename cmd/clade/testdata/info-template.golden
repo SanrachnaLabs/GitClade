@@ -1,0 +1,8 @@
+project: templates/react
+workspace: <ROOT>/templates/react
+head: 40048017df57ef6f3ac655b7bab77784df542b35
+updated: 2026-12-10T16:02:11Z
+forks: 5
+branches:
+  BRANCH  HEAD          UPDATED               AHEAD  BEHIND  MERGING  CREATED_BY  WORKSPACE
+  main    40048017df57  2026-12-10T16:02:11Z  -      -       -        -           <ROOT>/templates/react

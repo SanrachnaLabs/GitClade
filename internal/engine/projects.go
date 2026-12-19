@@ -49,6 +49,12 @@ type ProjectInfo struct {
 	// Branch and its workspace are what -b selected (main by default).
 	Branch   string
 	Branches []BranchInfo
+	// Parent is the project and branch this one was forked from (nil when it
+	// wasn't forked); Emancipated is set when it no longer follows its parent
+	// (spec 20). Forks counts the projects forked from it.
+	Parent      *LineageParent
+	Emancipated *Emancipation
+	Forks       int
 }
 
 func (s *Store) creationLocks(ctx context.Context, opts Options, project string) (*lock.Group, error) {
@@ -182,6 +188,9 @@ func (s *Store) Create(ctx context.Context, opts Options, project string, input 
 	committed = true
 	result := ProjectResult{Project: project, Head: head, Workspace: workspace}
 	removePending(&result, marker)
+	// A new project has no parent. Only a cache that saves a later walk to its
+	// root; failing to write one costs nothing (spec 20).
+	_ = s.writeLineageCache(project, lineageRecord{CheckedHead: head})
 	return result, nil
 }
 
@@ -310,6 +319,12 @@ func (s *Store) Fork(ctx context.Context, opts Options, source, project string, 
 		result.Source = source + "@" + sourceBranch
 	}
 	removePending(&result, filepath.Join(workspace, ".clade-pending"))
+	// After the ref update, like every cache write (spec 20): a missing cache is
+	// rebuilt from history, so a failure here is only a note.
+	cache := lineageRecord{Lineage: Lineage{ForkCommit: newHead, Parent: &LineageParent{Project: source, Branch: sourceBranch, Commit: sha}}, CheckedHead: newHead}
+	if err := s.writeLineageCache(project, cache); err != nil {
+		result.Notes = append(result.Notes, "project forked; could not write its lineage cache: "+clierr.From(err).Message)
+	}
 	return result, nil
 }
 
@@ -393,6 +408,11 @@ func (s *Store) InfoBranch(ctx context.Context, project, branch string) (Project
 			info.Origin = origin.ForkedFrom
 		}
 	}
+	lineage, err := s.Lineage(ctx, project)
+	if err != nil {
+		return ProjectInfo{}, err
+	}
+	info.Parent, info.Emancipated, info.Forks = lineage.Parent, lineage.Emancipated, lineage.Forks
 	stat, err := os.Stat(info.Workspace)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && !stat.IsDir()) {
 		info.WorkspaceMissing = true
