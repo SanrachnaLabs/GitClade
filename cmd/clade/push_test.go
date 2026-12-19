@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -43,7 +42,7 @@ func newPushRig(t *testing.T, env map[string]string) *pushRig {
 	t.Helper()
 	r := &pushRig{project: "apps/sales-dash"}
 	r.hooks = &engine.RemoteTestHooks{RemoteHooks: git.RemoteHooks{AllowFile: true, Observe: func(c *exec.Cmd) { r.commands = append(r.commands, c) }}}
-	r.root, r.run = projectCLIWith(t, r.hooks, env)
+	r.root, r.run = projectCLIWith(t, r.hooks, env, "")
 	cliFile(t, r.root, "templates/react/src/App.tsx", "template\n")
 	if code, _, stderr := r.run("create", "templates/react", "--adopt"); code != 0 {
 		t.Fatal(stderr)
@@ -208,11 +207,7 @@ func TestBuiltBinaryRefusesFileURLs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary")
 	}
-	goTool := filepath.Join(runtime.GOROOT(), "bin", "go")
-	binary := filepath.Join(t.TempDir(), "clade")
-	if out, err := exec.Command(goTool, "build", "-o", binary, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	binary := builtClade(t)
 	rig := newPushRig(t, nil)
 	before := plainGit(t, rig.remote, "for-each-ref")
 	for _, extra := range [][]string{

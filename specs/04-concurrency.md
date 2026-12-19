@@ -145,6 +145,22 @@ safe while commits are running because:
 - Geometric repack never deletes reachable objects and is designed to run
   alongside writers.
 - `--prune=now` is **forbidden** in all code paths.
+- **Empty `objects/xx` directories.** `repack -d` (through `prune-packed`) and
+  `prune` remove every empty fanout directory, and git offers no way to turn
+  that off. A writer that creates `objects/xx` for its first loose object can
+  lose it to that `rmdir` before it opens its temporary file; git retries its
+  `mkdir` only once, so the write fails with
+  `unable to create temporary file: No such file or directory`, or, on macOS,
+  `...: Invalid argument`. Writers don't take the maintenance lock, so `clade`
+  does not prevent this; it recovers. `Executor.Run` runs the git command
+  again, up to 10 times with a growing pause, when stderr has one of those two
+  messages and stdin is absent or can be rewound. That is safe because the
+  failure comes before anything of that object is written, loose objects are
+  content-addressed (writing one twice is harmless), and the index and refs
+  change only through lock files git has released when it exits. A git process
+  whose input is a stream (`unpack-objects` for a small push, 02 "Applying a
+  push") can't be run again; that push fails and the client retries it as any
+  push. `clade` never removes anything under `objects/` itself.
 - Soft-deleted branches stay reachable through `refs/clade/deleted/*`, so their
   objects are never pruned.
 

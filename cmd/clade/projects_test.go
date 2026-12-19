@@ -13,26 +13,27 @@ import (
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
 	"github.com/SanrachnaLabs/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/testutil"
 )
 
 func projectCLI(t *testing.T) (string, func(...string) (int, string, string)) {
 	t.Helper()
-	return projectCLIWith(t, nil, nil)
+	return projectCLIWith(t, nil, nil, "")
 }
 
 // projectCLIWith is projectCLI with test hooks for push, and extra environment
 // variables, such as CLADE_REMOTE_TOKEN.
-// testHelperDir is where clone finds git-remote-clade in tests; the test
-// binary is not it, so tests that clone set it to a build of clade.
-var testHelperDir string
-
-func projectCLIWith(t *testing.T, hooks *engine.RemoteTestHooks, extraEnv map[string]string) (string, func(...string) (int, string, string)) {
+func projectCLIWith(t *testing.T, hooks *engine.RemoteTestHooks, extraEnv map[string]string, helperDir string) (string, func(...string) (int, string, string)) {
 	t.Helper()
-	store, err := engine.Init(context.Background(), engine.Options{Root: t.TempDir()}, []string{"apps/**/", "templates/*/"})
+	src, err := cliFixture()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("init fixture: %v", err)
 	}
-	env := map[string]string{"CLADE_ROOT": store.Root, "CLADE_ACTOR": "agent:builder-7", "CLADE_SESSION": "sess_123"}
+	root := t.TempDir()
+	if err := testutil.CopyFixture(root, src); err != nil {
+		t.Fatalf("copy fixture: %v", err)
+	}
+	env := map[string]string{"CLADE_ROOT": root, "CLADE_ACTOR": "agent:builder-7", "CLADE_SESSION": "sess_123"}
 	for k, v := range extraEnv {
 		env[k] = v
 	}
@@ -41,11 +42,11 @@ func projectCLIWith(t *testing.T, hooks *engine.RemoteTestHooks, extraEnv map[st
 		a := newApp(&stdout, &stderr, func(key string) string { return env[key] })
 		a.now = func() time.Time { return time.Date(2026, 12, 10, 16, 2, 11, 0, time.UTC) }
 		a.remoteTest = hooks
-		a.helperDir = testHelperDir
+		a.helperDir = helperDir
 		code := a.run(context.Background(), args)
 		return code, stdout.String(), stderr.String()
 	}
-	return store.Root, run
+	return root, run
 }
 
 func golden(t *testing.T, name, value string) {
@@ -69,6 +70,7 @@ func golden(t *testing.T, name, value string) {
 }
 
 func TestProjectGoldenOutput(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	if err := os.MkdirAll(filepath.Join(root, "templates/react"), 0755); err != nil {
 		t.Fatal(err)
@@ -110,6 +112,7 @@ func TestProjectGoldenOutput(t *testing.T) {
 }
 
 func TestProjectListCLI(t *testing.T) {
+	t.Parallel()
 	_, run := projectCLI(t)
 	code, out, err := run("list")
 	if code != 0 || err != "" || out != "PROJECT                     HEAD          BRANCHES  UPDATED\n" {
@@ -146,6 +149,7 @@ func TestProjectListCLI(t *testing.T) {
 }
 
 func TestProjectCLIErrors(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	if code, _, err := run("create", "apps/existing"); code != 0 {
 		t.Fatal(err)
@@ -201,6 +205,7 @@ func TestProjectCLIErrors(t *testing.T) {
 }
 
 func TestProjectStagingCLI(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"symlink", "newline", "nested"} {
 		t.Run(kind, func(t *testing.T) {
 			root, run := projectCLI(t)

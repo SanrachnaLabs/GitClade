@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -40,7 +38,8 @@ func jsonLines(t *testing.T, out string) []map[string]any {
 // a golden file. It fails when a command in the table is not covered, so a
 // new command can't ship without JSON output.
 func TestJSONEveryCommand(t *testing.T) {
-	root, run := projectCLIWith(t, &engine.RemoteTestHooks{RemoteHooks: git.RemoteHooks{AllowFile: true}}, nil)
+	t.Parallel()
+	root, run := projectCLIWith(t, &engine.RemoteTestHooks{RemoteHooks: git.RemoteHooks{AllowFile: true}}, nil, filepath.Dir(builtClade(t)))
 	covered := map[string]bool{"help": true}
 	check := func(name string, wantCode int, args ...string) []map[string]any {
 		t.Helper()
@@ -177,10 +176,7 @@ func TestJSONEveryCommand(t *testing.T) {
 		t.Fatalf("export = %d, %q, %q", code, out, stderr)
 	}
 	covered["export"] = true
-	// The clone folder is outside the store, and clone needs git-remote-clade:
-	// build the binary and link it, then check the shape only.
-	testHelperDir = builtHelperDir(t)
-	defer func() { testHelperDir = "" }()
+	// The clone folder is outside the store, so check the shape only.
 	cloneDir := filepath.Join(t.TempDir(), "work")
 	code, out, stderr = run("--json", "clone", p, cloneDir)
 	if clone := jsonLines(t, out); code != 0 || stderr != "" || len(clone) != 1 || clone[0]["project"] != p || clone[0]["dir"] != cloneDir ||
@@ -288,6 +284,7 @@ func TestJSONEveryCommand(t *testing.T) {
 }
 
 func TestJSONErrors(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	p := "apps/sales-dash"
 	if code, _, stderr := run("create", p); code != 0 {
@@ -367,19 +364,4 @@ func TestJSONNotes(t *testing.T) {
 	if stderr.String() != "" {
 		t.Fatalf("quiet note = %q", stderr.String())
 	}
-}
-
-// builtHelperDir builds clade and puts a git-remote-clade link next to it.
-func builtHelperDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	binary := filepath.Join(dir, "clade")
-	build := exec.Command("go", "build", "-o", binary, ".")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build clade: %v\n%s", err, output)
-	}
-	if err := os.Symlink(binary, filepath.Join(dir, engine.HelperName)); err != nil {
-		t.Fatal(err)
-	}
-	return dir
 }

@@ -11,6 +11,7 @@ import (
 // use: branch, commit there, compare with main, merge, then a conflict that
 // is resolved and committed. Output is pinned by golden files.
 func TestBranchWorkflowCLI(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	p := "apps/sales-dash"
 	cliFile(t, root, p+"/src/App.tsx", "one\ntwo\nthree\n")
@@ -69,6 +70,7 @@ func TestBranchWorkflowCLI(t *testing.T) {
 }
 
 func TestMergeAbortCLI(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	p := "apps/abort"
 	cliFile(t, root, p+"/a.txt", "a\nb\nc\n")

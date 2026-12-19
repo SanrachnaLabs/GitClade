@@ -18,6 +18,7 @@ import (
 )
 
 func TestRestoreHistoryAndIgnoredFiles(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/restore", map[string]string{"src/file": "old\nkeep\n", ".gitignore": "local/\n"})
@@ -59,6 +60,7 @@ func TestRestoreHistoryAndIgnoredFiles(t *testing.T) {
 }
 
 func TestRestoreDiscardAndArchiveRecovery(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/discard", map[string]string{"file": "committed\n", "deleted": "keep\n"})
@@ -121,6 +123,7 @@ func TestRestoreDiscardAndArchiveRecovery(t *testing.T) {
 }
 
 func TestRestoreDryRunAndMissingWorkspace(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/deep/preview", map[string]string{"file": "old\n"})

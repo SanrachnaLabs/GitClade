@@ -52,7 +52,7 @@ func rolloutFixture(t *testing.T) (root string, run func(...string) (int, string
 	ok("commit", "apps/hr-portal", "-m", "Our vite config")
 	cliFile(t, root, "apps/sales-dash/own.txt", "own\n")
 	ok("commit", "apps/sales-dash", "-m", "Own file")
-	rawCommit(t, root, "apps/tiny-tool", "emancipate", "Emancipate from templates/react", "full redesign", "", "Clade-Emancipated-From: templates/react@main")
+	rawCommit(t, root, "apps/tiny-tool", "emancipate", "Emancipate from templates/react", "full redesign", "", time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC), "Clade-Emancipated-From: templates/react@main")
 	cliFile(t, root, "templates/react/vite.config.ts", "a\nTHEIRS\nc\n")
 	ok("commit", "templates/react", "-m", "Fix build output path for Vite 6")
 	// churn-board is brought up to date on its own, before the rollout.
@@ -69,6 +69,7 @@ var shaPattern = regexp.MustCompile(`\b[0-9a-f]{8}([0-9a-f]{4})?\b`)
 func maskSHAs(text string) string { return shaPattern.ReplaceAllString(text, "<SHA>") }
 
 func TestRolloutOutputAndExitCodes(t *testing.T) {
+	t.Parallel()
 	root, run := rolloutFixture(t)
 	mask := func(text string) string { return maskSHAs(strings.ReplaceAll(text, root, "<ROOT>")) }
 	step := func(name string, wantCode int, args ...string) (string, string) {
@@ -155,6 +156,7 @@ func TestRolloutOutputAndExitCodes(t *testing.T) {
 }
 
 func TestRolloutLeaveConflictsAndNothingToDo(t *testing.T) {
+	t.Parallel()
 	root, run := rolloutFixture(t)
 	if code, _, stderr := run("commit", "apps/old-crm", "-m", "Work"); code != 0 {
 		t.Fatal(stderr)
@@ -206,6 +208,7 @@ func TestRolloutLockedOnlyExitsThree(t *testing.T) {
 }
 
 func TestRolloutLimitPutsProblemsFirst(t *testing.T) {
+	t.Parallel()
 	_, run := rolloutFixture(t)
 	code, out, stderr := run("update", "--all-forks-of", "templates/react", "--limit", "2", "--jobs", "1")
 	lines := strings.Split(strings.TrimSpace(out), "\n")
@@ -228,6 +231,7 @@ var (
 )
 
 func TestRolloutJSON(t *testing.T) {
+	t.Parallel()
 	root, run := rolloutFixture(t)
 	mask := func(text string) string {
 		return recordPattern.ReplaceAllString(fullSHAPattern.ReplaceAllString(strings.ReplaceAll(text, root, "<ROOT>"), "<SHA>"), "/<TIME>.json")
@@ -288,6 +292,7 @@ func TestRolloutJSON(t *testing.T) {
 // A dry run of --recursive says a fork of a fork depends on its parent instead
 // of comparing it with the parent's head as it is now.
 func TestRolloutDryRunRecursiveShowsDependencies(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	ok := func(args ...string) {
 		t.Helper()
@@ -350,6 +355,7 @@ func sortedJSONLines(out string) string {
 }
 
 func TestRolloutUsageErrors(t *testing.T) {
+	t.Parallel()
 	_, run := rolloutFixture(t)
 	for _, tc := range []struct {
 		args []string
@@ -412,6 +418,7 @@ func TestRolloutHelp(t *testing.T) {
 }
 
 func TestRolloutManyForksSummaryPlural(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	cliFile(t, root, "templates/react/a.txt", "1\n")
 	if code, _, stderr := run("create", "templates/react", "--adopt", "-m", "T"); code != 0 {

@@ -19,6 +19,7 @@ func emancipateFixture(t *testing.T) (root string, run func(...string) (int, str
 }
 
 func TestEmancipateAndRejoinOutput(t *testing.T) {
+	t.Parallel()
 	root, run := emancipateFixture(t)
 	step := func(name string, wantCode int, args ...string) (string, string) {
 		t.Helper()
@@ -95,6 +96,7 @@ func TestEmancipateAndRejoinOutput(t *testing.T) {
 }
 
 func TestEmancipateAndRejoinErrors(t *testing.T) {
+	t.Parallel()
 	root, run := emancipateFixture(t)
 	// A template with no parent.
 	if code, out, stderr := run("emancipate", "templates/react", "-m", "x"); code != 1 || out != "" ||
@@ -140,6 +142,7 @@ func TestEmancipateAndRejoinErrors(t *testing.T) {
 }
 
 func TestEmancipateAndRejoinJSON(t *testing.T) {
+	t.Parallel()
 	_, run := emancipateFixture(t)
 	one := func(args ...string) map[string]any {
 		t.Helper()
@@ -186,6 +189,7 @@ func TestEmancipateAndRejoinJSON(t *testing.T) {
 }
 
 func TestInfoShowsOwnedPatterns(t *testing.T) {
+	t.Parallel()
 	root, run := emancipateFixture(t)
 	out := mustRun(t, run, "info", "apps/hr-portal")
 	if !strings.Contains(out, "owned (.clade-own):\n  src/theme.css\n") {
@@ -210,6 +214,7 @@ func TestInfoShowsOwnedPatterns(t *testing.T) {
 }
 
 func TestStatusWarnsAboutABadOwnFile(t *testing.T) {
+	t.Parallel()
 	root, run := emancipateFixture(t)
 	code, out, stderr := run("status", "apps/hr-portal")
 	if code != 0 || stderr != "" || !strings.Contains(out, "state: clean") {

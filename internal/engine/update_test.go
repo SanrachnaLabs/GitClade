@@ -54,6 +54,7 @@ func templateAndFork(t *testing.T, files map[string]string) (*Store, ProjectResu
 }
 
 func TestUpdateCleanKeepsOwnEditsAndAppliesTemplates(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "a1\na2\na3\n", "b.txt": "b1\nb2\nb3\n"})
 	ctx := context.Background()
 	lineageBefore := lineageOfT(t, s, "apps/hr-portal").Lineage
@@ -104,6 +105,7 @@ func TestUpdateCleanKeepsOwnEditsAndAppliesTemplates(t *testing.T) {
 }
 
 func TestUpdateConflictLifecycle(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"vite.config.ts": "a\nb\nc\n", "other.txt": "x\n"})
 	ctx := context.Background()
 	mine := edit(t, s, fork.Project, "My vite", map[string]string{"vite.config.ts": "a\nMINE\nc\n"})
@@ -206,6 +208,7 @@ func readStateJSON(t *testing.T, s *Store, project string) map[string]any {
 }
 
 func TestUpdateAbortRestores(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"f.txt": "1\n2\n3\n"})
 	ctx := context.Background()
 	mine := edit(t, s, fork.Project, "Mine", map[string]string{"f.txt": "1\nMINE\n3\n"})
@@ -241,6 +244,7 @@ func TestUpdateAbortRestores(t *testing.T) {
 }
 
 func TestUpdateOwnedPaths(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{
 		"src/theme.css": "t1\nt2\nt3\n", "src/config/a.json": "{}\n", "src/config/shared.json": "{\"v\":1}\n", "src/app.ts": "app1\napp2\napp3\n",
 		"public/logo.svg": "logo\n", "README.md": "readme\n",
@@ -287,6 +291,7 @@ func TestUpdateOwnedPaths(t *testing.T) {
 }
 
 func TestUpdateOwnedConflictIsDropped(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"theme.css": "1\n2\n3\n", "app.ts": "a\nb\nc\n"})
 	edit(t, s, fork.Project, "Own", map[string]string{".clade-own": "theme.css\n", "theme.css": "1\nMINE\n3\n", "app.ts": "a\nMINE\nc\n"})
 	edit(t, s, "templates/react", "Both change", map[string]string{"theme.css": "1\nTHEIRS\n3\n", "app.ts": "a\nTHEIRS\nc\n"})
@@ -304,6 +309,7 @@ func TestUpdateOwnedConflictIsDropped(t *testing.T) {
 }
 
 func TestUpdateOwnedModifyDeleteIsDropped(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"theme.css": "1\n2\n3\n"})
 	edit(t, s, fork.Project, "Own", map[string]string{".clade-own": "theme.css\n", "theme.css": "1\nMINE\n3\n"})
 	edit(t, s, "templates/react", "Delete", map[string]string{"theme.css": "\x00delete"})
@@ -314,6 +320,7 @@ func TestUpdateOwnedModifyDeleteIsDropped(t *testing.T) {
 }
 
 func TestUpdateOwnFileIsReadFromTheBranchHeadNotTheWorkspace(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"theme.css": "1\n", "app.ts": "a\n"})
 	edit(t, s, "templates/react", "Both", map[string]string{"theme.css": "2\n", "app.ts": "b\n"})
 	// An uncommitted .clade-own doesn't count; the workspace must be clean anyway.
@@ -328,6 +335,7 @@ func TestUpdateOwnFileIsReadFromTheBranchHeadNotTheWorkspace(t *testing.T) {
 }
 
 func TestUpdateInvalidOwnFile(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	edit(t, s, fork.Project, "Bad own file", map[string]string{".clade-own": "a.txt\nbroken[\n"})
 	edit(t, s, "templates/react", "Change", map[string]string{"a.txt": "2\n"})
@@ -349,6 +357,7 @@ func TestUpdateInvalidOwnFile(t *testing.T) {
 }
 
 func TestUpdateTakeUpstreamAndKeepOwnOnlyAffectTheirPaths(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{
 		"lock.json": "1\n2\n3\n", "a.txt": "1\n2\n3\n", "c.txt": "1\n2\n3\n", "mine-only.txt": "1\n", "tpl-only.txt": "1\n",
 		"src/x.ts": "1\n2\n3\n", "src/y.ts": "1\n2\n3\n", "src/keep.ts": "1\n2\n3\n",
@@ -392,6 +401,7 @@ func TestUpdateTakeUpstreamAndKeepOwnOnlyAffectTheirPaths(t *testing.T) {
 }
 
 func TestUpdateTakeUpstreamAlsoDiscardsAnUnconflictedForkEdit(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n", "gone.txt": "g\n"})
 	edit(t, s, fork.Project, "Mine", map[string]string{"a.txt": "mine\n", "extra.txt": "extra\n"})
 	edit(t, s, "templates/react", "Theirs", map[string]string{"gone.txt": "\x00delete", "other.txt": "o\n"})
@@ -408,6 +418,7 @@ func TestUpdateTakeUpstreamAlsoDiscardsAnUnconflictedForkEdit(t *testing.T) {
 }
 
 func TestUpdateNamedPathBeatsOwnedAndLongerNameWins(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"theme.css": "1\n", "pkg/a.txt": "1\n", "pkg/b.txt": "1\n"})
 	edit(t, s, fork.Project, "Own", map[string]string{".clade-own": "theme.css\n"})
 	edit(t, s, "templates/react", "Change", map[string]string{"theme.css": "2\n", "pkg/a.txt": "2\n", "pkg/b.txt": "2\n"})
@@ -418,6 +429,7 @@ func TestUpdateNamedPathBeatsOwnedAndLongerNameWins(t *testing.T) {
 }
 
 func TestUpdatePathArgumentErrors(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n", "src/x.ts": "1\n"})
 	edit(t, s, "templates/react", "Change", map[string]string{"a.txt": "2\n"})
 	head := mainHead(t, s, fork.Project)
@@ -451,6 +463,7 @@ func TestUpdatePathArgumentErrors(t *testing.T) {
 }
 
 func TestUpdateSkip(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	ctx := context.Background()
 	mine := edit(t, s, fork.Project, "Mine", map[string]string{"a.txt": "mine\n"})
@@ -528,6 +541,7 @@ func TestUpdateSkip(t *testing.T) {
 }
 
 func TestUpdateSkipWithMergeInProgress(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n2\n3\n"})
 	edit(t, s, fork.Project, "Mine", map[string]string{"a.txt": "1\nMINE\n3\n"})
 	edit(t, s, "templates/react", "Theirs", map[string]string{"a.txt": "1\nTHEIRS\n3\n"})
@@ -539,6 +553,7 @@ func TestUpdateSkipWithMergeInProgress(t *testing.T) {
 }
 
 func TestSecondUpdateMergesOnlyNewTemplateCommits(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	edit(t, s, "templates/react", "First fix", map[string]string{"a.txt": "2\n"})
 	first := doUpdate(t, s, fork.Project, UpdateOptions{})
@@ -560,6 +575,7 @@ func TestSecondUpdateMergesOnlyNewTemplateCommits(t *testing.T) {
 }
 
 func TestUpdateListsAtMostTenChanges(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "0\n"})
 	for i := 1; i <= 13; i++ {
 		edit(t, s, "templates/react", fmt.Sprintf("Change %d", i), map[string]string{"a.txt": fmt.Sprintf("%d\n", i)})
@@ -572,6 +588,7 @@ func TestUpdateListsAtMostTenChanges(t *testing.T) {
 }
 
 func TestUpdateOfGrandchildTakesItsOwnParentsHead(t *testing.T) {
+	t.Parallel()
 	s, _, child := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	grand := forkOf(t, s, child.Project, "apps/grandchild")
 	edit(t, s, "templates/react", "Template change", map[string]string{"t.txt": "t\n"})
@@ -596,6 +613,7 @@ func TestUpdateOfGrandchildTakesItsOwnParentsHead(t *testing.T) {
 }
 
 func TestUpdateWithoutUpstream(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "apps/standalone", map[string]string{"a.txt": "1\n"})
 	head := mainHead(t, s, "apps/standalone")
@@ -614,6 +632,7 @@ func TestUpdateWithoutUpstream(t *testing.T) {
 }
 
 func TestUpdateOfEmancipatedProject(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	edit(t, s, "templates/react", "Change", map[string]string{"a.txt": "2\n"})
 	commit := emancipateCommit(t, s, fork.Project, "full redesign")
@@ -639,6 +658,7 @@ func TestUpdateOfEmancipatedProject(t *testing.T) {
 }
 
 func TestUpdateRevision(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "0\n"})
 	ctx := context.Background()
 	first := edit(t, s, "templates/react", "One", map[string]string{"a.txt": "1\n"})
@@ -672,6 +692,7 @@ func TestUpdateRevision(t *testing.T) {
 }
 
 func TestUpdateDryRunChangesNothing(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n", "b.txt": "1\n"})
 	mine := edit(t, s, fork.Project, "Mine", map[string]string{"own.txt": "own\n"})
 	edit(t, s, "templates/react", "Theirs", map[string]string{"a.txt": "2\n"})
@@ -696,6 +717,7 @@ func TestUpdateDryRunChangesNothing(t *testing.T) {
 }
 
 func TestUpdateExpectedHeadAndDirtyWorkspace(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	ctx := context.Background()
 	edit(t, s, "templates/react", "Theirs", map[string]string{"a.txt": "2\n"})
@@ -728,6 +750,7 @@ func TestUpdateExpectedHeadAndDirtyWorkspace(t *testing.T) {
 }
 
 func TestUpdateABranchUsesMainsUpstream(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n", "b.txt": "1\n"})
 	ctx := context.Background()
 	branch := createBranch(t, s, fork.Project, "feature", "")
@@ -785,6 +808,7 @@ func wantMergeInProgressMessage(t *testing.T, s *Store, project, branch string) 
 }
 
 func TestUpdateRefusesIgnoredFilesInTheWay(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	edit(t, s, fork.Project, "Ignore secrets", map[string]string{".gitignore": "secret.txt\n"})
 	putFile(t, filepath.Join(fork.Workspace, "secret.txt"), "local only\n")
@@ -801,6 +825,7 @@ func TestUpdateRefusesIgnoredFilesInTheWay(t *testing.T) {
 }
 
 func TestUpdateWhenTheUpstreamIsGone(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	if _, err := s.Delete(context.Background(), projectOptions(), "templates/react", DeleteOptions{Confirm: "templates/react"}); err != nil {
 		t.Fatal(err)
@@ -813,6 +838,7 @@ func TestUpdateWhenTheUpstreamIsGone(t *testing.T) {
 }
 
 func TestUpdateWalkLineageStillStopsAtTheForkCommit(t *testing.T) {
+	t.Parallel()
 	// An update merges the template's history, including the template's own
 	// fork commit if it has one, into the project's second parent. The walk
 	// follows first parents, so it never reads that.
@@ -858,6 +884,7 @@ func settle(t *testing.T, s *Store, project string, in UpdateOptions) MergeResul
 }
 
 func TestUpdateSettlesNamedPathsInPlace(t *testing.T) {
+	t.Parallel()
 	s, fork, tplHead := conflictedLockAndVite(t)
 	ctx := context.Background()
 	headBefore := branchHead(t, s, fork.Project, MainBranch)
@@ -929,6 +956,7 @@ func TestUpdateSettlesNamedPathsInPlace(t *testing.T) {
 }
 
 func TestUpdateSettleKeepOwnAndUnconflictedPaths(t *testing.T) {
+	t.Parallel()
 	s, fork, _ := conflictedLockAndVite(t)
 	// vite: keep ours. other.txt merged cleanly (both edits), now take the upstream's
 	// whole file; gone.txt, deleted upstream, is already gone and reports nothing;
@@ -959,6 +987,7 @@ func TestUpdateSettleKeepOwnAndUnconflictedPaths(t *testing.T) {
 }
 
 func TestUpdateSettleAFolderAndErrors(t *testing.T) {
+	t.Parallel()
 	s, fork, _ := conflictedLockAndVite(t)
 	putFile(t, filepath.Join(fork.Workspace, "src/x.ts"), "uncommitted\n")
 	ctx := context.Background()
@@ -994,6 +1023,7 @@ func TestUpdateSettleAFolderAndErrors(t *testing.T) {
 }
 
 func TestUpdateSettleRevision(t *testing.T) {
+	t.Parallel()
 	s, fork, tplHead := conflictedLockAndVite(t)
 	ctx := context.Background()
 	// The upstream moves on after the update started.
@@ -1020,6 +1050,7 @@ func TestUpdateSettleRevision(t *testing.T) {
 }
 
 func TestUpdateSettleIsRefusedDuringAPlainMerge(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n2\n3\n"})
 	ctx := context.Background()
 	edit(t, s, "templates/react", "Theirs", map[string]string{"a.txt": "1\nTHEIRS\n3\n"})
@@ -1039,6 +1070,7 @@ func TestUpdateSettleIsRefusedDuringAPlainMerge(t *testing.T) {
 }
 
 func TestUpdateSettleOnABranch(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"go.sum": "1\n2\n3\n"})
 	ctx := context.Background()
 	branch := createBranch(t, s, fork.Project, "feature", "")

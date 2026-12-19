@@ -15,6 +15,7 @@ import (
 )
 
 func TestReadGoldenOutputs(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	cliFile(t, root, "templates/react/src/App.tsx", "old\nkeep\n")
 	cliFile(t, root, "templates/react/doc", "documentation\n")
@@ -101,6 +102,7 @@ func TestReadGoldenOutputs(t *testing.T) {
 }
 
 func TestReadCLIPagingAndQuiet(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	p := "apps/pages"
 	cliFile(t, root, p+"/src/a", "one\n")
@@ -163,6 +165,7 @@ func TestReadCLIPagingAndQuiet(t *testing.T) {
 }
 
 func TestDiffTruncationCLI(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	p := "apps/budget-cli"
 	if code, _, stderr := run("create", p); code != 0 {
@@ -249,6 +252,7 @@ func TestReadCLIValidationAndLocks(t *testing.T) {
 }
 
 func TestLogOrdinaryAndRestoreFull(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	if code, _, stderr := run("create", "apps/ordinary"); code != 0 {
 		t.Fatal(stderr)
@@ -292,6 +296,7 @@ func TestLogOrdinaryAndRestoreFull(t *testing.T) {
 }
 
 func TestCatUTF8CLINote(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	cliFile(t, root, "apps/utf8/text", "a€日z")
 	if code, _, stderr := run("create", "apps/utf8", "--adopt"); code != 0 {
@@ -308,6 +313,7 @@ func TestCatUTF8CLINote(t *testing.T) {
 }
 
 func TestLeadingDashDirectoryHintsAndPaging(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	cliFile(t, root, "apps/dash/-dir/a", "a")
 	cliFile(t, root, "apps/dash/-dir/b", "b")
@@ -335,6 +341,7 @@ func TestLeadingDashDirectoryHintsAndPaging(t *testing.T) {
 }
 
 func TestLogShortensOnlyTheOneLineSubject(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	p := "apps/long-subject"
 	cliFile(t, root, p+"/a.txt", "a\n")

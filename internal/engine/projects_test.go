@@ -16,6 +16,7 @@ import (
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
 	"github.com/SanrachnaLabs/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/testutil"
 	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
@@ -23,9 +24,37 @@ func projectOptions() Options {
 	return Options{Actor: Actor{Kind: "agent", ID: "builder-7"}, Session: "sess_123", LockTimeout: 30 * time.Second, Now: func() time.Time { return time.Date(2026, 12, 10, 16, 2, 11, 0, time.UTC) }}
 }
 
+var projectFixtureDir string
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if projectFixtureDir != "" {
+		_ = os.RemoveAll(projectFixtureDir)
+	}
+	os.Exit(code)
+}
+
+var projectFixture = sync.OnceValues(func() (string, error) {
+	root, err := os.MkdirTemp("", "clade-project-fixture-")
+	if err != nil {
+		return "", err
+	}
+	projectFixtureDir = root
+	_, err = Init(context.Background(), Options{Root: root}, []string{"apps/**/", "templates/*/", "f1/**/"})
+	return root, err
+})
+
 func projectStore(t *testing.T) *Store {
 	t.Helper()
-	return initStore(t, t.TempDir(), []string{"apps/**/", "templates/*/", "f1/**/"})
+	src, err := projectFixture()
+	if err != nil {
+		t.Fatalf("init fixture: %v", err)
+	}
+	root := t.TempDir()
+	if err := testutil.CopyFixture(root, src); err != nil {
+		t.Fatalf("copy fixture: %v", err)
+	}
+	return storeAt(root)
 }
 
 func putFile(t *testing.T, path, content string) {
@@ -176,6 +205,7 @@ func TestCreateErrors(t *testing.T) {
 }
 
 func TestStagingErrorsPreserveAdoptedFiles(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"nested unborn", "nested committed", "symlink", "large", "newline", "tab", "count"} {
 		t.Run(kind, func(t *testing.T) {
 			s := projectStore(t)
@@ -275,6 +305,7 @@ func TestIndexRecoveryAndIgnoredRepositories(t *testing.T) {
 }
 
 func TestForkRevisionsAndOrigin(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	source := createProject(t, s, "templates/react", map[string]string{"data": "initial"})
