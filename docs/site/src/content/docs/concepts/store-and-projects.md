@@ -7,17 +7,17 @@ description: How one bare Git repository holds many projects, where their folder
 
 A **store** is one directory, the store root. Everything GitClade needs lives under it: one bare Git repository, some internal state, and a plain folder for every app.
 
-```text
+```text wrap title="Store layout"
 /srv/clade/
-├── .cladeprojects          ← which folders may be apps
-├── apps/sales-dash/        ← an app: plain files, no .git folder
-├── apps/hr-portal/         ← another app
-├── templates/react/        ← a template is just an app you can fork from
+├── .cladeprojects      ← allowed project paths
+├── apps/sales-dash/    ← plain files, no .git
+├── apps/hr-portal/     ← another app
+├── templates/react/    ← an app you can fork
 └── .store/
-    ├── repo.git/           ← one bare git repo holding every app's history
-    ├── branches/           ← workspaces of non-main branches
-    ├── ignore              ← store-wide ignore rules
-    └── …                   ← indexes, locks, merge state, trash, caches
+    ├── repo.git/       ← all project histories
+    ├── branches/       ← non-main workspaces
+    ├── ignore          ← shared ignore rules
+    └── …               ← indexes, locks, caches
 ```
 
 Point `clade` at a store with `--root <dir>` or `CLADE_ROOT`. `clade init` creates a new one. The root must be absent or an empty directory.

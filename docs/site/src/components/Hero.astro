@@ -1,0 +1,17 @@
+---
+import Hero from '@astrojs/starlight/components/Hero.astro';
+---
+{Astro.locals.starlightRoute.entry.data.title !== 'GitClade' ? <Hero /> : (
+  <section class="intro">
+    <div>
+      <div class="eyebrow">GitClade documentation</div>
+      <h1 id="_top">One Git repo.<br/><span>Many histories.</span></h1>
+      <p>Manage a family of apps with <strong>clade</strong>. Each app gets its own folder, branches and commits. Git stores identical files just once.</p>
+      <div class="actions">
+        <a href="/start/quick-start/">Quick start <span aria-hidden="true">→</span></a>
+        <a href="/start/install/">Install clade</a>
+      </div>
+    </div>
+    <img src="/clade.svg" alt="Three independent apps connected to a shared Git store" width="480" height="340"/>
+  </section>
+)}

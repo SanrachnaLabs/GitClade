@@ -32,4 +32,9 @@ in `astro.config.mjs`.
 - Quote a frontmatter `description` that contains `: `.
 - Command output shown in the docs comes from real runs. Flags come from `clade help <command>`. Keep them in step with the specs in `specs/` and the code.
 
-Run `python3 scripts/check-links.py` after every change.
+Run `python3 scripts/check-links.py` after every change. Run `npm run build`
+to verify the generated site when the dependencies are installed.
+
+The site includes a [source build and contributor guide](src/content/docs/project/contributing.md),
+an [architecture overview](src/content/docs/project/architecture.md), and
+[known issues from the repository review](src/content/docs/project/known-issues.md).

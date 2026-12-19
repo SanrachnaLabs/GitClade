@@ -1,0 +1,15 @@
+---
+import PageTitle from '@astrojs/starlight/components/PageTitle.astro';
+const { entry } = Astro.locals.starlightRoute;
+const sections: Record<string, string> = {
+  start: 'Start here', concepts: 'Concepts', guides: 'Guides', reference: 'Reference', project: 'Project'
+};
+const section = sections[entry.id.split('/')[0]];
+---
+{section ? (
+  <div class="chapter">
+    <div class="eyebrow"><a href="/">Docs</a> / {section}</div>
+    <PageTitle />
+    <p>{entry.data.description}</p>
+  </div>
+) : <PageTitle />}

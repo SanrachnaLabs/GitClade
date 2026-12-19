@@ -53,7 +53,7 @@ It:
 - removes rollout records older than 90 days,
 - rewrites missing or wrong lineage caches.
 
-Soft-deleted history stays reachable, so it is never pruned. `maintain` fails at once with `LOCKED` (exit 3) if another run holds the maintenance lock. Snapshot eviction shares a separate lock with snapshot writes.
+Soft-deleted history stays reachable, so it is never pruned. Copy ignored files you need before deleting a branch because [trash cleanup can remove an old workspace immediately](/project/known-issues/#export-trash-and-clones). `maintain` fails at once with `LOCKED` (exit 3) if another run holds the maintenance lock. Snapshot eviction shares a separate lock with snapshot writes.
 
 ### Automatic repacking
 

@@ -28,9 +28,9 @@ exported apps/sales-dash@main (7fd51b73d17142f6124d2fc670bec2568025d0f8) to /dep
 128 files, 1.4 MiB
 ```
 
-The summary names the commit in full, so a deploy can record it.
+The summary names the commit in full, so a deploy can record it. Use a dedicated output directory because [export cleanup can remove unrelated siblings](/project/known-issues/#export-trash-and-clones).
 
-- **Never overwrites.** An existing target that is not an empty folder (dir) or that exists at all (tar, tgz) is `EXPORT_TARGET_EXISTS`.
+- **Destination checks.** Directory exports require a new or empty target. Archive exports require a new target. An incompatible target gives `EXPORT_TARGET_EXISTS`.
 - **Outside the store root.** A path equal to the root or inside it is `INVALID_ARGUMENT`.
 - **Atomic.** A folder export appears all at once: it is written next to the target and renamed into place.
 - Needs **no lock and no actor**, so it is safe while agents commit.

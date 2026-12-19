@@ -55,6 +55,8 @@ These are written down so they are not lost. None is scheduled, and each needs i
 
 ## Known limitations today
 
+See [known issues](/project/known-issues/) for open findings from the repository review.
+
 - **Commits to one busy app can wait unevenly.** Waiting commands retry a lock rather than queue, so under heavy load on a single app an unlucky commit can wait several seconds.
 - **Example env files are ignored.** The default `.env.*` rule also skips files like `.env.local.example`. Only `.env.example` is let through. Add `!.env.local.example` to `.store/ignore` to keep one.
 - **Most testing so far was on macOS.** Linux should work. Windows is not supported (use WSL2).

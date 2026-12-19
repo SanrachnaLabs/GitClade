@@ -8,9 +8,15 @@ export default defineConfig({
 	// once it is decided where the docs are hosted. Without `site`, the build
 	// works but produces no sitemap and no absolute canonical URLs.
 	// site: 'https://docs.example.com',
+	devToolbar: { enabled: false },
 	integrations: [
 		starlight({
 			title: 'GitClade',
+			customCss: ['./src/styles/docs.css'],
+			components: {
+				PageTitle: './src/components/PageTitle.astro',
+				Hero: './src/components/Hero.astro',
+			},
 			description:
 				'Documentation for GitClade and its command-line tool, clade: many small apps, one Git repository, independent histories.',
 			favicon: '/favicon.svg',
@@ -83,6 +89,9 @@ export default defineConfig({
 						{ label: 'Roadmap', slug: 'project/roadmap' },
 						{ label: 'FAQ', slug: 'project/faq' },
 						{ label: 'How it is tested', slug: 'project/testing' },
+						{ label: 'Repository architecture', slug: 'project/architecture' },
+						{ label: 'Build and contribute', slug: 'project/contributing' },
+						{ label: 'Known issues', slug: 'project/known-issues' },
 					],
 				},
 			],

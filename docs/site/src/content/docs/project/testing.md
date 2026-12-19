@@ -59,7 +59,7 @@ For `clade serve`, tests build each cross-project attack twice (a tree entry, a 
 
 ## Crash tests
 
-The binary is built with a fault-injection tag. An environment variable names an injection point, and the process kills itself there. After each kill: every ref is either its old or its new value, `verify` reports only the issue kinds predicted for that step, the documented recovery command brings the project back to clean, and a leftover index lock does not block the next command. Every row of the write-ordering table is covered, plus `SIGINT` during each write: every ref unchanged, no lock left held.
+Integration tests interrupt real CLI processes and check that a ref is either at its prior value or at the committed result. Engine tests also inject failures around selected workspace and ref operations. The [known issues](/project/known-issues/) page records recovery gaps identified in review.
 
 ## Git-native view
 
@@ -102,4 +102,4 @@ Each commit runs 7 short git processes, so with dozens of agents at once the lim
 
 ## What is not covered
 
-Most testing so far ran on macOS. Linux CI exists in the pipeline and its first run is the next milestone. Marker-file patterns are specified but not built, so they have no tests.
+The CI workflow runs on macOS and Linux. Marker-file project patterns are outside the current implementation.

@@ -9,6 +9,8 @@ A store lives on one machine's disk. An agent in a container or a remote sandbox
 `clade serve` is built (roadmap spec 31) and documented here from its spec. Plain `git clone https://…` without the `clade` binary is **not** supported, and the `clade` CLI itself does not talk to a server: `forks`, `update`, `stats` and the like run where the store is.
 :::
 
+See the [known push issues](/project/known-issues/#pushes) before enabling writes.
+
 ## On the machine with the store
 
 Issue a token. It is printed once, alone on stdout. Only its hash is stored, in `.store/serve/tokens.json`.
@@ -78,9 +80,9 @@ The **actor comes from the token**, never from the client. The reflog, `clade lo
 1. The server unpacks the push into a private **quarantine** folder, with the store's objects only as a read-only alternate. Nothing is written to the store yet.
 2. Every object the new commits need that the project does not already have must be **in the pack itself**. If a tree or a commit points at an object by name that the client did not send, the push is `CROSS_PROJECT_HISTORY`.
 3. **No oracle.** An object that another app has and one that exists nowhere get the byte-identical answer, so a push can not be used to probe the store for another app's content.
-4. Only then do the local-push checks run, and only the accepted refs' objects move into the store.
+4. The server runs the content checks before copying objects into the store. It checks the destination branch and workspace again under the branch locks before updating the ref. A refusal at that later stage can leave unreferenced objects.
 
-A refused push leaves nothing behind. **Fetches** can not read another app's objects either: a requested commit must be reachable from the project's refs or its upstream, and anything else gets the same `INVALID_ARGUMENT` whether or not it exists.
+**Fetches** are scoped to the project and its upstream: a requested commit must be reachable from the project's refs or its upstream, and anything else gets the same `INVALID_ARGUMENT` whether or not it exists.
 
 ## Transport and TLS
 

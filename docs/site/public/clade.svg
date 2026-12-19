@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 340" fill="none">
+ <defs>
+  <pattern id="dots" width="20" height="12" patternUnits="userSpaceOnUse"><path stroke="#579a91" stroke-width="2" stroke-linecap="round" d="M1 1h0m10 6h0"/></pattern>
+  <radialGradient id="fade"><stop offset=".55" stop-color="white"/><stop offset="1"/></radialGradient>
+  <mask id="grid"><ellipse cx="240" cy="170" rx="240" ry="170" fill="url(#fade)"/></mask>
+  <g id="tile" stroke="#103a38" stroke-width="2.5" stroke-linejoin="round">
+   <path fill="#194543" d="M-56 0v14l56 32 56-32V0"/>
+   <path fill="currentColor" d="M0 32v14l56-32V0"/>
+   <path fill="currentColor" d="M0-32 56 0 0 32-56 0Z"/>
+   <path stroke="#fff" opacity=".65" d="M-49 0 0 28 49 0"/>
+   <path stroke="#89ffe1" d="M-42 14l12 7"/>
+  </g>
+  <g id="app">
+   <use href="#tile"/>
+   <g stroke="#113735" stroke-width="4" stroke-linecap="round" transform="matrix(.9 .52 -.9 .52 0 0)"><path d="m-11-6-7 7 7 7M11-6l7 7-7 7M4-12l-8 24"/></g>
+  </g>
+ </defs>
+ <path fill="url(#dots)" mask="url(#grid)" opacity=".48" d="M0 0h480v340H0z"/>
+ <g stroke="#14aa89" stroke-width="4" stroke-linejoin="round">
+  <path d="M240 245v-66L84 90V60M240 179l156-89V60M240 179V48"/>
+  <g fill="#edfff8">
+   <circle cx="240" cy="179" r="9"/><circle cx="240" cy="118" r="6"/>
+   <circle cx="155" cy="131" r="6"/><circle cx="325" cy="131" r="6"/>
+  </g>
+ </g>
+ <use href="#app" x="84" y="58" color="#ffc67d"/>
+ <use href="#app" x="240" y="46" color="#77eec4"/>
+ <use href="#app" x="396" y="58" color="#b8acff"/>
+ <g transform="translate(240 238) scale(1.35)">
+  <use href="#tile" y="30" color="#14b594"/>
+  <use href="#tile" y="15" color="#3edcad"/>
+  <use href="#tile" color="#99ffdb"/>
+  <g transform="matrix(.9 .52 -.9 .52 0 0)" stroke="#103a38" stroke-width="4" fill="#99ffdb">
+   <path d="M-13-12V14M-13 4Q13 4 13-11"/>
+   <circle cx="-13" cy="-13" r="5"/><circle cx="-13" cy="15" r="5"/><circle cx="13" cy="-13" r="5"/>
+  </g>
+ </g>
+</svg>
