@@ -18,6 +18,8 @@ import (
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/serveproto"
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 // Name is what the binary is called when it is the helper.
@@ -50,6 +52,9 @@ type helper struct {
 	changed  bool
 	progress bool
 	verbose  int
+	// remote is set when the URL names a server (clade::https://host/project)
+	// instead of a project of a local store.
+	remote *remoteSession
 }
 
 // Run serves one git session. args are git's: the remote's name, then its URL.
@@ -87,7 +92,19 @@ func (h *helper) autoMaintain() {
 
 func (h *helper) serve(url string) error {
 	project := strings.TrimPrefix(url, engine.RemoteScheme)
-	h.project = strings.TrimSuffix(project, "/")
+	if serveproto.IsServerURL(project) {
+		target, err := serveproto.Parse(project)
+		if err != nil {
+			return err
+		}
+		h.remote = &remoteSession{target: target}
+		h.project = target.Project
+		if err := validate.ProjectID(h.project); err != nil {
+			return err
+		}
+	} else {
+		h.project = strings.TrimSuffix(project, "/")
+	}
 	reader := bufio.NewReader(h.In)
 	for {
 		line, err := reader.ReadString('\n')
@@ -107,15 +124,27 @@ func (h *helper) serve(url string) error {
 		case "option":
 			h.reply(h.option(rest) + "\n")
 		case "list":
-			if err := h.list(); err != nil {
+			listing := h.list
+			if h.remote != nil {
+				listing = h.remoteList
+			}
+			if err := listing(); err != nil {
 				return err
 			}
 		case "fetch":
-			if err := h.fetch(reader, rest); err != nil {
+			fetch := h.fetch
+			if h.remote != nil {
+				fetch = h.remoteFetch
+			}
+			if err := fetch(reader, rest); err != nil {
 				return err
 			}
 		case "push":
-			if err := h.push(reader, rest); err != nil {
+			push := h.push
+			if h.remote != nil {
+				push = h.remotePush
+			}
+			if err := push(reader, rest); err != nil {
 				return err
 			}
 		default:
@@ -264,8 +293,10 @@ func (h *helper) list() error {
 	return nil
 }
 
-// readBatch reads the lines of one command batch, up to the blank line.
-func readBatch(reader *bufio.Reader, first string) ([]string, error) {
+// readBatch reads the lines of one command batch ("fetch <sha> <ref>" or
+// "push <refspec>" lines, up to the blank line). first is the first line
+// without its command; the others are returned without it as well.
+func readBatch(reader *bufio.Reader, first, command string) ([]string, error) {
 	lines := []string{first}
 	for {
 		line, err := reader.ReadString('\n')
@@ -273,7 +304,7 @@ func readBatch(reader *bufio.Reader, first string) ([]string, error) {
 		if line == "" {
 			return lines, nil
 		}
-		lines = append(lines, line)
+		lines = append(lines, strings.TrimPrefix(line, command+" "))
 		if err != nil {
 			return lines, nil
 		}
@@ -281,7 +312,7 @@ func readBatch(reader *bufio.Reader, first string) ([]string, error) {
 }
 
 func (h *helper) fetch(reader *bufio.Reader, first string) error {
-	lines, err := readBatch(reader, first)
+	lines, err := readBatch(reader, first, "fetch")
 	if err != nil {
 		return err
 	}
@@ -304,7 +335,7 @@ func (h *helper) fetch(reader *bufio.Reader, first string) error {
 }
 
 func (h *helper) push(reader *bufio.Reader, first string) error {
-	lines, err := readBatch(reader, first)
+	lines, err := readBatch(reader, first, "push")
 	if err != nil {
 		return err
 	}

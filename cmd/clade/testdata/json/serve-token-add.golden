@@ -1,0 +1,1 @@
+{"schema":1,"id":"ci","actor":"system:ci","projects":["apps/*"],"write":false,"expires":"2999-01-01T00:00:00Z","token":"<TOKEN>"}

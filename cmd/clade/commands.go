@@ -67,6 +67,10 @@ type commandFlags struct {
 	only                          stringList
 	jobs                          int
 	leaveConflicts                bool
+	// serve (roadmap spec 31)
+	listen, tlsCert, tlsKey, maxBody, expires string
+	maxConcurrent                             int
+	readOnly                                  bool
 	// set names the flags that were given on the command line.
 	set map[string]bool
 }
@@ -208,7 +212,7 @@ export-ignore and export-subst attributes are not applied.`,
 		},
 		{
 			name: "clone", summary: "Make an ordinary git clone of a project, to work in with plain git.",
-			usage: "clade clone <project> <dir> [-b <branch>]", minArgs: 2, maxArgs: 2,
+			usage: "clade clone <project|clade+https://host:port/project> <dir> [-b <branch>]", minArgs: 2, maxArgs: 2,
 			description: `Make <dir> a git repository of a project, for tools and agents that work
 with plain git: git status, git diff, git commit, git push all work in it.
 <dir> must not exist, or be an empty folder, and must not be inside the store.
@@ -230,8 +234,18 @@ agent:<your-id> before committing.
 
 Reading needs no actor and takes no lock. Pushes are what a push is: only
 branches, no forced pushes, no tags; see "Working with plain git" in the
-README for the rules and their hints.`,
-			examples: []string{"clade clone apps/sales-dash ~/work/sales-dash", "clade --actor agent:fixer clone apps/sales-dash /tmp/fix -b region-filter"},
+README for the rules and their hints.
+
+For a machine without the store, give the address of a clade serve instead
+of a project: clade+https://host:port/<project> (clade+http:// only for a
+loopback address). The clone then holds its own copy of the objects, needs no
+store and no --root, and its origin is clade::https://host:port/<project>.
+The token comes from CLADE_TOKEN, is never written to the clone, and has to be
+set for every later git fetch and git push. CLADE_CA_FILE names a PEM file of
+the certificate authorities to trust instead of the system's. user.name is
+the actor of the token unless --actor or CLADE_ACTOR says otherwise (a push is
+recorded as the token's actor either way).`,
+			examples: []string{"clade clone apps/sales-dash ~/work/sales-dash", "clade --actor agent:fixer clone apps/sales-dash /tmp/fix -b region-filter", "CLADE_TOKEN=… clade clone clade+https://clade.internal:8417/apps/sales-dash ~/work/sales-dash"},
 		},
 		{
 			name: "ref", summary: "Print the git ref of a branch, or the store's git directory.",
@@ -666,6 +680,66 @@ Takes no lock and needs no actor.`,
 			examples: []string{"clade changes", "clade changes --since 8f2c0d1e9a7b4c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5", "clade changes --since $CURSOR --project 'apps/*' --wait 30s", "clade changes --since $CURSOR --all-branches --limit 100 --json"},
 		},
 		{
+			name: "serve", summary: "Serve the store over HTTPS, so remote agents can clone and push.",
+			usage: "clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]\n            [--max-body <size>] [--max-concurrent <n>]", minArgs: 0, maxArgs: 0,
+			requiredFlags: []string{"listen"},
+			description: `Run in the foreground and answer the API of git-remote-clade (clone, fetch
+and push of projects) for clients that can't read the store's disk. Every
+operation is the same engine code as the CLI, with the same locks; the server
+keeps no state beyond open connections.
+
+TLS is required unless --listen is a loopback address (127.0.0.0/8, ::1 or
+localhost); behind a TLS proxy, listen on loopback. Clients authenticate with a
+token from "clade serve token add", sent as Authorization: Bearer. A token acts
+as one actor, sees only the projects it was issued for (a project it can't see
+doesn't exist: PROJECT_NOT_FOUND), and may be read-only. Removing a token takes
+effect on the next request.
+
+One JSON line per request goes to stderr: time, token id, actor, project,
+operation, result code and duration; tokens are never logged. --max-body (default
+512MiB) bounds a push, --max-concurrent (default 32) the requests in flight
+(more get SERVER_BUSY, which is retryable), and a request may take 10 minutes.
+On SIGTERM the server stops accepting connections, lets running requests finish
+for up to 30 seconds, and exits 0.
+
+Clients: export CLADE_TOKEN=<token>; clade clone clade+https://host:port/<project> <dir>.`,
+			examples: []string{"clade --root /srv/clade serve --listen 127.0.0.1:8417", "clade --root /srv/clade serve --listen 0.0.0.0:8417 --tls-cert cert.pem --tls-key key.pem --max-body 1GiB"},
+		},
+		{
+			name: "serve token add", summary: "Issue a token for clade serve; it is printed once.",
+			usage: "clade serve token add <id> --actor <kind>:<id> --project <pattern>...\n                       [--read-only] [--expires <time>]", minArgs: 1, maxArgs: 1, actor: true,
+			requiredFlags: []string{"project"},
+			description: `Make a token for a client of clade serve and print it, alone, on stdout. Only
+its SHA-256 is stored, in .store/serve/tokens.json (mode 0600): the secret can't
+be shown again, so keep it in the client's CLADE_TOKEN.
+
+--actor is who the token acts as: every push made with it is recorded in the
+reflog and in changes as this actor (commits pushed must still carry a valid
+actor as their author). --project is a gitignore-style pattern of the
+projects the token may see, such as 'apps/sales-*'; repeat it for several.
+A project the pattern doesn't select doesn't exist for the token. A fork's
+upstream is readable with its fork, whatever the patterns say.
+--read-only allows clone and fetch only. --expires is a time (RFC 3339), a
+date, or a span from now such as 30d or 12h; without it the token doesn't expire.
+The running server notices the new token at its next request.`,
+			examples: []string{"clade serve token add builder-7 --actor agent:builder-7 --project 'apps/sales-*' --project apps/hr-portal", "clade serve token add ci --actor system:ci --project '*' --read-only --expires 30d"},
+		},
+		{
+			name: "serve token list", summary: "List the tokens of clade serve, without their secrets.",
+			usage: "clade serve token list", minArgs: 0, maxArgs: 0,
+			description: `List each token's id, actor, project patterns, access and expiry. Secrets
+and hashes are never shown. Reads the token file only.`,
+			examples: []string{"clade serve token list"},
+		},
+		{
+			name: "serve token remove", summary: "Remove a token; a running server stops accepting it at once.",
+			usage: "clade serve token remove <id>", minArgs: 1, maxArgs: 1,
+			description: `Remove the token with this id from .store/serve/tokens.json. A running
+clade serve reads the file again when it changes, so the token's next request
+fails with UNAUTHENTICATED.`,
+			examples: []string{"clade serve token remove builder-7"},
+		},
+		{
 			name: "version", summary: "Show the clade version.",
 			usage: "clade version", minArgs: 0, maxArgs: 0,
 			description: `Print one line: the clade version, plus the commit and build date when the
@@ -677,7 +751,7 @@ clade --version prints the same line.`,
 		},
 		{
 			name: "help", summary: "Show general help or detailed help for one command.",
-			usage: "clade help [command]", minArgs: 0, maxArgs: 2,
+			usage: "clade help [command]", minArgs: 0, maxArgs: 3,
 			description: `Show commands, usage, defaults, limits and examples. Help needs no root
 or actor. clade <command> --help shows the same command help. Global flags work
 before the command and anywhere among its arguments; later flags take precedence.
@@ -754,6 +828,14 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 			cmd.handler = runEmancipate
 		case "rejoin":
 			cmd.handler = runRejoin
+		case "serve":
+			cmd.handler = runServe
+		case "serve token add":
+			cmd.handler = runTokenAdd
+		case "serve token list":
+			cmd.handler = runTokenList
+		case "serve token remove":
+			cmd.handler = runTokenRemove
 		}
 	}
 	return commands
@@ -889,6 +971,16 @@ func registerFlags(cmd *command) {
 	case "rejoin":
 		f.StringVar(&v.message, "m", "", "Optional note, the body of the rejoin commit; normal message limits apply.")
 		expectedHeadFlag(f, &v.expectedHead)
+	case "serve":
+		f.StringVar(&v.listen, "listen", "", "Required address to listen on, host:port; TLS is required unless it is loopback (127.0.0.1, ::1, localhost).")
+		f.StringVar(&v.tlsCert, "tls-cert", "", "PEM certificate chain file for TLS; needs --tls-key.")
+		f.StringVar(&v.tlsKey, "tls-key", "", "PEM private key file for TLS; needs --tls-cert.")
+		f.StringVar(&v.maxBody, "max-body", "512MiB", "Largest push body; bytes, or KiB, MiB or GiB.")
+		f.IntVar(&v.maxConcurrent, "max-concurrent", 32, "Most requests in flight; more get SERVER_BUSY (retryable).")
+	case "serve token add":
+		f.Var(&v.projects, "project", "Required gitignore-style pattern of projects the token may see, such as apps/sales-*; repeatable.")
+		f.BoolVar(&v.readOnly, "read-only", false, "The token can clone and fetch, not push.")
+		f.StringVar(&v.expires, "expires", "", "When the token stops working: an RFC 3339 time, a date, or a span such as 30d or 12h (default: never).")
 	case "update":
 		branchFlag(f, &v.branch)
 		f.StringVar(&v.rev, "rev", "", "Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–64 lowercase hex SHA on the upstream branch.")
@@ -970,7 +1062,7 @@ func (a *app) printHelp(w io.Writer, commands []*command) {
 	fmt.Fprintln(w, "and any number of named branches, each with its own workspace.")
 	fmt.Fprintln(w, "\ncommands:")
 	for _, cmd := range commands {
-		fmt.Fprintf(w, "  %-13s %s\n", cmd.name, cmd.summary)
+		fmt.Fprintf(w, "  %-18s %s\n", cmd.name, cmd.summary)
 	}
 	fmt.Fprintf(w, "\n%s\n", globalHelp)
 	fmt.Fprintln(w, "Run clade help <command> or clade <command> --help for details and examples.")
@@ -1050,9 +1142,19 @@ func flagPlaceholder(command, name string) string {
 	case "cursor", "since":
 		return "cursor"
 	case "project":
-		if command == "changes" {
+		if command == "changes" || command == "serve token add" {
 			return "pattern"
 		}
+	case "listen":
+		return "addr:port"
+	case "tls-cert", "tls-key":
+		return "file"
+	case "max-body":
+		return "size"
+	case "max-concurrent":
+		return "n"
+	case "expires":
+		return "time"
 	case "wait":
 		return "dur"
 	case "path", "take-upstream", "keep-own":

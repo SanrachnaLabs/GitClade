@@ -184,7 +184,10 @@ func (s *Store) followedUpstream(ctx context.Context, project string) (upstream,
 // findHelper makes sure git will find git-remote-clade: next to the running
 // clade (dir), or already on PATH. It returns the folder to put in front of
 // PATH ("" when PATH has it).
-func (s *Store) findHelper(dir string) (string, error) {
+func (s *Store) findHelper(dir string) (string, error) { return FindHelper(dir) }
+
+// FindHelper is findHelper for callers without a store (a clone of a server).
+func FindHelper(dir string) (string, error) {
 	if dir != "" {
 		if info, err := os.Stat(filepath.Join(dir, HelperName)); err == nil && !info.IsDir() {
 			return dir, nil
@@ -264,3 +267,20 @@ func removeCloneTarget(target string, created bool) {
 		_ = os.RemoveAll(filepath.Join(target, entry.Name()))
 	}
 }
+
+// The pieces of clone that a clone of a server (spec 31) shares with it, which
+// has no store to hang them on.
+
+// SelectBranch validates -b and applies the default, main.
+func SelectBranch(branch string) (string, error) { return selectBranch(branch) }
+
+// CheckCloneTarget says whether target exists already; an existing one must be
+// an empty folder.
+func CheckCloneTarget(target string) (existed bool, err error) { return cloneTargetState(target) }
+
+// RemoveFailedClone undoes a clone that failed: the folder if it made it, else
+// what it put in the empty folder.
+func RemoveFailedClone(target string, created bool) { removeCloneTarget(target, created) }
+
+// CloneFetchFailure is the error of the git fetch a clone runs.
+func CloneFetchFailure(err error) error { return cloneFetchFailure(err) }

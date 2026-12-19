@@ -40,6 +40,10 @@ type ReceiveRequest struct {
 	Expected string
 	// CloneGitDir is the git directory of the clone the objects come from.
 	CloneGitDir string
+	// Quarantine, set instead of CloneGitDir, is a pushed pack that clade serve
+	// indexed into a quarantine of its own (spec 31): the checks run there, and
+	// every object the push brings must be one the pack carried.
+	Quarantine *git.Quarantine
 	// DryRun runs every check and changes nothing, not even the objects.
 	DryRun bool
 }
@@ -93,8 +97,11 @@ func (s *Store) Receive(ctx context.Context, opts Options, req ReceiveRequest) (
 	if req.Commit == "" {
 		return s.receiveDelete(ctx, opts, req, branch)
 	}
-	if req.CloneGitDir == "" {
+	if req.CloneGitDir == "" && req.Quarantine == nil {
 		return ReceiveResult{}, &clierr.Error{Code: clierr.Internal, Message: "a push needs the clone it comes from"}
+	}
+	if !git.ValidObjectName(req.Commit) || (req.Expected != "" && !git.ValidObjectName(req.Expected)) {
+		return ReceiveResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "a push names commits by their full object name"}
 	}
 	return s.receiveUpdate(ctx, opts, req, branch)
 }
@@ -136,7 +143,12 @@ func (s *Store) receiveDelete(ctx context.Context, opts Options, req ReceiveRequ
 
 func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequest, branch string) (ReceiveResult, error) {
 	project, tip := req.Project, req.Commit
-	clone := git.New(git.Config{Root: s.Root, GitDir: req.CloneGitDir})
+	var clone *git.Executor
+	if req.Quarantine != nil {
+		clone = req.Quarantine.Overlay(s.storeConfig())
+	} else {
+		clone = git.New(git.Config{Root: s.Root, GitDir: req.CloneGitDir})
+	}
 	refs, err := s.Executor().ProjectBranches(ctx, project)
 	if err != nil {
 		return ReceiveResult{}, err
@@ -153,20 +165,6 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 	if req.Expected != "" && req.Expected != old {
 		return ReceiveResult{}, pushHeadMoved(project, branch, req.Expected, old)
 	}
-	if old == "" {
-		result.Outcome = ReceiveCreated
-	} else {
-		result.Outcome = ReceiveUpdated
-		if tip == old {
-			result.Outcome = ReceiveUpToDate
-			return result, nil
-		}
-		if ancestor, err := clone.IsAncestor(ctx, old, tip); err != nil {
-			return ReceiveResult{}, err
-		} else if !ancestor {
-			return ReceiveResult{}, nonFastForward(project, branch)
-		}
-	}
 	lineage, _, err := s.lineageOf(ctx, project, refs[0].Head, false)
 	if err != nil {
 		return ReceiveResult{}, err
@@ -182,6 +180,27 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 			check.Exclude = append(check.Exclude, head)
 		} else if code := clierr.From(err).Code; code != clierr.ProjectNotFound && code != clierr.BranchNotFound {
 			return ReceiveResult{}, err
+		}
+	}
+	// A pushed pack is held to what it carries before anything reads the pushed
+	// commit: nothing about an object outside this project may show in an answer.
+	if req.Quarantine != nil {
+		if err := s.checkQuarantine(ctx, clone, req.Quarantine, check); err != nil {
+			return ReceiveResult{}, err
+		}
+	}
+	if old == "" {
+		result.Outcome = ReceiveCreated
+	} else {
+		result.Outcome = ReceiveUpdated
+		if tip == old {
+			result.Outcome = ReceiveUpToDate
+			return result, nil
+		}
+		if ancestor, err := clone.IsAncestor(ctx, old, tip); err != nil {
+			return ReceiveResult{}, err
+		} else if !ancestor {
+			return ReceiveResult{}, nonFastForward(project, branch)
 		}
 	}
 	if result.Commits, err = s.checkPush(ctx, clone, check); err != nil {

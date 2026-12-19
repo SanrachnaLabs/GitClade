@@ -163,6 +163,33 @@ push again." Content errors of a push (`INVALID_PATH`, `NESTED_REPOSITORY`,
 (and, where it helps, the paths) and give the local fix commands; at most 50 detail
 lines are listed. There is one error per ref, the first rule that failed.
 
+### Network (`clade serve` and `clade clone clade+https://…`, roadmap 31)
+
+A server answers with the same error object as the CLI (05 §7) and an HTTP status
+(02, `clade serve`); the helper and `clade clone` print it like a local error. A
+push through the server reports each ref as for a local clone
+(`! [remote rejected] … (<CODE>: <message>)`), with the same codes for the same
+reasons, plus `CROSS_PROJECT_HISTORY` for the object rule below. A project the token
+can't see is `PROJECT_NOT_FOUND` with the same text as one that doesn't exist, and a
+fetch of a commit that isn't this project's is `INVALID_ARGUMENT` whether or not it exists.
+
+| Code | Retry | When | Hint |
+|---|---|---|---|
+| `UNAUTHENTICATED` | | No token, or an unknown, malformed, expired or removed one: one answer for all of them | "Set `CLADE_TOKEN` to a token issued by the operator (`clade serve token add`)." |
+| `READ_ONLY_TOKEN` | | A push with a `write: false` token | "Ask the operator for a token that can write." |
+| `PAYLOAD_TOO_LARGE` | | A push body over `--max-body` | "Push fewer commits at a time, or ask the operator to raise `--max-body`." |
+| `SERVER_BUSY` | **yes** | More requests in flight than `--max-concurrent` | "Try again in a moment." (the helper retries by itself, 4 times) |
+
+`CROSS_PROJECT_HISTORY` has a second reason through a server: a pushed pack that doesn't
+carry every object the new commits need that the project doesn't already have (a
+delta against, or a tree pointing at, an object only in the store). The error names one
+such object, as the client wrote it, and the push leaves nothing in the store. An object
+that another project has and one that nobody has give the identical error: the answer
+never says which. The fix is a
+pack that stands alone, which the helper always sends. A remote that can't be reached is
+`REMOTE_UNREACHABLE` (retryable); an `http` URL to a non-loopback host, or a malformed server
+URL, is `INVALID_ARGUMENT`.
+
 ### Remote (`clade push`)
 
 | Code | Retry | When | Hint |

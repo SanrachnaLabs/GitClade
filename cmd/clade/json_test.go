@@ -49,7 +49,7 @@ func TestJSONEveryCommand(t *testing.T) {
 			t.Fatalf("%v = %d, %q, %q", args, code, out, stderr)
 		}
 		for _, cmd := range commandTable() {
-			if args[0] == cmd.name || len(args) > 1 && args[0]+" "+args[1] == cmd.name {
+			if args[0] == cmd.name || len(args) > 1 && args[0]+" "+args[1] == cmd.name || len(args) > 2 && args[0]+" "+args[1]+" "+args[2] == cmd.name {
 				covered[cmd.name] = true
 			}
 		}
@@ -247,6 +247,35 @@ func TestJSONEveryCommand(t *testing.T) {
 		}
 		golden(t, "json/"+step.name, recordPattern.ReplaceAllString(strings.ReplaceAll(out, root, "<ROOT>"), "/<TIME>.json"))
 	}
+
+	// serve token: the secret is random and the times are the clock's, so the
+	// output is masked. serve itself is long-running, so its JSON is its
+	// events on stderr; the part that ends is its startup refusal.
+	code, out, stderr = run("--json", "serve", "token", "add", "ci", "--actor", "system:ci", "--project", "apps/*", "--read-only", "--expires", "2999-01-01")
+	add := jsonLines(t, out)
+	secret, _ := add[0]["token"].(string)
+	if code != 0 || stderr != "" || len(add) != 1 || !strings.HasPrefix(secret, "clade_") || add[0]["id"] != "ci" || add[0]["actor"] != "system:ci" || add[0]["write"] != false {
+		t.Fatalf("serve token add = %d, %q, %q", code, out, stderr)
+	}
+	golden(t, "json/serve-token-add", timeField.ReplaceAllString(strings.ReplaceAll(out, secret, "<TOKEN>"), `"time":"<TIME>"`))
+	covered["serve token add"] = true
+	code, out, stderr = run("--json", "serve", "token", "list")
+	if list := jsonLines(t, out); code != 0 || stderr != "" || len(list) != 1 || list[0]["id"] != "ci" || strings.Contains(out, secret) || strings.Contains(out, "sha256") {
+		t.Fatalf("serve token list = %d, %q, %q", code, out, stderr)
+	}
+	golden(t, "json/serve-token-list", timeField.ReplaceAllString(out, `"time":"<TIME>"`))
+	covered["serve token list"] = true
+	code, out, stderr = run("--json", "serve", "token", "remove", "ci")
+	if removed := jsonLines(t, out); code != 0 || stderr != "" || removed[0]["id"] != "ci" || removed[0]["removed"] != true {
+		t.Fatalf("serve token remove = %d, %q, %q", code, out, stderr)
+	}
+	golden(t, "json/serve-token-remove", out)
+	covered["serve token remove"] = true
+	code, out, stderr = run("--json", "serve", "--listen", "0.0.0.0:0")
+	if code != 1 || out != "" || !strings.Contains(stderr, `"code":"INVALID_ARGUMENT"`) {
+		t.Fatalf("serve on the network without TLS = %d, %q, %q", code, out, stderr)
+	}
+	covered["serve"] = true
 
 	for _, cmd := range commandTable() {
 		if !covered[cmd.name] {

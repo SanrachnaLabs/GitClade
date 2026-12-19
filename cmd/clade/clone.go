@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/remotehelper"
+	"github.com/SanrachnaLabs/GitClade/internal/serveproto"
 )
 
 func runClone(ctx context.Context, inv invocation) error {
@@ -14,7 +16,15 @@ func runClone(ctx context.Context, inv invocation) error {
 	if dir == "" {
 		dir = binaryDir()
 	}
-	result, err := inv.store.Clone(ctx, inv.options, inv.args[0], inv.args[1], engine.CloneOptions{Branch: v.branch, HelperDir: dir})
+	var result engine.CloneResult
+	var err error
+	if serveproto.IsUserURL(inv.args[0]) {
+		// A project of a server (spec 31): no store here, the server has it.
+		result, err = remotehelper.CloneRemote(ctx, remotehelper.CloneOptions{
+			URL: inv.args[0], Dir: inv.args[1], Branch: v.branch, Actor: inv.options.Actor, HelperDir: dir, Getenv: inv.getenv})
+	} else {
+		result, err = inv.store.Clone(ctx, inv.options, inv.args[0], inv.args[1], engine.CloneOptions{Branch: v.branch, HelperDir: dir})
+	}
 	if err != nil {
 		return err
 	}

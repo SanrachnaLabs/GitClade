@@ -1,6 +1,52 @@
 # 31 — `clade serve`: the git-native view over the network
 
-Status: **planned** · Size: **L** · Depends on: 30 · Milestone 4
+Status: **done** · Size: **L** · Depends on: 30 · Milestone 4
+
+**What is built.** Everything below, except the two open questions, which stay
+open. The merged text is in `02-commands.md` (`clade serve`, with the client in
+`clade clone` and "The `clade::` remote"), with `00`, `01` §1, `03` ("Network"),
+`04` §1 and §6, `05` (§1 variables, §7 rows), `06` §7 and the README ("Serving over
+the network"). The code is `internal/serve` (tokens, HTTP server),
+`internal/serveproto` (the wire types and URLs), `internal/engine/serve.go`
+(`ServeRefs`, `ServeFetch`, `ServePush`, the quarantine rule), `internal/git/serve.go`
+(quarantine, unreachable-have filter, pack building), `internal/remotehelper`
+(`client.go`, `remote.go`, `clone.go`) and `cmd/clade/serve.go`.
+
+- **URL form.** `clade clone clade+https://host:port/<project> <dir>` writes
+  `clade::https://host:port/<project>` into the clone, so git runs the existing
+  `git-remote-clade`. The token comes from `CLADE_TOKEN`, a private CA from
+  `CLADE_CA_FILE` (it replaces the system roots, so a self-signed server in a
+  test, or a private CA, is exact). There is no skip-verify option. `clade+http://`
+  is for loopback only.
+- **Isolation, as enforced.** The server is the boundary: scope is checked before
+  the store is read (`PROJECT_NOT_FOUND` is identical for hidden and missing);
+  a fetch's wants must be reachable from the project's refs or its upstream, and
+  haves outside that set are dropped before `pack-objects`; a push is a non-thin
+  pack indexed with `index-pack --fsck-objects` (no `--strict`, no `--fix-thin`) into a
+  per-request quarantine whose alternate is the store, then `rev-list --objects
+  --missing=print <tips> --not <project refs> <upstream head>` must list only objects
+  the quarantine pack itself holds, else `CROSS_PROJECT_HISTORY`; only then do the
+  spec 30 checks run and the accepted refs' objects move into the store.
+- **No oracle.** A push must not reveal whether an object it refers to exists
+  anywhere in the store. `--strict` would (its link check fails for a name nobody
+  has, passes for another project's), so the pack is indexed without it, and a
+  thin pack fails `index-pack` the same way for a foreign base and a missing one.
+  The walk lists a missing object (`?name`) instead of failing, and only the
+  first object the pack didn't carry is reported (`git.FirstStrayObject`): by the
+  name the client wrote, with no path, count or contents, so a foreign object,
+  a foreign tree below it and an object nobody has all give a byte-identical
+  answer. Tests build each case twice (tree entry, commit parent, delta base, the
+  tip) and compare the bodies; fetch (want, have) and refs (hidden, missing
+  project) are compared the same way.
+- **Where the spec was silent.** Tokens are `clade_` plus 43 base64url characters.
+  The upstream is read with `?upstream=1` on the clone's own project URL. The push
+  body is a 4-byte length, a JSON header and the pack. A broken token file serves
+  nobody. In a push of several refs, only the accepted refs' objects reach the
+  store. `user.name` of a remote clone defaults to the token's actor. The helper
+  retries `SERVER_BUSY` 4 times. Unknown endpoints are `INVALID_ARGUMENT`.
+- **Not built.** Both open questions below; `sha256` object-format stores (the
+  remote clone is created with sha1); no per-token rate limit; no token
+  rotation command (add a new one, remove the old).
 
 ## Why
 
