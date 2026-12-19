@@ -16,7 +16,7 @@ alone.
 | Flag | Env | Meaning |
 |---|---|---|
 | `--root <dir>` | `CLADE_ROOT` | Store root. Required by one of the two. |
-| `--actor <kind>:<id>` | `CLADE_ACTOR` | Who is writing, for example `agent:builder-7`. Required by write commands. |
+| `--actor <kind>:<id>` | `CLADE_ACTOR` | Who is writing, for example `agent:builder-7`. Required by write commands and by `push`. |
 | `--session <id>` | `CLADE_SESSION` | Optional session ID, recorded in commits. |
 | `--lock-timeout <dur>` | `CLADE_LOCK_TIMEOUT` | How long to wait for a lock. Default `30s`. |
 | `-q, --quiet` | | Suppress `note:` lines. Errors and hints are still printed. |
@@ -69,7 +69,7 @@ Formatting rules for stdout:
 | 0 | Success, including "nothing to commit" and "already up to date". |
 | 1 | Failed with an error code (03). |
 | 2 | Wrong usage: unknown command or flag, missing argument. Usage is printed to stderr. |
-| 3 | Failed with a **retryable** error (`LOCKED`, `HEAD_MOVED`). The same command may succeed later. |
+| 3 | Failed with a **retryable** error (`LOCKED`, `HEAD_MOVED`, `REMOTE_UNREACHABLE`). The same command may succeed later. |
 | 4 | Action needed: `merge` stopped with conflicts. Resolve them and `commit`, or abort. |
 
 ## 4. Error example
@@ -240,6 +240,7 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `undelete` | `project` (the restored ID), `source` (the deleted ID), `deleted_at`, `actor`, `head`, `workspace`, `branches`: `{branch, head, workspace, uncommitted, rebuilt}` for each, `notes`. |
 | `export` | `project`, `branch`, `commit` (full SHA), `format`, `to`, `files`, `bytes`. |
 | `ref` | `project`, `branch`, `ref`, `head`; with `--git-dir`: `git_dir` only. |
+| `push` | `project`, `branch`, `remote` (the URL as shown: no password, and for https no user), `as`, `outcome` (`pushed` or `up_to_date`), `head` (full SHA), `previous_remote_head` (full SHA, or `null` on a first push), `commits_sent` (0 when up to date), `actor`. A rejected, unreachable or unauthorised push is an error object on stderr (03). |
 | `changes` | Without `--since`, one line: `cursor`. With it, one object per changed branch: `project`, `branch`, `old` and `new` (full SHAs; `null` when the branch was created or deleted), `time`, `op`, `actor` (left out when there is none), `updates`: `{time, op, actor, old, new}` for each update, oldest first. The last line is `{"schema":1,"cursor":"…"}`, with `omitted` (a count) when `--limit` cut lines; that cursor leaves the omitted changes pending, so the next call continues with them. The same fact is also a note on stderr. |
 | `status` | `project`, `branch`, `head`, `state` (`clean` or `dirty`), a change list cut at `--limit`, and while a merge is in progress `merging`: `{from, from_commit, base, started_at, started_by, conflicts: [{path, kind}], unresolved: [paths]}` with `hints` to finish or abort it. |
 | `commit` | `project`, `branch`, `committed` (`false` for nothing to commit), `head`, `previous`, `merged`: `{branch, commit}` when it finished a merge, a change list cut at 1000, `notes`. |

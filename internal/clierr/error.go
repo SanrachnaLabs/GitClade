@@ -66,6 +66,12 @@ const (
 
 	// CursorExpired is changes given a cursor whose snapshot is gone.
 	CursorExpired Code = "CURSOR_EXPIRED"
+
+	// The remote codes are push (spec 11) failing at the other end. Only an
+	// unreachable remote is worth retrying unchanged.
+	RemoteRejected    Code = "REMOTE_REJECTED"
+	RemoteAuthFailed  Code = "REMOTE_AUTH_FAILED"
+	RemoteUnreachable Code = "REMOTE_UNREACHABLE"
 )
 
 // Error is safe to print. Cause is retained for errors.Is/As, never printed.
@@ -183,7 +189,7 @@ func ExitCode(err error) int {
 	if e.Code == MergeConflict {
 		return 4
 	}
-	if e.Retryable || e.Code == Locked || e.Code == HeadMoved {
+	if e.Retryable || e.Code == Locked || e.Code == HeadMoved || e.Code == RemoteUnreachable {
 		return 3
 	}
 	return 1

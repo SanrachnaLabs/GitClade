@@ -9,6 +9,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
 // jsonLines parses every line of out as a JSON object carrying schema 1.
@@ -35,7 +38,7 @@ func jsonLines(t *testing.T, out string) []map[string]any {
 // a golden file. It fails when a command in the table is not covered, so a
 // new command can't ship without JSON output.
 func TestJSONEveryCommand(t *testing.T) {
-	root, run := projectCLI(t)
+	root, run := projectCLIWith(t, &engine.RemoteTestHooks{RemoteHooks: git.RemoteHooks{AllowFile: true}}, nil)
 	covered := map[string]bool{"help": true}
 	check := func(name string, wantCode int, args ...string) []map[string]any {
 		t.Helper()
@@ -140,6 +143,15 @@ func TestJSONEveryCommand(t *testing.T) {
 		t.Fatalf("export = %d, %q, %q", code, out, stderr)
 	}
 	covered["export"] = true
+	// The remote is a temporary folder outside the store, so check the shape only.
+	remote := t.TempDir()
+	plainGit(t, remote, "init", "--bare", "-q")
+	code, out, stderr = run("--json", "push", p, "--remote", "file://"+remote)
+	if push := jsonLines(t, out); code != 0 || stderr != "" || len(push) != 1 || push[0]["project"] != p || push[0]["outcome"] != "pushed" || push[0]["remote"] != "file://"+remote ||
+		push[0]["previous_remote_head"] != nil || push[0]["commits_sent"] == nil || push[0]["actor"] != "agent:builder-7" {
+		t.Fatalf("push = %d, %q, %q", code, out, stderr)
+	}
+	covered["push"] = true
 	check("ref", 0, "ref", p)
 	check("ref-git-dir", 0, "ref", "--git-dir")
 

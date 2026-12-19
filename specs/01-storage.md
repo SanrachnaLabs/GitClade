@@ -510,6 +510,39 @@ All git access goes through one internal executor (`internal/git`). Rules:
   advice.detachedHead=false
   ```
 
+- **One exception: remote operations.** `clade push` (02) is the only command
+  that talks to the network, and it uses a second runner, `git.Remote`, that
+  starts from everything above and relaxes only what a push needs. The
+  executor used by every other command is unchanged and still can't reach a
+  network:
+
+  ```text
+  # added -c flags
+  protocol.allow=never                  # then only these two are opened:
+  protocol.https.allow=always
+  protocol.ssh.allow=always
+  credential.helper=                    # no credential helpers
+  http.followRedirects=false            # a redirect would carry the token elsewhere
+
+  # added environment
+  GIT_ASKPASS=   SSH_ASKPASS=   SSH_ASKPASS_REQUIRE=never    # no prompts
+  SSH_AUTH_SOCK=<the caller's>          # only if set
+  GIT_SSH_COMMAND=<the caller's>        # default: ssh -o BatchMode=yes
+  GIT_CONFIG_COUNT=1                    # only with CLADE_REMOTE_TOKEN, https only
+  GIT_CONFIG_KEY_0=http.extraHeader
+  GIT_CONFIG_VALUE_0=Authorization: Basic <base64("x-access-token:" + token)>
+  ```
+
+  `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL=/dev/null`
+  stay, so there is no `~/.gitconfig` and no terminal prompt. Nothing else of
+  the caller's environment is passed (no proxy variables, no `GIT_*`).
+  The token is never put in argv and never printed; git's stderr is redacted
+  (the token, its base64 form and any `Authorization:` value) **before** it is
+  cut to 2 KiB. The process runs in its own process group (`Setpgid`), and on
+  `--timeout` or an interrupt the whole group is killed. The `file://`
+  transport exists only behind a hook that Go tests set; no flag or variable
+  reaches it, and the released binary refuses `file://` and local paths
+  before it starts git.
 - Filter, diff and merge drivers are configured nowhere. A `.gitattributes`
   file in a workspace that names a driver has no effect and can't run code.
 - On `SIGINT` or `SIGTERM`, `clade` kills its running git process group,

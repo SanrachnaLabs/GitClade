@@ -208,6 +208,7 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade cat <app> <file>` / `clade ls <app>` | Read a file or list files at any commit. |
 | `clade export <app> --to <path>` | Write the tracked files of one commit to a folder, or to a `tar`/`tgz` archive (`--format`, `--to -` for stdout). |
 | `clade ref <app>` / `clade ref --git-dir` | Print the git ref of a branch, or the store's git directory, for plain git. |
+| `clade push <app> --remote <url>` | Copy an app's history to an outside git repository, fast-forward only (`-b`, `--as`, `--timeout`). Needs an actor. |
 | `clade restore <app> --rev <commit>` | Go back to an earlier version, recorded as a new commit. |
 | `clade delete <app> --confirm <app>` | Delete an app and all its branches. This is a soft delete, so the history is kept. |
 | `clade deleted` | List deleted apps: when, by whom, and how many branches. |
@@ -254,6 +255,43 @@ git fetch "$(clade ref --git-dir)" "$(clade ref apps/sales-dash):refs/heads/main
 
 Note that `git archive` applies `.gitattributes` (`export-ignore`); `clade export`
 does not, so its output always equals the commit.
+
+## Moving an app out
+
+When a team takes an app over, `clade push` copies it, with its full history,
+to an ordinary git repository:
+
+```bash
+clade push apps/sales-dash --remote git@github.com:acme/sales-dash.git            # ssh: your ssh-agent
+CLADE_REMOTE_TOKEN=$TOKEN clade push apps/sales-dash --remote https://github.com/acme/sales-dash.git
+clade push apps/sales-dash -b release --as main --remote … --timeout 30s
+```
+
+```text
+pushed apps/sales-dash@main (c4d1e2f3a4b5) to git@github.com:acme/sales-dash.git main
+new on remote: 214 commits (first push)
+actor: agent:builder-7
+```
+
+The new repo has the app's files at its root and all of its history,
+including the template it was forked from. It is a one-way copy, and it is
+never forced: if the remote branch has commits the store doesn't (or the
+remote moves while pushing), you get `REMOTE_REJECTED` and nothing changes
+there; push to a new branch with `--as`. Running it again is safe: `already up
+to date`, or only the newer commits. Uncommitted work, tags and other branches
+are not pushed, the store is not changed, and no lock is taken. Because it
+writes to the outside world, it needs an actor, and the output names it.
+
+Only `https://`, `ssh://` and `user@host:path` URLs are accepted; anything
+else (a local path, `file://`, `ext::…`) is refused before git starts. git
+runs with no credential helpers, no `~/.gitconfig`, no prompts and none of
+your environment except `SSH_AUTH_SOCK` and `GIT_SSH_COMMAND` (SSH) or
+`CLADE_REMOTE_TOKEN` (HTTPS, sent as a header that never shows on a command
+line and is removed from git's messages). A remote that wants other
+credentials fails with `REMOTE_AUTH_FAILED`; a network failure or `--timeout`
+(default 2 minutes) with `REMOTE_UNREACHABLE`, which exits 3 so it can be
+retried. The commits keep their `<id>@<kind>.clade.invalid` author emails, so
+GitHub shows them as unlinked authors.
 
 ## Knowing when something changed
 

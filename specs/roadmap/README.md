@@ -24,8 +24,8 @@ that shares one store, one set of safety checks and one audit trail.
 | **Milestone 1: getting apps out** (pilot blocker) |||||
 | 10 | [Export and `clade ref`](10-export-and-ref.md) | S | | Deploys and CI can read any project at any version. ✓ done |
 | 12 | [Change feed: `clade changes`](12-changes-feed.md) | M | | Deploy services learn when `main` moves. ✓ done |
-| 11 | [Push to an outside repo](11-push-remote.md) | M | | A project can move out to GitHub with its history. |
-| 43 | [Linux support and where a store can live](43-linux-and-hosting.md) | S | | CI on Linux; refuse network filesystems; README answers. |
+| 11 | [Push to an outside repo](11-push-remote.md) | M | | A project can move out to GitHub with its history. ✓ done |
+| 43 | [Linux support and where a store can live](43-linux-and-hosting.md) | S | | CI on Linux; refuse network filesystems; README answers. Not planned. |
 | **Milestone 2: genes** (why people pick GitClade) |||||
 | 20 | [Lineage and `clade forks`](20-lineage-and-forks.md) | M | | Who came from whom; who's behind; who lacks a fix. |
 | 21 | [`clade update`](21-update.md) | L | 20 | One project takes its template's changes; `--skip` declines one. |
@@ -35,17 +35,17 @@ that shares one store, one set of safety checks and one audit trail.
 | 30 | [`clade clone` and the `clade::` remote](30-git-native-clone.md) | L | 20, 23 | Agents use plain git; every push passes clade's checks. |
 | **Milestone 4: reach** |||||
 | 31 | [`clade serve`](31-serve.md) | L | 30 | Agents on other machines; real per-project isolation. |
-| **Milestone 5: hardening** |||||
-| 41 | [Symlinks inside a project](41-symlinks.md) | S | | Real templates import without hand-editing. |
-| 40 | [Protected `main`](40-protected-main.md) | S | | Sensitive projects change only through reviewed branches. |
-| 42 | [Performance](42-performance.md) | M | | Commit p95 from 316 ms to 150 ms; fewer processes. Can run in parallel with anything. |
+| **Milestone 5: hardening** (not planned) |||||
+| 41 | [Symlinks inside a project](41-symlinks.md) | S | | Real templates import without hand-editing. Not planned. |
+| 40 | [Protected `main`](40-protected-main.md) | S | | Sensitive projects change only through reviewed branches. Not planned. |
+| 42 | [Performance](42-performance.md) | M | | Commit p95 from 316 ms to 150 ms; fewer processes. Can run in parallel with anything. Not planned. |
 | — | [Later: ideas not planned yet](50-later.md) | | | `propose` upstream, spotting shared changes, remote CLI, docs site. |
 
 Why this order: the pilot team can't deploy anything until Milestone 1
 exists, so it goes first even though it's the least exciting. Genes come
 before the git-native view because a clone's `upstream` remote and its push
-checks (owned paths, upstream merges) are defined by specs 20–23. Specs 41
-and 42 are independent and can be picked up whenever someone has a gap.
+checks (owned paths, upstream merges) are defined by specs 20–23. Specs 40–43
+were dropped on 2026-12-19; they stay here for reference only.
 
 ## Rules every roadmap spec keeps
 

@@ -20,7 +20,8 @@ clade [global flags] <command> [args] [flags]
   because they refresh the index cache.
 - **Write commands** (`create`, `fork`, `delete`, `undelete`, `branch create`,
   `branch delete`, `merge`, `commit`, `restore`) require an actor
-  (`--actor` or `CLADE_ACTOR`, see 05).
+  (`--actor` or `CLADE_ACTOR`, see 05). So does `push`, which isn't a store
+  write: it writes to the outside world.
 - **Safe to repeat.** Running a write again after it succeeded either changes
   nothing and says so ("nothing to commit", "already up to date"), or fails
   with an error that points at the existing result.
@@ -41,7 +42,7 @@ clade [global flags] <command> [args] [flags]
 | Group | Commands |
 |---|---|
 | Store | `init`, `stats`, `verify`, `maintain`, `changes` |
-| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref` |
+| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref`, `push` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
 | Help | `help [command]`, `version` |
@@ -638,6 +639,113 @@ refs/heads/projects/apps/sales-dash/_b/main
   works, and the change is called out in the release notes.
 - Plain git reading the store is fine (01 FAQ). Writing to it with plain git
   is not supported: that skips every check.
+
+### `clade push`
+
+```text
+clade push <project> --remote <url> [-b <branch>] [--as <remote-branch>]
+           [--timeout <dur>]
+```
+
+Copies the **committed head** of `-b` (default `main`) to
+`refs/heads/<remote-branch>` of an ordinary git repository, so an app can
+move out to GitHub or another host with its history. It is a one-way copy:
+the project stays in the store.
+
+- The remote gets the project's files at its root and the **full history,
+  including the template history** the project was forked from. That is the
+  fork's real ancestry; nothing is trimmed.
+- `--as` defaults to the branch name, and follows the branch-name grammar
+  (01 §4): lowercase letters, digits and hyphens, grouped with `/`. A bad one
+  is `INVALID_BRANCH_NAME`.
+- **Fast-forward only, never forced.** If the remote branch has commits that
+  aren't in this branch, the push fails with `REMOTE_REJECTED`. History is
+  never rewritten, here or there.
+- **Safe to repeat.** A remote branch already at the head prints
+  `already up to date` and exits 0. A later run sends only newer commits.
+- Uncommitted changes, tags, notes and other branches are never pushed.
+- An actor is required (`ACTOR_REQUIRED`) and appears in the output. **Nothing
+  in the store changes** (no ref, no reflog entry, no change-feed entry), and
+  it takes **no lock**: it reads committed objects only, so it runs while
+  agents commit.
+- `--timeout` (default `2m`, must be positive) bounds the whole push, the
+  `ls-remote` and the `push` together. When it runs out the git process group
+  is killed and the error is `REMOTE_UNREACHABLE`. An interrupt is
+  `INTERRUPTED` (exit 130), as everywhere.
+
+**Allowed remotes.** `https://host/path`, `ssh://[user@]host[:port]/path` and
+scp-style `user@host:path`. Everything else is `INVALID_ARGUMENT`:
+`file://`, local paths, `http://`, `git://`, transport helpers (`ext::`,
+`fd::`, anything `<name>::`), a URL starting with `-`, and any space, control
+character or backslash. The URL is checked **before any process starts**, and
+the error never repeats the value, which may carry a secret.
+
+**Credentials** are never taken from the URL: a user or password in it is
+dropped before git runs (a note says so) and is not shown. The output shows
+`https://host/path` with no userinfo, `ssh://user@host/path` with no password,
+and scp-style `git@host:path` as given.
+
+- **HTTPS:** set `CLADE_REMOTE_TOKEN`. It is sent as
+  `Authorization: Basic base64("x-access-token:" + token)` through
+  `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, so it is never on
+  a command line, and it is removed from everything shown. It is not sent on
+  ssh remotes. A token containing a line break or NUL is `INVALID_ARGUMENT`.
+- **SSH:** the caller's `SSH_AUTH_SOCK` and `GIT_SSH_COMMAND` are passed
+  through (without `GIT_SSH_COMMAND`, `ssh -o BatchMode=yes` is used, so ssh
+  never asks anything). The remote's host key must already be known to ssh.
+- No credential helpers, no `~/.gitconfig`, no terminal prompts, no proxy
+  variables and no redirects. See 01 §9 for the exact environment.
+
+**How it runs.**
+
+1. Resolve the branch head `H` (`PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`).
+2. `git ls-remote <url> refs/heads/<as>` gives the remote head `R`, or none.
+3. `R == H`: `already up to date`. `R` exists but isn't an ancestor of `H`, or
+   isn't in the store at all: `REMOTE_REJECTED`, without pushing. "Seen" means
+   reachable from a live branch head of this project (01 §4), not merely
+   present in the shared object store: a commit that only another project (or
+   a deleted one) holds counts as never seen, so the error can't reveal it.
+   When the project has never seen `R`, the hint says the remote has work the
+   project has never seen, and the JSON error has `known_in_project: false`.
+4. `git push --no-verify --force-with-lease=refs/heads/<as>:<R> -- <url>
+   <H>:refs/heads/<as>`. On a first push the lease is the "must not exist"
+   form (`refs/heads/<as>:`). The lease only makes the push fail if the
+   remote moved after step 2 (`REMOTE_REJECTED`, remote unchanged); it never
+   forces past `R`.
+
+**Errors from the other end.** git's stderr is read to tell them apart, and is
+shown as detail lines (redacted, cut to 2 KiB):
+
+- `REMOTE_AUTH_FAILED`: `Authentication failed`, `could not read Username` or
+  `Password`, `Permission denied (…)`, `terminal prompts disabled`, HTTP 401
+  or 403.
+- `REMOTE_REJECTED`: `non-fast-forward`, `fetch first`, `stale info`,
+  `[remote rejected]` or any other `rejected`.
+- `REMOTE_UNREACHABLE` (retryable, exit 3): `Could not resolve host`,
+  `Connection refused`, `timed out`, HTTP 408, 429 or 5xx, and `unable to
+  access` with no other cause shown.
+- Anything else, including HTTP 404 and an unknown ssh host key, is
+  `GIT_FAILED`, with git's lines shown.
+
+Output:
+
+```text
+pushed apps/sales-dash@main (c4d1e2f3a4b5) to git@github.com:acme/sales-dash.git main
+new on remote: 214 commits (first push)
+actor: agent:builder-7
+```
+
+A later push says `new on remote: 3 commits (since 5d0e7b19c2aa)`. The commit
+count is computed from the store's own history (`rev-list --count H ^R`, or
+every commit on a first push). When nothing is sent:
+
+```text
+already up to date: apps/sales-dash@main (c4d1e2f3a4b5) is at git@github.com:acme/sales-dash.git main
+actor: agent:builder-7
+```
+
+Author emails are `<id>@<kind>.clade.invalid` (01 §5), so GitHub shows the
+commits as unlinked authors; the `Clade-*` trailers stay in the messages.
 
 ---
 
