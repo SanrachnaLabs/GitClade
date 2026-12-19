@@ -8,6 +8,8 @@ package engine
 // status, commit, restore         -         S        -     X
 // diff --to WORKSPACE             -         S        -     X
 // merge                           -         S        -     X (--into only)
+// update                          -         S        -     X (the branch updated)
+// emancipate, rejoin              -         S        -     X (main)
 // branch create, branch delete    -         S        X     X
 // list, info, log, cat, ls, diff  -         -        -     -
 // branch list                     -         -        -     -

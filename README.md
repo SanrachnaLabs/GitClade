@@ -219,6 +219,8 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade branch delete <app> <name> --confirm <name>` | Soft-delete a branch; uncommitted work is kept in a tombstone commit. |
 | `clade merge <app> <branch>` | Merge a branch into `main` (or `--into <branch>`): fast-forward, merge commit, or conflicts to resolve. |
 | `clade update <app>` | Bring the app's upstream (template) changes into `main` or `-b <branch>`, keeping its own edits: a merge that behaves like `merge`, with `--dry-run`, `--rev`, `--take-upstream`/`--keep-own <path>`, and `--skip -m <reason>` to decline a change on the record. Paths listed in the app's `.clade-own` are never changed. |
+| `clade emancipate <app> -m "<reason>"` | Make the app stop following its parent, on the record: one commit, no file changes, nothing rewritten. `update` then refuses it, and `forks` hides it. Safe to repeat (`--expected-head`). Needs an actor. |
+| `clade rejoin <app>` | Follow the original parent again after `emancipate`; says how many commits it is behind. Then `clade update` catches up. |
 | `clade maintain` | Repack and compress the store now (`--full` for maximum compression). Also runs automatically. |
 | `clade stats` | Show the store's size: apps, branches, objects, packs, workspaces and trash. Suggests when to run `maintain`. |
 | `clade verify` | Check the store for problems (missing or orphan workspaces, stale merge states or locks, broken index caches, folders that look like apps). Exits 1 on any error, so a nightly job can alert on it; `--full` also runs `git fsck`. |
@@ -373,6 +375,37 @@ syntax; `!path` takes a path back) keep the app's version and never conflict.
 `--skip` writes a commit that says the change was seen and declined; `forks
 --missing` then shows the app as `skipped` with the reason. An app made with
 `create` has no upstream (`NO_UPSTREAM`).
+
+### Owning files, and leaving the family
+
+Some apps change so much that template updates only get in the way. There are
+two ways to step back, and neither rewrites history.
+
+**Own some files.** List paths in a `.clade-own` file at the app's root, in
+gitignore syntax (`!path` takes a path back), and commit it. `update` keeps the
+app's version of those paths (content, deletion and mode) and never conflicts
+on them; `update` and `info` show them, and `status` warns when the file
+doesn't parse. The file is always owned itself, so a template's `.clade-own`
+never reaches its forks through updates.
+
+**Stop following the parent.**
+
+```bash
+clade emancipate apps/tiny-tool -m "full redesign, the template no longer fits"
+clade update apps/tiny-tool          # EMANCIPATED, with the command to undo it
+clade rejoin apps/tiny-tool          # follow the original parent again
+clade update apps/tiny-tool          # catch up on everything missed
+```
+
+`emancipate` needs a reason (`-m`) and adds one commit that changes no files,
+so the workspace is untouched (it may be dirty). The fork commit and the
+template's history stay in the app, and `clade log` still shows them. While
+emancipated the app is hidden from `forks` (add `--include-emancipated`;
+`--missing` lists it as `emancipated` with the date and reason), `update`
+refuses it, and its own forks are unaffected: it is still their parent. Both
+commands are safe to repeat: the second run says `already emancipated since …`
+or `already follows …` and writes nothing. There is no switching to a
+different parent: start a fresh fork of the new template instead.
 
 ## Choosing which folders are apps
 

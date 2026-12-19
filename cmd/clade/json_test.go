@@ -129,6 +129,14 @@ func TestJSONEveryCommand(t *testing.T) {
 	}
 	check("update-up-to-date", 0, "update", "templates/sales")
 	check("update-skip-up-to-date", 0, "update", "templates/sales", "--skip", "-m", "nothing to skip")
+	// emancipate and rejoin (spec 23): each a no-op the second time.
+	emancipated := check("emancipate", 0, "emancipate", "templates/sales", "-m", "full redesign")
+	if emancipated[0]["outcome"] != "emancipated" || emancipated[0]["reason"] != "full redesign" || emancipated[0]["parent"].(map[string]any)["project"] != p {
+		t.Fatalf("emancipate = %v", emancipated[0])
+	}
+	check("emancipate-already", 0, "emancipate", "templates/sales", "-m", "another reason")
+	check("rejoin", 0, "rejoin", "templates/sales")
+	check("rejoin-already", 0, "rejoin", "templates/sales")
 
 	// Sizes and durations of maintenance vary, so check its shape only.
 	code, out, stderr := run("--json", "maintain")

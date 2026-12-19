@@ -13,6 +13,7 @@ import (
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
 	"github.com/SanrachnaLabs/GitClade/internal/lock"
+	"github.com/SanrachnaLabs/GitClade/internal/ownfile"
 	"github.com/SanrachnaLabs/GitClade/internal/patterns"
 	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
@@ -55,6 +56,10 @@ type ProjectInfo struct {
 	Parent      *LineageParent
 	Emancipated *Emancipation
 	Forks       int
+	// Owned are the patterns of the branch head's .clade-own, as written
+	// (spec 23); OwnedError says why the file doesn't parse, when it doesn't.
+	Owned      []string
+	OwnedError *ownfile.ParseError
 }
 
 func (s *Store) creationLocks(ctx context.Context, opts Options, project string) (*lock.Group, error) {
@@ -413,6 +418,14 @@ func (s *Store) InfoBranch(ctx context.Context, project, branch string) (Project
 		return ProjectInfo{}, err
 	}
 	info.Parent, info.Emancipated, info.Forks = lineage.Parent, lineage.Emancipated, lineage.Forks
+	matcher, _, parseErr, err := s.ownFileAt(ctx, info.Head)
+	if err != nil {
+		return ProjectInfo{}, err
+	}
+	if matcher != nil {
+		info.Owned = matcher.Patterns()
+	}
+	info.OwnedError = parseErr
 	stat, err := os.Stat(info.Workspace)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && !stat.IsDir()) {
 		info.WorkspaceMissing = true

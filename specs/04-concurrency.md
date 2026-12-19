@@ -23,7 +23,7 @@ the **ref database**, where every update is a compare-and-swap.
 |---|---|---|---|
 | read ↔ read (`log`, `cat`, `ls`, `diff` between revs, `info`, `list`, `branch list`, `changes`, `forks`) | concurrent | concurrent | concurrent |
 | read ↔ write | concurrent (reads see a committed snapshot) | concurrent | concurrent |
-| workspace command ↔ workspace command (`status`, `commit`, `restore`, `merge` into, `update`, `diff --to WORKSPACE`) | **serialized** | concurrent | concurrent |
+| workspace command ↔ workspace command (`status`, `commit`, `restore`, `merge` into, `update`, `emancipate`, `rejoin`, `diff --to WORKSPACE`) | **serialized** | concurrent | concurrent |
 | `branch create` / `branch delete` ↔ the above | serialized on that branch | concurrent | concurrent |
 | `delete` (project) ↔ anything writing to that project | **serialized** | **serialized** | concurrent |
 | `create` / `fork` / `delete` ↔ each other | serialized (creation lock, held briefly) | | |
@@ -75,7 +75,7 @@ Every ref write states the value it expects to replace:
 |---|---|
 | `create` / `fork` | `update-ref <main> <new> 0000000…` (must not exist) |
 | `branch create` | `create <branch> <from>` (main is not verified; the shared project lock rules out a concurrent delete) |
-| `commit` / `restore` / `merge` / `update` | `update-ref <branch> <new> <P>` |
+| `commit` / `restore` / `merge` / `update` / `emancipate` / `rejoin` | `update-ref <branch> <new> <P>` |
 | `branch delete` | transaction: `create <deleted-ref> <head or tombstone>`, then `delete <branch> <P>` |
 | `delete` | one transaction covering every branch: create the deleted ref and delete the head |
 | `undelete` | one transaction covering every branch: create the head (must not exist) and delete the deleted ref, checked against the tombstone |
@@ -84,7 +84,7 @@ The locks make a CAS failure impossible between `clade` processes. CAS is
 the second line of defence against anything that skips `clade`, such as an
 operator running raw git. A CAS failure is reported as `HEAD_MOVED`.
 
-`--expected-head` (on `commit`, `restore`, `merge` and `update`) extends this guarantee
+`--expected-head` (on `commit`, `restore`, `merge`, `update`, `emancipate` and `rejoin`) extends this guarantee
 across the agent's own think-time. For example, an agent sees head `X`, edits
 for a minute, then runs `commit --expected-head X`. If another agent
 committed in between, it gets `HEAD_MOVED` (exit 3) instead of unknowingly

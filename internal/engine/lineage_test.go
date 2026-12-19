@@ -15,10 +15,10 @@ import (
 	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
-// plumbed describes a commit written the way specs 21 and 23 will write
-// theirs: git commit-tree with the trailers, then a compare-and-swap of main.
-// None of those commands exists yet, so the lineage walk is tested against
-// commits made by hand.
+// plumbed describes a commit written the way specs 21 and 23 write theirs:
+// git commit-tree with the trailers, then a compare-and-swap of main. The
+// lineage walk is tested against commits made by hand, so it is checked
+// independently of the commands that write them.
 type plumbed struct {
 	op, subject, body string
 	// second is a second parent (an update's upstream commit, a merged branch).

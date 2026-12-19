@@ -8,8 +8,8 @@ update`; `internal/ownfile` holds the `.clade-own` parser that spec 23 reuses.
 
 - `merge` and `update` share one core (`mergeInto`); `merge` is unchanged.
 - Owned paths and `INVALID_OWN_FILE` are implemented here, because `update`
-  needs them; spec 23 still adds `emancipate`, `rejoin`, `info`'s owned list
-  and the `status` warning about a bad file. In `.clade-own` the last matching
+  needs them; spec 23 (now built) added `emancipate`, `rejoin`, `info`'s owned
+  list and the `status` warning about a bad file. In `.clade-own` the last matching
   line wins and a line that matches a folder matches what is in it, so the
   `!` re-include of spec 23's example works (gitignore itself can't do that).
 - `--take-upstream` and `--keep-own` take the named side for every file at that
@@ -28,8 +28,8 @@ update`; `internal/ownfile` holds the `.clade-own` parser that spec 23 reuses.
   lockfile.
 - `--rev` resolves in the upstream project and must also lie on the upstream
   branch.
-- `EMANCIPATED`'s hint names `clade rejoin`, which spec 23 builds; it is text,
-  not a runnable hint, until then.
+- `EMANCIPATED`'s hint names `clade rejoin` (spec 23, built) as a command
+  hint (`argv`).
 
 ## Why
 

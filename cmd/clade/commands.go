@@ -480,6 +480,47 @@ An actor is required.`,
 			examples: []string{"clade update apps/hr-portal", "clade update apps/hr-portal --dry-run", "clade update apps/hr-portal --take-upstream package-lock.json", "clade update apps/hr-portal --skip -m 'uses webpack, not Vite'"},
 		},
 		{
+			name: "emancipate", summary: "Stop following the parent project, on the record.",
+			usage: "clade emancipate <project> -m <reason> [--expected-head <sha>]", minArgs: 1, maxArgs: 1, write: true,
+			description: `Make a project stop following the project it was forked from. Use it when
+the project has changed so much that template updates only get in the way. It
+writes one commit on main with Clade-Op: emancipate: the head's own tree, so
+no file changes, and -m as its message body. -m is required: the reason is the
+point (INVALID_ARGUMENT without it). The reason is what clade info, forks
+--include-emancipated and forks --missing show later.
+
+History is never rewritten. The fork commit and the template's history stay in
+the project, and log still shows them; only what happens from now on changes.
+While emancipated the project is hidden from forks (add --include-emancipated),
+update refuses it with EMANCIPATED, and rollouts leave it out. Forks of this
+project are unaffected: it is still their parent. clade rejoin undoes it.
+
+A project that wasn't forked has NO_UPSTREAM. An update or merge in progress
+on main is MERGE_IN_PROGRESS: finish or abort it first. The workspace is not
+touched and may be dirty. Running it again prints "already emancipated since
+<date> by <actor>" and writes nothing (exit 0). Use --expected-head with the
+head you reviewed; it fails with HEAD_MOVED if main moved. An actor is
+required.`,
+			examples: []string{"clade emancipate apps/tiny-tool -m 'full redesign, the template no longer fits'"},
+		},
+		{
+			name: "rejoin", summary: "Follow the parent project again after emancipate.",
+			usage: "clade rejoin <project> [-m <message>] [--expected-head <sha>]", minArgs: 1, maxArgs: 1, write: true,
+			description: `Make an emancipated project follow its original parent again. It writes one
+commit on main with Clade-Op: rejoin and the head's own tree, so no file
+changes; -m, when given, is the commit's message body (the subject is
+"Rejoin <parent>"). Afterwards forks shows how far behind the project is, and
+the output says how many parent commits it lacks. Catching up is a normal
+clade update. A project can only rejoin its original parent.
+
+A project that isn't emancipated prints "already follows <parent>" and writes
+nothing (exit 0). A project that wasn't forked has NO_UPSTREAM; an update or
+merge in progress on main is MERGE_IN_PROGRESS. The workspace is not touched
+and may be dirty. Use --expected-head with the head you reviewed; it fails
+with HEAD_MOVED if main moved. An actor is required.`,
+			examples: []string{"clade rejoin apps/tiny-tool", "clade rejoin apps/tiny-tool -m 'the redesign shipped; back on the template'"},
+		},
+		{
 			name: "maintain", summary: "Repack objects and remove expired store files.",
 			usage: "clade maintain [--full]", minArgs: 0, maxArgs: 0,
 			description: `Repack the shared object store, compact refs and prune unreachable objects
@@ -647,6 +688,10 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 			cmd.handler = runMerge
 		case "update":
 			cmd.handler = runUpdate
+		case "emancipate":
+			cmd.handler = runEmancipate
+		case "rejoin":
+			cmd.handler = runRejoin
 		}
 	}
 	return commands
@@ -774,6 +819,12 @@ func registerFlags(cmd *command) {
 		expectedHeadFlag(f, &v.expectedHead)
 		f.BoolVar(&v.noFF, "no-ff", false, "Always write a merge commit, even when a fast-forward is possible.")
 		f.BoolVar(&v.dryRun, "dry-run", false, "Report the outcome without changing the workspace, refs or merge state.")
+	case "emancipate":
+		f.StringVar(&v.message, "m", "", "Required reason the project stops following its parent; normal message limits apply, no Clade-* trailers.")
+		expectedHeadFlag(f, &v.expectedHead)
+	case "rejoin":
+		f.StringVar(&v.message, "m", "", "Optional note, the body of the rejoin commit; normal message limits apply.")
+		expectedHeadFlag(f, &v.expectedHead)
 	case "update":
 		branchFlag(f, &v.branch)
 		f.StringVar(&v.rev, "rev", "", "Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–64 lowercase hex SHA on the upstream branch.")

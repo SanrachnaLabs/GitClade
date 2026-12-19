@@ -1,6 +1,42 @@
 # 23 — Emancipation: owned paths, leaving and rejoining
 
-Status: **planned** · Size: **M** · Depends on: 20, 21 · Milestone 2 (genes)
+Status: **done** · Size: **M** · Depends on: 20, 21 · Milestone 2 (genes)
+
+**What is built.** Everything below except one item for spec 30. The merged
+text of this spec is in `02-commands.md` (`emancipate`, `rejoin`, and the notes
+under `info` and `status`) and `01-storage.md` §5. Decisions where the first
+plan was silent:
+
+- Level 1 (owned paths) was built with spec 21. This spec added the owned
+  patterns in `info` (`owned` in JSON, from the committed `.clade-own` of the
+  branch selected with `-b`, default `main`; `owned_error` when it doesn't
+  parse) and `status`'s warning: a `note:` (JSON `notes`) per bad file, for the
+  head, the workspace (read from the staged tree, so only regular files), or
+  both when it is the same file. A bad file is never an error outside `update`.
+- **`OWNED_PATH_CHANGED` is not built.** It belongs to the git-native push
+  (spec 30); the code does not exist yet, and nothing in `03-errors.md` lists
+  it as usable. Spec 30 adds it with its check ("a pushed merge whose second
+  parent comes from the upstream must leave owned paths as in its first
+  parent") and the hint above.
+- `emancipate` and `rejoin` share one path in `internal/engine/emancipate.go`.
+  Order of checks, after the locks: project exists, `NO_UPSTREAM`, **already
+  done (exit 0, before `--expected-head` and before the merge-in-progress
+  check, so retrying after success always works)**, `HEAD_MOVED`,
+  `MERGE_IN_PROGRESS` (a merge or an update on `main`).
+- `-m` is checked in the engine (`INVALID_ARGUMENT`, exit 1, with an example
+  hint), not as a required flag (which would be a usage error, exit 2). The
+  reason follows the commit message rules, so `Clade-*` lines are rejected.
+  `rejoin -m` is optional and becomes the commit's **body**; the subject is
+  always `Rejoin <parent>` (the parent's project, `@<branch>` unless `main`).
+- The lineage cache is written straight from the new state after the ref
+  update (no walk); a failure is a `note:`.
+- `rejoin`'s `behind` counts as `forks` does (capped at 1000 in JSON, with
+  `behind_capped`), and is left out when the parent's branch is gone. For
+  `already` outcomes it is reported too.
+- The `EMANCIPATED` error's hint is now a command hint (`argv`
+  `["clade","rejoin","<project>"]`).
+- Existing tests that make emancipation commits by hand were kept: they test
+  the reading side independently of the commands.
 
 ## Why
 

@@ -1,0 +1,2 @@
+error: EMANCIPATED: apps/hr-portal doesn't follow templates/react any more
+hint: apps/hr-portal stopped following templates/react on 2026-12-10: "full redesign". To follow it again: clade rejoin apps/hr-portal
