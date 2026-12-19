@@ -1,6 +1,6 @@
 # 40 — Protected `main`
 
-Status: **planned** · Size: **S** · Depends on: nothing (21, 30 add rules) · Milestone 5
+Status: **not planned** (dropped 2026-12-19) · Size: **S** · Depends on: nothing (21, 30 add rules) · Milestone 5
 
 ## Why
 

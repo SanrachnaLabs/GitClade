@@ -47,6 +47,9 @@ type app struct {
 	output
 	getenv func(string) string
 	now    func() time.Time
+	// remoteTest is set by tests only; the clade binary never sets it, so it
+	// never gets the local-repository path of push.
+	remoteTest *engine.RemoteTestHooks
 }
 
 func newApp(stdout, stderr io.Writer, getenv func(string) string) *app {
@@ -202,6 +205,7 @@ func (a *app) run(ctx context.Context, args []string) int {
 	}
 	options, err := globals.options()
 	options.Now = a.now
+	options.RemoteTest = a.remoteTest
 	if err != nil {
 		return a.fail(ctx, err, cmd)
 	}
@@ -218,7 +222,7 @@ func (a *app) run(ctx context.Context, args []string) int {
 			return a.fail(ctx, err, cmd)
 		}
 	}
-	if cmd.write {
+	if cmd.write || cmd.actor {
 		if err := options.RequireActor(); err != nil {
 			return a.fail(ctx, err, cmd)
 		}
@@ -226,7 +230,7 @@ func (a *app) run(ctx context.Context, args []string) int {
 	if err := ctx.Err(); err != nil {
 		return a.fail(ctx, err, cmd)
 	}
-	err = cmd.handler(ctx, invocation{options: options, store: store, args: positional, flags: cmd.values, output: a.output})
+	err = cmd.handler(ctx, invocation{options: options, store: store, args: positional, flags: cmd.values, output: a.output, getenv: a.getenv})
 	code := a.fail(ctx, err, cmd)
 	// Engine handlers have returned, releasing all command locks. Maintenance
 	// errors (including cancellation during maintenance) cannot undo this result.

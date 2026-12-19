@@ -19,7 +19,10 @@ type command struct {
 	minArgs, maxArgs                  int
 	requiredFlags                     []string
 	write                             bool
-	handler                           func(context.Context, invocation) error
+	// actor makes the command refuse to run without an actor, though it is not
+	// a store write: it acts on the outside world.
+	actor   bool
+	handler func(context.Context, invocation) error
 }
 
 type invocation struct {
@@ -28,6 +31,7 @@ type invocation struct {
 	args    []string
 	flags   *commandFlags
 	output  output
+	getenv  func(string) string
 }
 
 // Each invocation gets fresh flag storage; no parsed state survives a run.
@@ -37,7 +41,8 @@ type commandFlags struct {
 	noFF, allowConflictMarkers                         bool
 	message, rev, prefix, cursor, path, confirm        string
 	expectedHead, from, to, branch, into, at, as       string
-	format                                             string
+	format, remote                                     string
+	timeout                                            time.Duration
 	limit, context                                     int
 	offset, maxBytes                                   int64
 	patterns, metadata, paths, projects                stringList
@@ -230,6 +235,36 @@ and emancipated.
 Reading may refresh the lineage cache (.store/lineage), which only saves
 walking history; it is never trusted over history.`,
 			examples: []string{"clade forks templates/react", "clade forks templates/react --behind --recursive", "clade forks templates/react --missing e5f6a7b8", "clade forks --templates"},
+		},
+		{
+			name: "push", summary: "Push a project's history to an outside git repository.",
+			usage: "clade push <project> --remote <url> [-b <branch>] [--as <remote-branch>]\n           [--timeout <dur>]", minArgs: 1, maxArgs: 1,
+			requiredFlags: []string{"remote"}, actor: true,
+			description: `Copy the committed head of a branch (default main) to refs/heads/<remote-branch>
+of an ordinary git repository, so an app can move out to GitHub or another
+host with its full history, including the template history it was forked from.
+It is a one-way copy: the project stays in the store.
+
+Fast-forward only, never forced. If the remote branch has commits this branch
+doesn't, the push fails with REMOTE_REJECTED and nothing changes on either
+side; use --as to push to a new branch instead. Running it again is safe: a
+remote already at the head prints "already up to date" and exits 0, and a
+later run sends only newer commits. Uncommitted changes, tags, notes and other
+branches are never pushed. The store is not changed and no lock is taken, but
+an actor is required because it writes to the outside world, and the output
+names it.
+
+The URL must be https://host/path, ssh://user@host/path or user@host:path.
+Anything else (file://, a local path, http://, ext:: and other helpers, a
+leading -) is INVALID_ARGUMENT, and nothing is started. Credentials in the
+URL are ignored: for HTTPS set CLADE_REMOTE_TOKEN (sent as a Basic header
+that never appears on a command line and is removed from git's messages); for
+SSH load a key into ssh-agent (SSH_AUTH_SOCK and GIT_SSH_COMMAND are passed
+through). git runs with no credential helpers, no ~/.gitconfig, no terminal
+prompts and no other part of your environment. A remote that asks for
+credentials fails with REMOTE_AUTH_FAILED, a network failure or --timeout
+(default 2m, for the whole push) with REMOTE_UNREACHABLE, which can be retried.`,
+			examples: []string{"clade push apps/sales-dash --remote git@github.com:acme/sales-dash.git", "CLADE_REMOTE_TOKEN=$TOKEN clade push apps/sales-dash --remote https://github.com/acme/sales-dash.git", "clade push apps/sales-dash -b release --as main --remote ssh://git@git.example.com/acme/sales-dash.git --timeout 30s"},
 		},
 		{
 			name: "status", summary: "Compare a project's workspace with its head.",
@@ -542,6 +577,8 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 			cmd.handler = runRef
 		case "forks":
 			cmd.handler = runForks
+		case "push":
+			cmd.handler = runPush
 		case "status":
 			cmd.handler = runStatus
 		case "commit":
@@ -612,6 +649,11 @@ func registerFlags(cmd *command) {
 		revisionFlag(f, &v.rev)
 		f.StringVar(&v.to, "to", "", "Required target: a new or empty folder (dir), a new archive file, or - for an archive on stdout.")
 		f.StringVar(&v.format, "format", "dir", "Output format: dir, tar or tgz.")
+	case "push":
+		branchFlag(f, &v.branch)
+		f.StringVar(&v.remote, "remote", "", "Required URL to push to: https://…, ssh://… or user@host:path.")
+		f.StringVar(&v.as, "as", "", "Branch name on the remote (default: the branch being pushed).")
+		f.DurationVar(&v.timeout, "timeout", engine.DefaultPushTimeout, "Give up on the whole push after this long, killing git.")
 	case "ref":
 		branchFlag(f, &v.branch)
 		f.BoolVar(&v.gitDir, "git-dir", false, "Print the path of the store's bare git repository instead; takes no project.")
@@ -797,6 +839,14 @@ func isGlobalFlag(name string) bool {
 func flagPlaceholder(command, name string) string {
 	if command == "export" && name == "to" {
 		return "path"
+	}
+	if command == "push" {
+		switch name {
+		case "remote":
+			return "url"
+		case "as":
+			return "remote-branch"
+		}
 	}
 	switch name {
 	case "m":

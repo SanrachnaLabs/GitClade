@@ -234,6 +234,31 @@ return**.
 - `info` shows `parent:`, `upstream:`, `forks:`; `log` shows the new ops.
 - `updating`, `on branch` and the rollout reason are seams that return nothing
   until roadmap 21 and 22; a test pins that.
+**`push`** (remotes are local bare repositories, served over `file://` by a
+hook only Go tests can set; nothing real is contacted)
+- A first push of a fork has the template history and the fork commit, the
+  project's files at the root, one branch, and no change in the store.
+- A second push is `already up to date` with no `git push` started; a later
+  one sends only the new commits, with the lease on the old remote head.
+- Uncommitted changes, other branches and tags are not pushed. `-b` and `--as`.
+- A remote with an extra commit is `REMOTE_REJECTED` and is unchanged: for a
+  head the project has never seen (the hint says so; a commit that only another
+  project holds gives the identical error, `known_in_project: false`) and for a
+  head of this project that isn't an ancestor (an unmerged branch). The remote moving between `ls-remote` and `push`
+  (`stale info`, also on a first push) is `REMOTE_REJECTED`.
+- `ext::…`, `fd::`, `file://`, a local path, `http://`, `-oProxyCommand…`, a
+  control character, a bad `--as`, a bad timeout or token, and a missing actor
+  fail before any git process starts (counted with the observer hooks). The
+  built binary refuses `file://` however it is invoked.
+- The token is never in argv, output, JSON, error details or stderr, in its
+  plain or base64 form, also where the 2 KiB cut would split it; a user or
+  password in the URL never reaches git; the token isn't sent over ssh.
+- The runner's environment has exactly the documented variables; the child
+  sees nothing else from the caller.
+- Classification of auth, unreachable and rejected stderr; the timeout kills
+  the whole process group (a grandchild is gone); a caller's interrupt is not
+  `REMOTE_UNREACHABLE`.
+- `push` takes no store lock and leaves the change feed empty.
 
 **Revs**
 - `HEAD~N`, `@main`, `@feature~2` and abbreviated SHAs resolve.

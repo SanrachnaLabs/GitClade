@@ -77,19 +77,36 @@ func (e *Executor) resolveCandidates(ctx context.Context, project string, heads 
 	}
 }
 
-func (e *Executor) reachableCandidates(ctx context.Context, heads Heads, candidates []string) ([]string, error) {
-	// Try the selected branch first: almost every lookup is answered there.
-	tips := []string{heads.Current}
-	names := make([]string, 0, len(heads.Branches))
-	for name := range heads.Branches {
+// tips lists the branch heads, the selected branch first: almost every lookup
+// is answered there. The rest are in branch-name order.
+func (h Heads) tips() []string {
+	tips := []string{h.Current}
+	names := make([]string, 0, len(h.Branches))
+	for name := range h.Branches {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if head := heads.Branches[name]; head != heads.Current {
+		if head := h.Branches[name]; head != h.Current {
 			tips = append(tips, head)
 		}
 	}
+	return tips
+}
+
+// ReachableInProject reports whether sha is a commit reachable from a live
+// branch head of the project (01 §4). A commit that only exists in the shared
+// object store, because another project or a deleted one holds it, is not.
+func (e *Executor) ReachableInProject(ctx context.Context, heads Heads, sha string) (bool, error) {
+	exists, err := e.HasCommit(ctx, sha)
+	if err != nil || !exists {
+		return false, err
+	}
+	return e.reachableFrom(ctx, sha, heads.tips())
+}
+
+func (e *Executor) reachableCandidates(ctx context.Context, heads Heads, candidates []string) ([]string, error) {
+	tips := heads.tips()
 	var reachable []string
 	seen := map[string]bool{}
 	for _, sha := range candidates {

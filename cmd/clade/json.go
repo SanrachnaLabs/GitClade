@@ -451,3 +451,17 @@ type gitDirJSON struct {
 	Schema int    `json:"schema"`
 	GitDir string `json:"git_dir"`
 }
+
+type pushJSON struct {
+	Schema  int    `json:"schema"`
+	Project string `json:"project"`
+	Branch  string `json:"branch"`
+	// Remote is the URL without a password, and for https without a user.
+	Remote             string  `json:"remote"`
+	As                 string  `json:"as"`
+	Outcome            string  `json:"outcome"`
+	Head               string  `json:"head"`
+	PreviousRemoteHead *string `json:"previous_remote_head"`
+	CommitsSent        int     `json:"commits_sent"`
+	Actor              string  `json:"actor"`
+}

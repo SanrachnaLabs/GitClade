@@ -1,6 +1,6 @@
 # 43 — Linux support and where a store can live
 
-Status: **planned** · Size: **S** · Depends on: nothing · Milestone 1
+Status: **not planned** (dropped 2026-12-19) · Size: **S** · Depends on: nothing · Milestone 1
 
 ## Why
 

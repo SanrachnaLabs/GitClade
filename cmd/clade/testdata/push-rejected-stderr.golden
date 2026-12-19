@@ -1,0 +1,4 @@
+error: REMOTE_REJECTED: the remote branch main has commits that apps/sales-dash doesn't
+  remote main is at <SHA>; this branch is at <SHA>
+hint: The remote has work the project has never seen (its main is at <SHA>). Push to a new branch with --as <name>, or bring that work into the project first.
+hint: to push to a new branch: clade push apps/sales-dash --remote <REMOTE> --as <name>
