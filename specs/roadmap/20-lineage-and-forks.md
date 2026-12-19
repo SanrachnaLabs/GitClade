@@ -70,7 +70,7 @@ result is cached in `.store/lineage/<project>.json`:
 - `create`, `fork`, `emancipate` and `rejoin` write it (temp, `fsync`,
   rename) after their ref update (`emancipate` and `rejoin` arrive with spec
   23). `forks` and `info` also bring a cache up to date when they had to
-  check it, which is the one write a read-only command makes: it can't change
+  check it (without `fsync`: see Performance), which is the one write a read-only command makes: it can't change
   an answer and a lost race is harmless. A missing, stale, unreadable or
   malformed cache is rebuilt by walking; it is never trusted over history.
 - `verify` and `maintain` don't take the cache's word for anything: they walk
@@ -208,11 +208,31 @@ None. `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `REVISION_NOT_FOUND` as usual.
   `%(ahead-behind:<head>)` per parent branch (git 2.41 or later). Target:
   `forks --templates` on 1,000 projects in under 2 s; `forks <t>` with 100
   children in under 1 s. Measured in-process on an Apple M1
-  (`BenchmarkForks100Children`, `BenchmarkForksTemplates1000`): 48 ms with
-  current caches and 620 ms with none for 100 children; 113 ms and 5.8 s for
-  `--templates` on 1,000 projects. The first call after the caches are lost
-  is the slow one, and it is the same call that rewrites them; `maintain`
-  can do it ahead of time.
+  (`BenchmarkForks100Children`, `BenchmarkForksTemplates1000`): 50 ms with
+  current caches and 73 ms with none for 100 children; 120 ms and 0.21 s for
+  `--templates` on 1,000 projects.
+- A cold read (caches lost: a fresh clone of the store, `maintain`, first
+  use) used to take 5.9 s for 1,000 projects (0.65 s for 100 children). Two
+  things were slow, measured by timing the pieces: one `git log` process per
+  project (about 16 ms each), and the write-back of each cache, whose
+  `fsync` of the file and of the folder cost about 5 ms apiece and did not
+  run in parallel (about 5 s of the 5.9). Now a whole-fleet read (`forks`,
+  `forks --templates`, `maintain`, `verify`, and the tombstone walk of
+  `--include-deleted`) walks every project through at most `lineageWorkers`
+  (8) long-running `git cat-file --batch` processes (`git.CommitReader`,
+  `lineageBatch` in `internal/engine/lineage_batch.go`): one commit at a time
+  along first parents, stopping at each project's fork commit, so memory is
+  the commits in flight and projects that share a head are walked once. The
+  decision is the same state machine as the per-project walk (`lineageWalk`),
+  and the cache validity rule is the same walk bounded by
+  `lineageCheckLimit`. A cache that is current still costs no git process.
+  The bulk write-back of caches skips `fsync` (the rename stays atomic): a
+  cache is only a saved walk, and a file a crash left empty or torn fails
+  decoding and is rebuilt from history like a missing one. Single-project
+  writers (`create`, `fork`, `emancipate`, `rejoin`, `update`) keep `fsync`.
+  `TestLineageBatchMatchesPerProject` compares the batched path with the
+  per-project one on a fleet with forks of forks, emancipated, rejoined,
+  updated, skipped and deleted projects.
 - `--missing` finds the children that have `<rev>` with one
   `for-each-ref --contains`, and only for those looks for an `update-skip`
   (one `git log` and a few `merge-base --is-ancestor` each). 100 children:

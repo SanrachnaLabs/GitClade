@@ -1120,7 +1120,9 @@ moved. (Plain "is an ancestor" would not do: a fast-forward of a branch that
 had merged `main` in leaves the old head only as a second parent, so a cache
 naming an emancipate commit there would outlive it.) `create`, `fork` write the
 cache after their ref update (temp file, `fsync`, rename; a failure is only a
-`note:`), and so do `emancipate` and `rejoin`. A missing, stale, unreadable
+`note:`), and so do `emancipate` and `rejoin`. A fleet-wide read that rebuilds
+many caches at once (`forks`, `maintain`) skips the `fsync`: a torn file is
+rebuilt like a missing one. A missing, stale, unreadable
 or malformed cache is rebuilt by walking, and is brought up to date when
 `forks` or `info` had to check it; it is never trusted over history.
 `verify` reports a cache that disagrees with history (`stale_lineage`, info),
@@ -1217,12 +1219,13 @@ and `--cursor`.
 **Speed.** One ref listing, one small file read per project, and one git
 process per parent branch for the `BEHIND` counts (`for-each-ref` with
 `%(ahead-behind:<head>)`, however many children it has). A project whose
-`main` moved since its cache was written costs one bounded `git log`, a few
-at a time. `--missing` adds one `for-each-ref --contains` for all children,
+cache is missing or whose `main` moved since it was written is read through a
+few shared `git cat-file --batch` processes (at most eight, however many
+projects), one commit at a time and bounded as above. `--missing` adds one `for-each-ref --contains` for all children,
 and one `git log` for each child that has the commit (to look for an
 `update-skip`). On the benchmark machine (06 §8), in-process: `forks` on a
-template with 100 children, 48 ms with current caches and 620 ms with none;
-`forks --templates` on 1,000 projects, 113 ms and 5.8 s; `--missing` on 100
+template with 100 children, 50 ms with current caches and 73 ms with none;
+`forks --templates` on 1,000 projects, 120 ms and 0.21 s; `--missing` on 100
 children, 0.45 s.
 ### `clade push`
 
