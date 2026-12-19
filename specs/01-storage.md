@@ -21,10 +21,12 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── rollouts/<template>/<unixNano>.json   # one record per `update --all-forks-of` run (02 `clade update`); advisory, pruned by `maintain` after 90 days
 │   ├── locks/_create.lock              # project creation/deletion lock
 │   ├── locks/_maintenance.lock
+│   ├── locks/_serve-tokens.lock        # held while `serve token add|remove` rewrites the token file
+│   ├── serve/tokens.json               # tokens of `clade serve` (02): SHA-256 of each secret, actor, project patterns; mode 0600 in a 0700 folder; created by `serve token add`; never served by any API
 │   ├── locks/<project>/_p.lock         # project lock
 │   ├── locks/<project>/_b/<branch>.lock      # branch lock
 │   ├── locks/<project>/_n/<first-segment>.lock   # branch name lock (create/delete)
-│   ├── tmp/                            # scratch space for in-flight operations
+│   ├── tmp/                            # scratch space for in-flight operations (`quarantine-*`: a push through `clade serve` in flight, removed when it ends; 02)
 │   └── trash/                          # soft-deleted workspaces, merge states and branch records
 ├── apps/
 │   ├── sales-dash/                     # project "apps/sales-dash", main workspace

@@ -97,6 +97,13 @@ const (
 	TrailerNotAllowed     Code = "TRAILER_NOT_ALLOWED"
 	IgnoredFilePushed     Code = "IGNORED_FILE_PUSHED"
 	OwnedPathChanged      Code = "OWNED_PATH_CHANGED"
+
+	// The network view (spec 31): what clade serve answers a client it won't
+	// serve. ServerBusy is the only one worth retrying unchanged.
+	Unauthenticated Code = "UNAUTHENTICATED"
+	ReadOnlyToken   Code = "READ_ONLY_TOKEN"
+	PayloadTooLarge Code = "PAYLOAD_TOO_LARGE"
+	ServerBusy      Code = "SERVER_BUSY"
 )
 
 // Error is safe to print. Cause is retained for errors.Is/As, never printed.
@@ -259,6 +266,11 @@ const MaxJSONDetails = 1000
 // {"schema":1,"error":{...}}. Fields of Data join code, message and the rest;
 // they never replace them.
 func JSONError(err error, extra map[string]any) any {
+	return jsonErrorLine{Schema: 1, Error: ErrorObject(err, extra)}
+}
+
+// ErrorObject is the object inside JSONError's "error" field.
+func ErrorObject(err error, extra map[string]any) map[string]any {
 	e := From(err)
 	object := map[string]any{}
 	for key, value := range e.Data {
@@ -289,7 +301,7 @@ func JSONError(err error, extra map[string]any) any {
 		hints[i] = jsonHint{Text: hint.Text, Argv: hint.Argv}
 	}
 	object["hints"] = hints
-	return jsonErrorLine{Schema: 1, Error: object}
+	return object
 }
 
 type jsonHint struct {

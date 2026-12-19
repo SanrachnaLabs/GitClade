@@ -34,7 +34,7 @@ that shares one store, one set of safety checks and one audit trail.
 | **Milestone 3: git-native view** |||||
 | 30 | [`clade clone` and the `clade::` remote](30-git-native-clone.md) | L | 20, 23 | Agents use plain git; every push passes clade's checks. ✓ done |
 | **Milestone 4: reach** |||||
-| 31 | [`clade serve`](31-serve.md) | L | 30 | Agents on other machines; real per-project isolation. |
+| 31 | [`clade serve`](31-serve.md) | L | 30 | Agents on other machines; real per-project isolation. ✓ done |
 | **Milestone 5: hardening** (not planned) |||||
 | 41 | [Symlinks inside a project](41-symlinks.md) | S | | Real templates import without hand-editing. Not planned. |
 | 40 | [Protected `main`](40-protected-main.md) | S | | Sensitive projects change only through reviewed branches. Not planned. |

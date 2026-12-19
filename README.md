@@ -210,7 +210,9 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade log <app>` | Show the app's history. |
 | `clade cat <app> <file>` / `clade ls <app>` | Read a file or list files at any commit. |
 | `clade export <app> --to <path>` | Write the tracked files of one commit to a folder, or to a `tar`/`tgz` archive (`--format`, `--to -` for stdout). |
-| `clade clone <app> <dir>` | Make an ordinary git clone of one app, to work in with plain git (`-b`). See "Working with plain git". |
+| `clade clone <app> <dir>` | Make an ordinary git clone of one app, to work in with plain git (`-b`). With a `clade+https://…` address it clones from a `clade serve` instead. See "Working with plain git". |
+| `clade serve --listen <addr>` | Serve the store over HTTPS to agents on other machines, with tokens that each see only some apps (`--tls-cert`, `--tls-key`, `--max-body`, `--max-concurrent`). See "Serving over the network". |
+| `clade serve token add\|list\|remove` | Issue, list and remove the tokens of `clade serve`. |
 | `clade ref <app>` / `clade ref --git-dir` | Print the git ref of a branch, or the store's git directory, for plain git. |
 | `clade push <app> --remote <url>` | Copy an app's history to an outside git repository, fast-forward only (`-b`, `--as`, `--timeout`). Needs an actor. |
 | `clade restore <app> --rev <commit>` | Go back to an earlier version, recorded as a new commit. |
@@ -346,8 +348,65 @@ A `git push` is applied by clade, with every rule of `clade commit`:
 
 This is a convenience and a guardrail, not a security boundary: anyone who can
 read the store's files can read every app in it. Real isolation between agents
-needs a server, which is planned. `git gc` in a clone and `clade maintain` in
-the store are both safe.
+needs a server: see "Serving over the network". `git gc` in a clone and
+`clade maintain` in the store are both safe.
+
+## Serving over the network
+
+An agent in a container or on another machine can't read the store's disk.
+`clade serve` lets it clone and push through plain git, and sees only the apps
+its token allows. It does not need the store, only the `clade` binary, which
+`clone` also uses as git's remote helper.
+
+On the machine with the store:
+
+```bash
+clade --root /srv/clade serve token add builder-7 --actor agent:builder-7 \
+      --project 'apps/sales-*' --project apps/hr-portal --expires 90d
+# prints the token once: only its hash is stored, in .store/serve/tokens.json
+clade --root /srv/clade serve --listen 0.0.0.0:8417 --tls-cert cert.pem --tls-key key.pem
+```
+
+On the agent's machine:
+
+```bash
+export CLADE_TOKEN=clade_…            # the token; it is never written to the clone
+clade clone clade+https://clade.internal:8417/apps/sales-dash ~/work/sales-dash
+cd ~/work/sales-dash && git checkout -b fix && …edit… && git commit -am "Fix chart" && git push -u origin fix
+```
+
+- **What the token sees.** `--project` patterns use `.gitignore` syntax. An app
+  the token doesn't select doesn't exist for it: the answer is `PROJECT_NOT_FOUND`,
+  the same as for an app that was never created. A fork's template is readable
+  with the fork. `--read-only` tokens can clone and fetch, not push. Removing a
+  token (`serve token remove`) works on the next request.
+- **Who pushed.** The actor comes from the token, never from the client: the
+  reflog, `clade log` and `clade changes` name it as the pusher. Commit authors
+  must still be valid actors, as for a local clone.
+- **Every push passes the same checks as a local one** (author, trailers, ignored
+  files, symlinks, owned paths, no forced pushes), with the same codes. On top, a
+  push can only carry its own app's objects: the server unpacks it into a private
+  folder, refuses it (`CROSS_PROJECT_HISTORY`) if it points at an object of
+  another app that it doesn't carry itself (with the same answer for an object
+  that exists nowhere, so a push can't be used to probe the store), and only then moves the objects into
+  the store. A refused push leaves nothing behind. Fetches can't be made to
+  read another app's objects either.
+- **Transport.** TLS is required unless `--listen` is a loopback address
+  (`127.0.0.1`, `::1`, `localhost`); behind a TLS proxy, listen on loopback.
+  Certificates are always checked: against the system's, or, for a private CA,
+  against the PEM file named by `CLADE_CA_FILE`. There is no way to skip the check.
+  `clade+http://` works only for a loopback server.
+- **Limits.** Pushes up to `--max-body` (512 MiB), 32 requests at a time
+  (`--max-concurrent`; the next gets the retryable `SERVER_BUSY`, which the helper
+  retries itself), 10 minutes a request. `SIGTERM` lets running requests finish
+  (up to 30 s) and exits.
+- **Logs.** One JSON line per request on stderr (time, token id, actor, app,
+  operation, status, duration). Tokens are never logged.
+
+A clone made this way holds its own objects, so the first clone downloads the app's
+whole history, including its template's. Plain `git clone https://…` without the
+`clade` binary is not supported yet, and the `clade` CLI itself doesn't talk to a
+server: `forks`, `update` and the like run where the store is.
 
 ## Knowing when something changed
 

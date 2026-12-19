@@ -46,7 +46,7 @@ clade [global flags] <command> [args] [flags]
 
 | Group | Commands |
 |---|---|
-| Store | `init`, `stats`, `verify`, `maintain`, `changes` |
+| Store | `init`, `stats`, `verify`, `maintain`, `changes`, `serve`, `serve token add`, `serve token list`, `serve token remove` |
 | Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `clone`, `ref`, `push`, `forks`, `emancipate`, `rejoin` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge`, `update` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
@@ -327,6 +327,176 @@ them; `maintain` removes them.
 no work proportional to history. On the benchmark machine (06 §8) a call on
 10,000 branches takes about 28 ms with nothing changed and 47 ms with one change
 in-process, and about 30 and 50 ms as a whole `clade` process.
+
+### `clade serve`
+
+```text
+clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
+            [--max-body <size>] [--max-concurrent <n>]
+clade serve token add <id> --actor <kind>:<id> --project <pattern>... [--read-only] [--expires <time>]
+clade serve token list
+clade serve token remove <id>
+```
+
+Serves the same push and fetch rules as "The `clade::` remote" over HTTP(S), for
+agents on machines that can't read the store's disk. Unlike a local clone, it
+**is** a security boundary: a token sees only the projects it was issued for,
+and nothing it sends can reach the objects of another project. The client is the
+same `git-remote-clade` helper, reached through `clade clone clade+https://…`
+(below). Plain git without the `clade` binary is not supported.
+
+**The process.** Runs in the foreground, takes no actor, and needs a store. The
+server holds no state beyond open connections and a short cache of what a token
+may see; every operation is the engine code of the CLI, under the same locks
+(04 §2). `SIGTERM` (or Ctrl-C) stops accepting connections, lets running
+requests finish for at most 30 s, then closes what is left and exits 0 (a
+running push that is cut off leaves only unreferenced objects, 04 §6).
+
+- **TLS is required** unless `--listen` is a loopback address (`127.0.0.0/8`,
+  `::1` or `localhost`; an empty host, `0.0.0.0` and `::` are not). Without it, serve
+  refuses to start (`INVALID_ARGUMENT`, before it opens anything). Behind a TLS proxy, listen
+  on loopback. `--tls-cert` and `--tls-key` go together. TLS 1.2 or newer.
+- **Log.** One JSON line per request on stderr: `time`, `token` (the token's *id*), `actor`,
+  `project`, `op` (`refs`, `fetch`, `push`), `method`, `status`, `code` (`ok` or the
+  error code), `duration_ms` and `remote` (the peer's IP). The token itself and
+  the `Authorization` header are never logged, nor are request bodies. The server also writes `{"event":"listening","addr":…}`
+  once it accepts connections (so `--listen 127.0.0.1:0` can be used and the port
+  read), `shutting_down`, `stopped` and, if the grace period ran out, `shutdown_forced`.
+- **Limits.** `--max-body` (default 512 MiB; `KiB`, `MiB`, `GiB` or bytes) bounds a push body,
+  counted while it is read, so a body that lies about its length is cut off at the
+  limit. `--max-concurrent` (default 32) bounds requests in flight; the one over the
+  limit gets `SERVER_BUSY` (HTTP 503, `Retry-After`). A request may take 10 minutes.
+  Fetch and push of one project serialize only where the CLI does (branch locks);
+  different projects run in parallel.
+
+**Tokens** are in `.store/serve/tokens.json` (01 §1; directory mode 0700, file 0600):
+
+```json
+{ "tokens": [
+  { "id": "builder-7", "actor": "agent:builder-7", "sha256": "<hex>",
+    "projects": ["apps/sales-*", "apps/hr-portal"], "write": true,
+    "expires": "2027-03-01T00:00:00Z" } ] }
+```
+
+- The client sends `Authorization: Bearer <token>`. A token is `clade_` and 43 characters
+  of base64url (32 bytes from `crypto/rand`). Only its SHA-256 is stored. The server hashes
+  what it is sent and compares with **every** token's hash in constant time, so that
+  neither the answer nor its timing says which token exists. An unknown, expired or
+  malformed token, and none, are the same `UNAUTHENTICATED` answer. A token file that
+  can't be read or parsed serves nobody (`INTERNAL`): the server fails closed.
+- The file is re-read when it changes (checked on every request by its size, mtime and
+  inode; a file modified within the last 2 s is read on every request, so a rewrite
+  within the clock's granularity is not missed). Removing a token takes effect on the next request; a request that has already
+  passed authentication finishes.
+- **The actor comes from the token,** never from the client. The reflog (`clade push
+  <actor>`) and `changes` record the token's actor as the pusher. Pushed commits must still
+  have a valid actor as author (check `INVALID_AUTHOR`), which need not be the token's.
+- `projects` are patterns of gitignore syntax (01 §2), evaluated like the pattern file,
+  against the project's ID. **Scope is applied first, before anything of the store is
+  read.** A project the token doesn't select doesn't exist for it: `PROJECT_NOT_FOUND`
+  with the same message, status, headers and work as for a project that really doesn't
+  exist (never "forbidden"). Upstream reads are allowed for the parent a fork follows
+  (`?upstream=1` on the fork's own URL), whatever the patterns say.
+- `write: false` tokens can clone and fetch only; a push is `READ_ONLY_TOKEN`.
+- `clade serve token add <id>` prints the new token **alone on stdout** (and a `note:` on
+  stderr that it can't be shown again; `--json` has it in `token`). `<id>` is 1–64 letters,
+  digits, dots, underscores or hyphens and is unique (`INVALID_ARGUMENT` otherwise).
+  `--actor` is required and must be a valid actor; `--project` is required and repeatable.
+  `--expires` takes an RFC 3339 time, a date (`2027-03-01`, UTC midnight), or a span
+  from now (`30d`, `12h`). `token list` shows id, actor, patterns, `read-write` or
+  `read-only` and expiry, never a secret or hash; `token remove <id>` is `INVALID_ARGUMENT`
+  for an unknown id. They take the token file's lock (`.store/locks/_serve-tokens.lock`) and
+  write it atomically; they work whether or not a server is running.
+
+**API** (versioned; used by the helper). Every error is the spec 05 §7 error object with
+the HTTP status of its code (401 `UNAUTHENTICATED`, 403 `READ_ONLY_TOKEN`, 404 for a missing
+project or branch, 409 `LOCKED` and `HEAD_MOVED`, 413 `PAYLOAD_TOO_LARGE`, 503 `SERVER_BUSY`,
+500 for internal and git failures, 400 for everything else). The
+request is checked in this order: token (401) → the concurrency limit (503) → the URL and
+project ID (400) → method → scope (404) → write permission (403) → the operation.
+
+| Request | Does |
+|---|---|
+| `GET /v1/projects/<project>/refs[?upstream=1]` | The branches the helper's `list` shows, the default branch, the token's actor and whether it may write. With `upstream=1`, the one branch the project follows. |
+| `POST /v1/projects/<project>/fetch` | JSON `{wants, haves}`; the response is a pack (`git pack-objects --revs`) of what the wants need and the haves don't. |
+| `POST /v1/projects/<project>/push` | The body is the length of a JSON header (4 bytes, big-endian), the header (`updates` of `{ref, old, new}` and `dry_run`), then the pack. The response lists one result per ref. |
+
+**Fetch.** A want must be a commit **reachable from the project's refs or its
+upstream branch**; anything else, whether it exists in the store or not, is the same
+`INVALID_ARGUMENT` ("not part of this project"). The haves are only hints: those that
+are not reachable from that same set are **dropped before `pack-objects` runs**, so the
+pack can't be built against a foreign object, and its contents are exactly those of a
+request without them. A remote clone has no alternates, so its first clone downloads the
+project's full history (including the template's).
+
+**Push.** The helper sends a **non-thin** pack (every object that isn't already in the
+project's own refs or upstream, with no delta against anything it leaves out). The server:
+
+1. Makes a **quarantine** folder under `.store/tmp/quarantine-*` and indexes the pack into it with
+   `git index-pack --stdin --fsck-objects` (**not** `--strict`, whose link check would answer
+   differently for an object the store has and one nobody has), **without `--fix-thin`**, so an object that is not in
+   the pack can't complete a delta. The store's objects are only an *alternate* of the
+   quarantine, so reading is possible but nothing is written into the store. A pack
+   that needs a base it doesn't carry is `CROSS_PROJECT_HISTORY` (the same answer whether
+   the base is in the store or nowhere); one that is corrupt or fails fsck is `INVALID_ARGUMENT`.
+2. For each ref, lists `rev-list --objects --missing=print <new tip> --not <the project's refs> <the upstream head>`
+   (bounded by the push limits). **Every object listed must be in the quarantine pack itself.** An
+   object the pack doesn't carry, which the store has or nobody has, means the tree or a
+   commit points at an object by name that the client didn't send, so the push is
+   `CROSS_PROJECT_HISTORY`. **No oracle:** a push must not let a client find out whether
+   an object it refers to exists in the store (another project's blob, a guessed secret's
+   hash, a commit). An object another project has and one that doesn't exist therefore
+   get the *identical* answer (same status, code, message and fields): the first such
+   object in walk order is named, by the name the client itself wrote, with no path and
+   no count, and nothing below it (a foreign tree's contents) is read or shown. A ref's
+   tip or `old` that is not a full object name is `INVALID_ARGUMENT`.
+3. Only then runs every check of "Applying a push" above for that ref, unchanged
+   (the same code, with the same errors in the same order), and installs the ref's
+   objects into the store with the same loose-or-pack rule (`transfer.unpackLimit`).
+   The quarantine is an overlay on the store while this runs, so a refused ref has
+   written nothing: of a push of several refs, only the accepted refs' objects reach
+   the store.
+4. Applies the ref (steps 2–6 of "Objects are copied, then the branch is updated"),
+   with the token's actor.
+
+The quarantine folder is removed in every case, even after a panic; a kill leaves a
+folder in `.store/tmp` that `maintain` removes once it is a day old. A refused push
+leaves **no** object in the store. A body over `--max-body` is `PAYLOAD_TOO_LARGE`
+(413), cut while reading. A malformed header, URL or JSON is `INVALID_ARGUMENT`;
+ref names are validated exactly as for a local push (`REF_NOT_ALLOWED`,
+`INVALID_BRANCH_NAME`). The project's pushes with `old` that no longer matches are
+`HEAD_MOVED`. `.store/serve/` and the token file are not reachable through any
+request: the only paths served are the three above, and a project ID that is not a valid
+project path (01 §4) is `INVALID_ARGUMENT` before it touches the disk.
+
+The result per ref is `{ref, ok, outcome, commits, error}` with outcome `updated`, `created`,
+`deleted` or `up-to-date`, and the error object as above. After a push that moved a
+ref the server runs the automatic maintenance of every write command.
+
+**The client.** `clade clone clade+https://host:port/<project> <dir> [-b <branch>]`
+(`clade+http://` is accepted only for a loopback host). It needs no store, no `--root`
+and no `--actor`. It asks the server for the refs, `git init`s `<dir>`, and sets:
+
+```text
+remote.origin.url      = clade::https://host:port/apps/sales-dash
+remote.origin.fetch    = +refs/heads/*:refs/remotes/origin/*
+remote.upstream.url    = clade::https://host:port/templates/react    # a fork that follows its parent
+remote.upstream.fetch  = +refs/heads/main:refs/remotes/upstream/main
+clade.project          = apps/sales-dash
+user.name              = agent:builder-7        # --actor/CLADE_ACTOR, else the token's actor
+user.email             = builder-7@agent.clade.invalid
+```
+
+(no `clade.root`, no alternates: the clone holds its own objects). Then it fetches, and checks
+out `-b` as for a local clone. **The token is never written to the clone**: it comes
+from `CLADE_TOKEN` in the environment of every git command (clone, fetch, push), and a
+command without it is `UNAUTHENTICATED` with a hint naming `CLADE_TOKEN`. TLS
+certificates are always verified, against the system's roots, or, with `CLADE_CA_FILE`
+naming a PEM file, against **only** the authorities in that file (replacing the system
+roots, so a private CA is exact). There is no option to skip verification. Redirects are not followed.
+`clade+https` URLs have an `https` clone URL, and a plain `http` URL
+to a non-loopback host is `INVALID_ARGUMENT` before a request is made. A
+`SERVER_BUSY` answer is retried up to 4 times, with a growing pause.
 
 ---
 
@@ -657,6 +827,7 @@ cover files and symlinks.
 
 ```text
 clade clone <project> <dir> [-b <branch>]
+clade clone clade+https://host:port/<project> <dir> [-b <branch>]    # a clade serve, no store needed
 ```
 
 Makes `<dir>` an ordinary git repository of one project, for an agent that
@@ -700,6 +871,12 @@ boundary: anyone with file access to the store can read all of it.
   clone fails with `GIT_FAILED` and the hint to reinstall.
 - Reads refs and objects only. Takes **no lock** and needs no actor. Not a
   write command.
+- With a `clade+https://` (or loopback `clade+http://`) address instead of a
+  project, the clone is made through a server (`clade serve`) and has no
+  store: see "The client" under `clade serve`. Everything above about
+  `<dir>`, `-b` and the failed-clone cleanup holds; there are no alternates and no
+  `clade.root`, and `PROJECT_NOT_FOUND` is also what a project the token can't
+  see gets.
 
 Output:
 
@@ -743,9 +920,20 @@ The protocol: capabilities `fetch`, `push` and `option`, with `list` and
   (the commits and paths, and the hints) is written to the helper's stderr,
   which git shows as it is.
 
+**Through a server.** A URL `clade::https://host:port/<project>` (or `clade::http://`
+for loopback) makes the helper a client of `clade serve` instead of a reader of the
+store: `list` is `GET refs` (the upstream remote asks with `?upstream=1`, through
+the clone's own project), `fetch` is `POST fetch` with the commits the clone already
+has as haves, and its pack is completed and kept in the clone (`index-pack
+--fix-thin`), and `push` sends a non-thin pack and the ref updates. The checks and
+errors are those of the server (`clade serve`, "Push"), shown as for a local clone.
+`UPSTREAM_READ_ONLY` and `READ_ONLY_TOKEN` are also refused by the helper before
+anything is sent. The token comes from `CLADE_TOKEN`, the actor of a push from the token.
+
 The actor of a push is `CLADE_ACTOR`, else the clone's `user.name` if it is a
 valid actor; with neither, a push fails with `ACTOR_REQUIRED` (reading never
-needs one). The session comes from `CLADE_SESSION` and the lock wait from
+needs one). Through a server the actor is the token's, and `CLADE_ACTOR`
+is not sent. The session comes from `CLADE_SESSION` and the lock wait from
 `CLADE_LOCK_TIMEOUT`. In the code this side is called "receive", so it is not
 mistaken for `clade push` (spec 11), which sends a project the other way.
 

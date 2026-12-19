@@ -2,8 +2,9 @@
 
 GitClade ships as one binary, `clade`. Its users are AI agents and scripts
 running it from a shell, plus humans, and backends that call it as a
-program. There is no library API and no server. Whatever drives the agent
-(MCP, HTTP, a workbench backend) is outside this project and just runs
+program. There is no library API. The only server is `clade serve` (02), which
+exists for the `clade` helper on machines without the store. Whatever drives the
+agent (MCP, HTTP, a workbench backend) is outside this project and just runs
 `clade`.
 
 The default output is **plain text designed to be read by an agent**. It is
@@ -28,6 +29,10 @@ alone.
 - A missing actor on a write fails with `ACTOR_REQUIRED`, and the hint shows
   `export CLADE_ACTOR=agent:<your-id>`.
 - A flag takes precedence over its environment variable.
+- Two variables belong to clients of `clade serve` and have no flag: `CLADE_TOKEN`
+  (the bearer token; never written to a clone, never printed, never logged) and
+  `CLADE_CA_FILE` (a PEM file of the only certificate authorities to trust). git
+  passes both on to the helper.
 
 ## 2. Output streams
 
@@ -239,7 +244,11 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `deleted` | Per deletion: `project`, `deleted_at`, `actor` (left out when unknown), `branches`: `{branch, ref, tombstone}` for each. Then `next_cursor`. |
 | `undelete` | `project` (the restored ID), `source` (the deleted ID), `deleted_at`, `actor`, `head`, `workspace`, `branches`: `{branch, head, workspace, uncommitted, rebuilt}` for each, `notes`. |
 | `export` | `project`, `branch`, `commit` (full SHA), `format`, `to`, `files`, `bytes`. |
-| `clone` | `project`, `branch`, `dir` (absolute), `origin` (`clade::<project>`), `upstream` (`clade::<parent>`; left out when there is none), `actor` (left out when none was given). A note about a missing parent branch goes to stderr as a note object. |
+| `clone` | `project`, `branch`, `dir` (absolute), `origin` (`clade::<project>`, or `clade::https://host:port/<project>` for a server), `upstream` (`clade::<parent>`; left out when there is none), `actor` (left out when none was given). A note about a missing parent branch goes to stderr as a note object. |
+| `serve token add` | `id`, `actor`, `projects` (the patterns), `write`, `expires` (left out when it never does), `token` (the secret, the only time it is shown). |
+| `serve token list` | Per token: `id`, `actor`, `projects`, `write`, `expires`. Never a secret or hash. |
+| `serve token remove` | `id`, `removed`: `true`. |
+| `serve` | Prints no result. With `--json` stderr carries the events (`listening`, `shutting_down`, `stopped`) and the per-request log as one JSON object each; they are always JSON, with or without `--json`. |
 | `ref` | `project`, `branch`, `ref`, `head`; with `--git-dir`: `git_dir` only. |
 | `push` | `project`, `branch`, `remote` (the URL as shown: no password, and for https no user), `as`, `outcome` (`pushed` or `up_to_date`), `head` (full SHA), `previous_remote_head` (full SHA, or `null` on a first push), `commits_sent` (0 when up to date), `actor`. A rejected, unreachable or unauthorised push is an error object on stderr (03). |
 | `emancipate` | `project`, `outcome` (`emancipated` or `already`), `head` (full SHA), `parent` `{project, branch}`, `reason`, `since`, `actor` (the emancipation's own, also for `already`), `notes`. |

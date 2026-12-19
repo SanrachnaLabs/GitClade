@@ -11,6 +11,7 @@ import (
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/serveproto"
 )
 
 type output struct {
@@ -137,6 +138,16 @@ func (a *app) run(ctx context.Context, args []string) int {
 		}
 		remaining = remaining[1:]
 	}
+	if remaining[0] == "serve" && len(remaining) > 1 && remaining[1] == "token" {
+		// Token commands are three words: clade serve token <add|list|remove>.
+		if len(remaining) > 2 {
+			cmd = findCommand(commands, "serve token "+remaining[2])
+		}
+		if cmd == nil {
+			return a.fail(ctx, clierr.Usage("serve token needs a subcommand: add, list or remove"), nil)
+		}
+		remaining = remaining[2:]
+	}
 	if cmd == nil {
 		return a.fail(ctx, clierr.Usage(fmt.Sprintf("unknown command %q", remaining[0])), nil)
 	}
@@ -213,14 +224,16 @@ func (a *app) run(ctx context.Context, args []string) int {
 	if err != nil {
 		return a.fail(ctx, err, cmd)
 	}
-	if options.Root == "" {
+	// A clone of a server's project (clade+https://…) reads no store: the server does.
+	remoteClone := cmd.name == "clone" && len(positional) > 0 && serveproto.IsUserURL(positional[0])
+	if options.Root == "" && !remoteClone {
 		return a.fail(ctx, &clierr.Error{
 			Code: clierr.StoreNotFound, Message: "no store root is set",
 			Hints: []clierr.Hint{clierr.Say("Set CLADE_ROOT=/path/to/store, or pass --root /path/to/store.")},
 		}, cmd)
 	}
 	var store *engine.Store
-	if cmd.name != "init" {
+	if cmd.name != "init" && !remoteClone {
 		store, err = engine.OpenStore(ctx, options)
 		if err != nil {
 			return a.fail(ctx, err, cmd)
@@ -235,7 +248,12 @@ func (a *app) run(ctx context.Context, args []string) int {
 		return a.fail(ctx, err, cmd)
 	}
 	err = cmd.handler(ctx, invocation{options: options, store: store, args: positional, flags: cmd.values, output: a.output, getenv: a.getenv, helperDir: a.helperDir})
-	code := a.fail(ctx, err, cmd)
+	failCtx := ctx
+	if cmd.name == "serve" && err == nil {
+		// SIGTERM is how a server is stopped: finishing in time is a success.
+		failCtx = context.Background()
+	}
+	code := a.fail(failCtx, err, cmd)
 	// Engine handlers have returned, releasing all command locks. Maintenance
 	// errors (including cancellation during maintenance) cannot undo this result.
 	if code == 0 && cmd.write && !cmd.values.dryRun && a.getenv("CLADE_AUTO_MAINTAIN") != "0" {

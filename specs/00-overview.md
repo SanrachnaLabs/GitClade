@@ -70,18 +70,25 @@ remote works because everything is ordinary git data.
 - Rebase, cherry-pick, octopus merges, partial merges and squash merges.
 - Pull, fetch and sync between machines. (On one machine, plain git reaches a
   project through `clade clone` and the `clade::` remote; `clade push` sends a
-  project to an outside git remote. A server for other machines is a later
-  step.)
+  project to an outside git remote. For other machines, `clade serve` lets
+  `clade clone clade+https://…` clone and push through the same checks; the
+  store itself never leaves its machine.)
 
 **Not this project's job.** Git has no say over these:
 
-- **How agents connect.** No library API, HTTP server or MCP server. Programs
-  can ask for JSON output (`--json`, 05 §7).
-  Whatever hosts the agent runs `clade`.
+- **How agents connect.** No library API or MCP server. Programs can ask for
+  JSON output (`--json`, 05 §7). Whatever hosts the agent runs `clade`, or,
+  from another machine, plain git through the `clade` helper against
+  `clade serve` (02): the one HTTP interface, with its own tokens, made for that
+  helper and not for other programs.
 - **Access control.** Git has no per-folder or per-branch permissions. The
-  caller decides who may run what.
+  caller decides who may run what. The one exception is `clade serve`: a token
+  sees only the projects it was issued for, and a server never exposes the objects
+  of another project (02, `clade serve`). Everyone with a shell on the store's
+  machine still reads all of it.
 - **Several hosts.** A store lives on one machine's local disk. Network
   filesystems are **not supported**, because git's locking isn't safe on them.
+  Other machines reach it through `clade serve`, not by mounting it.
 - **Windows.** Linux is the production target and macOS is for development.
 - **Cross-project search and analysis.** Agents can use `grep` and similar tools
   directly on the workspace folders.
@@ -110,12 +117,12 @@ remote works because everything is ordinary git data.
 
 | Group | Commands |
 |---|---|
-| Store | `init`, `stats`, `verify`, `maintain`, `changes` |
+| Store | `init`, `stats`, `verify`, `maintain`, `changes`, `serve`, `serve token add`, `serve token list`, `serve token remove` |
 | Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `clone`, `ref`, `push`, `forks`, `emancipate`, `rejoin` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge`, `update` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
 
-There are 31 commands, plus `help`. Every version command takes
+There are 35 commands, plus `help`. Every version command takes
 `-b <branch>`, which defaults to `main`.
 
 ## Typical agent session

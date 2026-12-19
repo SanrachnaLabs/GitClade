@@ -672,15 +672,27 @@ func TestChangesWait(t *testing.T) {
 	})
 
 	t.Run("a change the filter hides does not wake it", func(t *testing.T) {
+		// The hidden commit runs in git processes, which under load can take
+		// longer than any short wait: the wait is long enough that it lands inside
+		// it, and the commit is joined before the subtest ends so that it can't
+		// leak into the next one. (A 400ms wait made this flaky: the wait ended
+		// first, and the cursor had nothing to move past.)
+		const wait = 3 * time.Second
+		committed := make(chan error, 1)
 		go func() {
 			time.Sleep(50 * time.Millisecond)
 			putFile(t, filepath.Join(other.Workspace, "file"), "two\n")
-			_, _ = s.Commit(ctx, actorOptions("agent:other"), other.Project, CommitOptions{Message: "Other"})
+			_, err := s.Commit(ctx, actorOptions("agent:other"), other.Project, CommitOptions{Message: "Other"})
+			committed <- err
 		}()
 		started := time.Now()
-		result, err := s.Changes(ctx, ChangesOptions{Since: cursor, Wait: 400 * time.Millisecond, Projects: []string{"apps/wait"}})
-		if err != nil || len(result.Changes) != 0 || time.Since(started) < 390*time.Millisecond {
-			t.Fatalf("filtered wait = %+v, %v after %s", result, err, time.Since(started))
+		result, err := s.Changes(ctx, ChangesOptions{Since: cursor, Wait: wait, Projects: []string{"apps/wait"}})
+		elapsed := time.Since(started)
+		if err != nil || len(result.Changes) != 0 || elapsed < wait-10*time.Millisecond {
+			t.Fatalf("filtered wait = %+v, %v after %s", result, err, elapsed)
+		}
+		if err := <-committed; err != nil {
+			t.Fatal(err)
 		}
 		// The cursor still moved past the hidden change.
 		if result.Cursor == cursor {

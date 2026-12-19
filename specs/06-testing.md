@@ -542,6 +542,57 @@ the swap (workspace put back), `HEAD_MOVED` from a stale expected head, and the
 ref rules. These use Go-only failure points on `Store`, which no flag or
 variable reaches.
 
+### Serving over the network (`clade serve`, roadmap 31)
+
+Two layers. `internal/serve/serve_test.go` drives the handler over loopback HTTP with a
+real store, token files and hand-made packs (built with git plumbing and, for the
+thin and hostile ones, by writing pack bytes directly); `test/integration/serve_test.go`
+starts the built `clade serve` as a process (loopback HTTP, and TLS with a
+certificate generated in the test, trusted through `CLADE_CA_FILE`) and drives real git
+through `clade clone clade+http(s)://…`. Covered:
+
+- **Scope.** A token scoped to some projects lists, clones, fetches and pushes only those;
+  a hidden and a nonexistent project get byte-identical `PROJECT_NOT_FOUND` answers
+  (also through git); upstream is readable with its fork and nothing else is.
+- **Isolation of fetch.** A want that is another project's commit, or doesn't exist,
+  is refused with the same error; a have from another project is ignored: the pack is
+  identical to one without that have.
+- **Isolation of push.** A push whose tree names another project's blob by SHA, without
+  sending it, is refused; a pack with a delta against another project's object (made
+  by hand, valid once completed from the store) is refused; a commit built on another
+  project's commit is refused; every refusal leaves the store's objects exactly as they were
+  and no `quarantine-*` folder behind; in a push of two refs, one good and one refused,
+  only the good ref's objects arrive.
+- **No oracle.** Each of these is built twice, naming another project's object and one
+  that exists nowhere, and the two answers must be the same bytes but for the name the
+  client wrote: a tree entry (blob, and a subtree), a commit parent, a delta base, and
+  the pushed tip; all are `CROSS_PROJECT_HISTORY`, with the store unchanged and no
+  quarantine left. The same for fetch (a foreign and a made-up want, a foreign and a
+  made-up have) and for refs (a project the token can't see and one that doesn't exist).
+- **The same checks as a local clone.** Author, `Clade-*` trailer, ignored file, force push,
+  owned path and symlink are run through a local clone and through the server and must
+  give the same code, with the store unchanged.
+- **Tokens.** Missing, unknown, expired and removed tokens (also mid-session, between two
+  git commands) are `UNAUTHENTICATED`; a read-only token pushes `READ_ONLY_TOKEN`; a
+  broken token file serves nobody; the file is 0600 and holds no secret; `token
+  add|list|remove` and their errors; a token never appears in the server's log, a
+  clone's config or files, or an error.
+- **Limits and process.** A push over `--max-body` is `PAYLOAD_TOO_LARGE` (declared by its
+  length, or cut while a body of unknown length is read); a request over `--max-concurrent`
+  is `SERVER_BUSY`, which the helper's client (`internal/remotehelper/client_test.go`) retries
+  4 times and then reports; that test also checks that the token travels only in the
+  `Authorization` header, that redirects are not followed, and that plain `http` to a
+  non-loopback host is refused before anything is sent; malformed requests are `INVALID_ARGUMENT`; non-loopback
+  `--listen` without TLS refuses to start; `SIGTERM` lets a running request finish, then exits 0, and
+  forces after the grace period.
+- **End to end.** Clone, commit, push, fetch, pull, a new branch and its deletion, and a fork
+  with its upstream, over HTTP and over TLS; the reflog, `log` and `changes` name the
+  token's actor as the pusher; the TLS client refuses an unknown certificate.
+
+`TestJSONEveryCommand` covers `serve token add`, `list` and `remove` (the secret masked) and the
+startup refusal of `serve`; `serve` itself never ends by itself, so its
+events are tested in the integration suite instead.
+
 ## 8. Benchmarks
 
 Each benchmark uses a fixture **template**: a realistic small React/Vite app

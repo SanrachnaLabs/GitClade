@@ -30,6 +30,16 @@ type Config struct {
 	// PathPrefix is put in front of PATH for the git process, so that git
 	// finds the git-remote-clade helper next to the running clade binary.
 	PathPrefix string
+	// ObjectDir is GIT_OBJECT_DIRECTORY: where new objects are written, and the
+	// first place they are read from. With Alternates, it makes a quarantine
+	// (spec 31): the store's objects can be read, and nothing reaches the store.
+	ObjectDir string
+	// Alternates is GIT_ALTERNATE_OBJECT_DIRECTORIES, read-only object folders.
+	Alternates []string
+	// Env is extra KEY=VALUE entries for the process, set by trusted code only:
+	// the settings the remote helper's git processes need to reach a server
+	// (CLADE_TOKEN, CLADE_CA_FILE, proxy variables). No other code sets it.
+	Env []string
 }
 
 type Executor struct{ config Config }
@@ -230,6 +240,10 @@ func (e *Executor) environment(readOnly bool) []string {
 	if e.config.PathPrefix != "" {
 		path = e.config.PathPrefix + string(os.PathListSeparator) + path
 	}
+	home := filepath.Join(e.config.Root, ".store", "tmp")
+	if e.config.Root == "" {
+		home = os.TempDir()
+	}
 	env := []string{
 		"PATH=" + path,
 		"GIT_CONFIG_NOSYSTEM=1",
@@ -237,7 +251,7 @@ func (e *Executor) environment(readOnly bool) []string {
 		"GIT_ATTR_NOSYSTEM=1",
 		"GIT_TERMINAL_PROMPT=0",
 		"LC_ALL=C",
-		"HOME=" + filepath.Join(e.config.Root, ".store", "tmp"),
+		"HOME=" + home,
 	}
 	if e.config.GitDir != "" {
 		env = append(env, "GIT_DIR="+e.config.GitDir)
@@ -248,6 +262,13 @@ func (e *Executor) environment(readOnly bool) []string {
 	if e.config.IndexFile != "" {
 		env = append(env, "GIT_INDEX_FILE="+e.config.IndexFile)
 	}
+	if e.config.ObjectDir != "" {
+		env = append(env, "GIT_OBJECT_DIRECTORY="+e.config.ObjectDir)
+	}
+	if len(e.config.Alternates) > 0 {
+		env = append(env, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+strings.Join(e.config.Alternates, string(os.PathListSeparator)))
+	}
+	env = append(env, e.config.Env...)
 	if readOnly {
 		env = append(env, "GIT_OPTIONAL_LOCKS=0")
 	}
