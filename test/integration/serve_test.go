@@ -197,6 +197,7 @@ func (c *clone) mustPush(args ...string) {
 }
 
 func TestServeEndToEndOverLoopbackHTTP(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	mustRun(t, root, "fork", "apps/site", "apps/fork")
 	tok := token(t, root, "builder-7", "agent:builder-7", "--project", "apps/*")
@@ -318,6 +319,7 @@ func walkFiles(t *testing.T, dir string, visit func(path string, data []byte)) {
 }
 
 func TestServeOverTLSWithAPrivateCA(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	cert, key := selfSigned(t)
 	tok := token(t, root, "tls", "agent:tls", "--project", "apps/site")
@@ -358,6 +360,7 @@ func TestServeOverTLSWithAPrivateCA(t *testing.T) {
 }
 
 func TestServePlainHTTPIsOnlyForLoopback(t *testing.T) {
+	t.Parallel()
 	cmd := exec.Command(binary, "clone", "clade+http://192.0.2.7:8417/apps/site", filepath.Join(t.TempDir(), "x"))
 	cmd.Env = gitEnv(t, "CLADE_TOKEN=clade_secret")
 	r := collect(cmd)
@@ -371,6 +374,7 @@ func TestServePlainHTTPIsOnlyForLoopback(t *testing.T) {
 }
 
 func TestServeRefusesToListenOnTheNetworkWithoutTLS(t *testing.T) {
+	t.Parallel()
 	root := store(t)
 	for _, addr := range []string{"0.0.0.0:0", ":0", "[::]:0"} {
 		r := run(root, "serve", "--listen", addr)
@@ -410,6 +414,7 @@ func TestServeStopsOnSIGTERM(t *testing.T) {
 }
 
 func TestServeTokenCommands(t *testing.T) {
+	t.Parallel()
 	root := store(t)
 	secret := token(t, root, "builder-7", "agent:builder-7", "--project", "apps/sales-*", "--project", "apps/hr-portal", "--expires", "2999-01-01")
 	file := filepath.Join(root, ".store", "serve", "tokens.json")
@@ -461,6 +466,7 @@ func TestServeTokenCommands(t *testing.T) {
 }
 
 func TestServeScopeThroughGit(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	mustRun(t, root, "create", "apps/hr-portal")
 	tok := token(t, root, "scoped", "agent:scoped", "--project", "apps/site")
@@ -582,6 +588,7 @@ var rejection = regexp.MustCompile(`\[remote rejected\][^\n]*\(([A-Z_]+):`)
 // TestServePushesHitTheSameChecksAsALocalClone runs the refusals of spec 30
 // through a local clone and through the server, and wants the same code.
 func TestServePushesHitTheSameChecksAsALocalClone(t *testing.T) {
+	t.Parallel()
 	type scenario struct {
 		name, project, code string
 		hints               []string
@@ -694,6 +701,7 @@ func TestServePushesHitTheSameChecksAsALocalClone(t *testing.T) {
 // TestServeRefusedPushKeepsNoObjects pushes a secret through the server and
 // proves the store has no trace of it afterwards.
 func TestServeRefusedPushKeepsNoObjects(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	tok := token(t, root, "t", "agent:t", "--project", "apps/site")
 	s := startServer(t, root)

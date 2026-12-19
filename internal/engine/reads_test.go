@@ -17,6 +17,7 @@ import (
 )
 
 func TestLogHistoryAndPaging(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	source := createProject(t, s, "templates/source", map[string]string{"src/file": "one\n", "doc": "first\n", "a*": "literal\n", "abc": "other\n"})
@@ -134,6 +135,7 @@ func diffOptions(from, to string) DiffOptions {
 }
 
 func TestDiffSummaryLiteralPathsAndPatch(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/diffs", map[string]string{"file": "one\nkeep\n", "deleted": "old\n", "a*": "literal\n", "abc": "glob\n", "binary": "\x00old"})
@@ -229,6 +231,7 @@ func TestDiffPatchBudget(t *testing.T) {
 }
 
 func TestCatWindowsBinaryAndPaths(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/cats", map[string]string{"text": "a€日z\n", "binary": "nul\x00tail", "invalid": "bad\xfftail", "dir/file": "nested", "a*": "literal", "abc": "glob", "probe": strings.Repeat("a", 8191) + "€text", "empty": ""})
@@ -281,6 +284,7 @@ func TestCatWindowsBinaryAndPaths(t *testing.T) {
 }
 
 func TestLSShapesAndPaging(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/ls", map[string]string{"a": "one", "dir/file": "nested", "dir/sub/exec": "executable", "dir.ext": "x", "z": "last"})

@@ -226,6 +226,7 @@ func objectCounts(t *testing.T, s *Store) (loose, packs int64) {
 }
 
 func TestReceiveSmallPushIsLooseLargePushIsPack(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "apps/site", map[string]string{"a.txt": "a\n"})
 	ctx := context.Background()

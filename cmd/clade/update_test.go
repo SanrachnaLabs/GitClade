@@ -42,6 +42,7 @@ func updateFixture(t *testing.T) (root string, run func(...string) (int, string,
 }
 
 func TestUpdateConflictOutput(t *testing.T) {
+	t.Parallel()
 	root, run := updateFixture(t)
 	mask := func(text string) string { return strings.ReplaceAll(text, root, "<ROOT>") }
 	step := func(name string, wantCode int, args ...string) (string, string) {
@@ -154,6 +155,7 @@ func TestUpdateConflictOutput(t *testing.T) {
 }
 
 func TestUpdateTakeUpstreamAndCleanOutput(t *testing.T) {
+	t.Parallel()
 	root, run := updateFixture(t)
 	cliFile(t, root, "templates/react/extra.txt", "extra\n")
 	if code, _, stderr := run("commit", "templates/react", "-m", "More"); code != 0 {
@@ -188,6 +190,7 @@ func readCLIFile(t *testing.T, root, path string) string {
 }
 
 func TestUpdateSkipAndForks(t *testing.T) {
+	t.Parallel()
 	root, run := updateFixture(t)
 	cliFile(t, root, "apps/hr-portal/wip.txt", "wip\n") // a skip doesn't need a clean workspace
 	if code, _, stderr := run("update", "apps/hr-portal", "--skip"); code != 1 || !strings.Contains(stderr, "error: INVALID_ARGUMENT: --skip needs a reason (-m)") {
@@ -228,6 +231,7 @@ func TestUpdateSkipAndForks(t *testing.T) {
 }
 
 func TestUpdateErrors(t *testing.T) {
+	t.Parallel()
 	root, run := updateFixture(t)
 	if code, out, stderr := run("update", "templates/react"); code != 1 || out != "" ||
 		stderr != "error: NO_UPSTREAM: templates/react has no upstream\nhint: templates/react wasn't forked from anything, so it has nothing to update from. To merge a branch, use `clade merge`.\n" {
@@ -268,6 +272,7 @@ func TestUpdateErrors(t *testing.T) {
 }
 
 func TestUpdateManyChangesAndLockfileOnBranch(t *testing.T) {
+	t.Parallel()
 	root, run := projectCLI(t)
 	ok := func(args ...string) {
 		t.Helper()
@@ -322,6 +327,7 @@ func TestUpdateManyChangesAndLockfileOnBranch(t *testing.T) {
 }
 
 func TestUpdateJSON(t *testing.T) {
+	t.Parallel()
 	root, run := updateFixture(t)
 	code, out, stderr := run("--json", "update", "apps/hr-portal")
 	if code != 4 {

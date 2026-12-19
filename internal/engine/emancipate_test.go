@@ -40,6 +40,7 @@ func cachedLineage(t *testing.T, s *Store, project string) lineageRecord {
 }
 
 func TestEmancipateWritesOneCommitWithTheHeadsTree(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	ctx := context.Background()
 	mine := edit(t, s, fork.Project, "My change", map[string]string{"mine.txt": "mine\n"})
@@ -89,6 +90,7 @@ func TestEmancipateWritesOneCommitWithTheHeadsTree(t *testing.T) {
 }
 
 func TestEmancipateAndRejoinAreSafeToRepeat(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	// Following already: rejoin writes nothing.
 	head := mainHead(t, s, fork.Project)
@@ -122,6 +124,7 @@ func TestEmancipateAndRejoinAreSafeToRepeat(t *testing.T) {
 }
 
 func TestRejoinCommitAndBehind(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	ctx := context.Background()
 	doEmancipate(t, s, fork.Project, "full redesign")
@@ -163,6 +166,7 @@ func TestRejoinCommitAndBehind(t *testing.T) {
 }
 
 func TestEmancipatedProjectIsHiddenRefusedAndStillAParent(t *testing.T) {
+	t.Parallel()
 	s, _, child := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	grand := forkOf(t, s, child.Project, "apps/grandchild")
 	other := forkOf(t, s, "templates/react", "apps/other")
@@ -218,6 +222,7 @@ func TestEmancipatedProjectIsHiddenRefusedAndStillAParent(t *testing.T) {
 }
 
 func TestRejoinThenUpdateCatchesUpOnEverythingMissed(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	doEmancipate(t, s, fork.Project, "full redesign")
 	edit(t, s, fork.Project, "Own work", map[string]string{"own.txt": "own\n"})
@@ -243,6 +248,7 @@ func TestRejoinThenUpdateCatchesUpOnEverythingMissed(t *testing.T) {
 }
 
 func TestHistoryAfterEmancipateStillHasTheForkCommitAndTemplateHistory(t *testing.T) {
+	t.Parallel()
 	s, tpl, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	edit(t, s, fork.Project, "Own work", map[string]string{"own.txt": "own\n"})
 	doEmancipate(t, s, fork.Project, "full redesign")
@@ -272,6 +278,7 @@ func TestHistoryAfterEmancipateStillHasTheForkCommitAndTemplateHistory(t *testin
 }
 
 func TestEmancipateAndRejoinErrors(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	standalone := createProject(t, s, "apps/standalone", map[string]string{"a.txt": "1\n"})
 	ctx := context.Background()
@@ -325,6 +332,7 @@ func TestEmancipateAndRejoinErrors(t *testing.T) {
 }
 
 func TestEmancipateWhileAnUpdateOrMergeIsInProgress(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "base\n"})
 	ctx := context.Background()
 	edit(t, s, fork.Project, "Mine", map[string]string{"a.txt": "mine\n"})
@@ -363,6 +371,7 @@ func TestEmancipateWhileAnUpdateOrMergeIsInProgress(t *testing.T) {
 }
 
 func TestEmancipateOnlyTouchesMain(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	branch := createBranch(t, s, fork.Project, "side", "")
 	putFile(t, filepath.Join(branch.Workspace, "side.txt"), "s\n")
@@ -377,6 +386,7 @@ func TestEmancipateOnlyTouchesMain(t *testing.T) {
 }
 
 func TestLineageCacheStaysCorrectAcrossEmancipateAndRejoin(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	parent := &LineageParent{Project: "templates/react", Branch: "main", Commit: fork.SourceSHA}
 	e := doEmancipate(t, s, fork.Project, "why")
@@ -395,6 +405,7 @@ func TestLineageCacheStaysCorrectAcrossEmancipateAndRejoin(t *testing.T) {
 }
 
 func TestInfoShowsOwnedPatternsAndEmancipation(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	ctx := context.Background()
 	info, err := s.Info(ctx, fork.Project)
@@ -427,6 +438,7 @@ func TestInfoShowsOwnedPatternsAndEmancipation(t *testing.T) {
 }
 
 func TestStatusWarnsAboutAnOwnFileThatDoesNotParse(t *testing.T) {
+	t.Parallel()
 	s, _, fork := templateAndFork(t, map[string]string{"a.txt": "1\n"})
 	ctx := context.Background()
 	status := func() StatusResult {

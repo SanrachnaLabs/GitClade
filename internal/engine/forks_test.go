@@ -48,6 +48,7 @@ func wantForks(t *testing.T, got ForksPage, want []forkSummary) {
 }
 
 func TestForksListsChildren(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	tpl := createProject(t, s, "templates/react", map[string]string{"package.json": "{}\n"})
@@ -123,6 +124,7 @@ func TestForksListsChildren(t *testing.T) {
 }
 
 func TestForksPaging(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"a": "1"})
 	for i := 1; i <= 5; i++ {
@@ -181,6 +183,7 @@ func chain(t *testing.T, s *Store, project string, n int) {
 }
 
 func TestForksBehindIsCapped(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"a": "1"})
 	forkOf(t, s, "templates/react", "apps/c1")
@@ -194,6 +197,7 @@ func TestForksBehindIsCapped(t *testing.T) {
 }
 
 func TestForksDeletedChildren(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	createProject(t, s, "templates/react", map[string]string{"a": "1"})
@@ -266,6 +270,7 @@ func missingStates(page MissingPage) map[string]string {
 }
 
 func TestForksMissingStatesFromRealScenarios(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"package.json": "{}\n"})
 	for _, name := range []string{"has", "skipper", "lagging", "gone", "skip-old", "skip-first"} {
@@ -394,6 +399,7 @@ func TestForksMissingStatesFromRealScenarios(t *testing.T) {
 }
 
 func TestForksTemplates(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	createProject(t, s, "templates/react", map[string]string{"a": "1"})
@@ -440,6 +446,7 @@ func TestForksTemplates(t *testing.T) {
 
 // A fork whose parent branch was deleted has no upstream head to be behind of.
 func TestForksParentBranchDeleted(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	createProject(t, s, "templates/react", map[string]string{"a": "1"})

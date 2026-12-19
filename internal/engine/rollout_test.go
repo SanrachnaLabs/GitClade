@@ -116,6 +116,7 @@ func conflictingFixture(t *testing.T, forks, conflicting int) (*Store, []string)
 }
 
 func TestRolloutDefaultLeavesConflictsUntouched(t *testing.T) {
+	t.Parallel()
 	s, names := conflictingFixture(t, 30, 3)
 	ctx := context.Background()
 	F := mainHead(t, s, "templates/react")
@@ -204,6 +205,7 @@ func TestRolloutDefaultLeavesConflictsUntouched(t *testing.T) {
 }
 
 func TestRolloutConflictsToBranch(t *testing.T) {
+	t.Parallel()
 	s, names := conflictingFixture(t, 6, 2)
 	ctx := context.Background()
 	F := mainHead(t, s, "templates/react")
@@ -289,6 +291,7 @@ func TestRolloutConflictsToBranch(t *testing.T) {
 }
 
 func TestRolloutConflictBranchNameTaken(t *testing.T) {
+	t.Parallel()
 	s, names := conflictingFixture(t, 3, 2)
 	// A branch of that name that doesn't hold this update.
 	createBranch(t, s, names[0], "react-fix", "")
@@ -318,6 +321,7 @@ func TestRolloutConflictBranchNameTaken(t *testing.T) {
 }
 
 func TestRolloutLeaveConflicts(t *testing.T) {
+	t.Parallel()
 	s, names := conflictingFixture(t, 4, 2)
 	F := mainHead(t, s, "templates/react")
 	report := doRollout(t, s, "templates/react", RolloutOptions{LeaveConflicts: true})
@@ -471,6 +475,7 @@ func TestRolloutOnlyLockedSkipsAreRetryable(t *testing.T) {
 }
 
 func TestRolloutPinsTheTemplateCommit(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n"})
 	names := forkNames("p", 6)
@@ -516,6 +521,7 @@ func TestRolloutPinsTheTemplateCommit(t *testing.T) {
 }
 
 func TestRolloutRevOnTemplateBranch(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n"})
 	forkOf(t, s, "templates/react", "apps/r1")
@@ -590,6 +596,7 @@ func TestRolloutDifferentTemplatesSideBySide(t *testing.T) {
 }
 
 func TestRolloutSameTemplateTwiceFindsProjectsUpToDate(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n"})
 	names := forkNames("t", 6)
@@ -619,6 +626,7 @@ func TestRolloutSameTemplateTwiceFindsProjectsUpToDate(t *testing.T) {
 }
 
 func TestRolloutRecursiveUpdatesGrandchildrenFromTheParentsNewHead(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n"})
@@ -732,6 +740,7 @@ func TestRolloutKilledMidRun(t *testing.T) {
 }
 
 func TestRolloutDryRunChangesNothing(t *testing.T) {
+	t.Parallel()
 	s, names := conflictingFixture(t, 6, 2)
 	putFile(t, filepath.Join(s.WorkspacePath(names[5]), "dirty.txt"), "x\n")
 	heads, files := map[string]string{}, map[string]map[string]string{}
@@ -777,6 +786,7 @@ func TestRolloutDryRunChangesNothing(t *testing.T) {
 // be compared with the parent's head as it is now, because the real run moves
 // that head first.
 func TestRolloutDryRunDescendantsDependOnTheirParents(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "a1\na2\na3\n"})
 	for _, name := range []string{"ok", "cf", "dirty", "done"} {
@@ -857,6 +867,7 @@ func TestRolloutDryRunDescendantsDependOnTheirParents(t *testing.T) {
 }
 
 func TestRolloutLeavesOutEmancipatedAndDeleted(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n"})
 	names := forkNames("e", 5)
@@ -881,6 +892,7 @@ func TestRolloutLeavesOutEmancipatedAndDeleted(t *testing.T) {
 }
 
 func TestRolloutOnlyPatterns(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n"})
 	for _, name := range []string{"apps/sales/dash", "apps/sales/api", "apps/hr/portal", "apps/hr/old-crm"} {
@@ -909,6 +921,7 @@ func TestRolloutOnlyPatterns(t *testing.T) {
 }
 
 func TestRolloutArgumentChecks(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n"})
@@ -952,6 +965,7 @@ func TestRolloutArgumentChecks(t *testing.T) {
 }
 
 func TestRolloutOwnedPathsApply(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n", "theme.css": "t1\nt2\nt3\n"})
 	forkOf(t, s, "templates/react", "apps/o1")
@@ -970,6 +984,7 @@ func TestRolloutOwnedPathsApply(t *testing.T) {
 }
 
 func TestRolloutBranchOfTemplate(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n"})
 	createBranch(t, s, "templates/react", "next", "")
@@ -993,6 +1008,7 @@ func TestRolloutBranchOfTemplate(t *testing.T) {
 }
 
 func TestMaintainRemovesOldRolloutRecords(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n"})
@@ -1034,6 +1050,7 @@ func TestMaintainRemovesOldRolloutRecords(t *testing.T) {
 }
 
 func TestRolloutReasonUsesNewestCoveringRecord(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	createProject(t, s, "templates/react", map[string]string{"a.txt": "1\n"})

@@ -27,12 +27,10 @@ func rawGit(t *testing.T, root, stdin string, env []string, args ...string) stri
 	return strings.TrimSpace(out.String())
 }
 
-var rawClock = time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-
 // rawCommit adds a commit with Clade trailers on a project's main by plain
 // git, as the commands of roadmap specs 21 and 23 will write theirs: parents
 // [main, second], main's tree, then a compare-and-swap of main.
-func rawCommit(t *testing.T, root, project, op, subject, body, second string, trailers ...string) string {
+func rawCommit(t *testing.T, root, project, op, subject, body, second string, at time.Time, trailers ...string) string {
 	t.Helper()
 	ref := "refs/heads/projects/" + project + "/_b/main"
 	head := rawGit(t, root, "", nil, "rev-parse", ref)
@@ -42,8 +40,7 @@ func rawCommit(t *testing.T, root, project, op, subject, body, second string, tr
 		message += body + "\n\n"
 	}
 	message += strings.Join(append([]string{"Clade-Actor: user:sahil", "Clade-Op: " + op, "Clade-Branch: main"}, trailers...), "\n") + "\n"
-	rawClock = rawClock.Add(time.Minute)
-	date := rawClock.Format(time.RFC3339)
+	date := at.Format(time.RFC3339)
 	env := []string{"GIT_AUTHOR_NAME=user:sahil", "GIT_AUTHOR_EMAIL=sahil@user.clade.invalid", "GIT_COMMITTER_NAME=clade", "GIT_COMMITTER_EMAIL=clade@system.clade.invalid",
 		"GIT_AUTHOR_DATE=" + date, "GIT_COMMITTER_DATE=" + date}
 	args := []string{"commit-tree", tree, "-p", head}
@@ -70,7 +67,7 @@ func headOf(t *testing.T, root, project string) string {
 //	apps/sales-kid    fork of sales-dash, forked before the update (1 behind its parent)
 func forksFixture(t *testing.T) (root string, run func(...string) (int, string, string), fix string) {
 	t.Helper()
-	rawClock = time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC) // so the golden files don't depend on test order
+	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
 	root, run = projectCLI(t)
 	react := "templates/react"
 	cliFile(t, root, react+"/index.txt", "hello\n")
@@ -96,9 +93,9 @@ func forksFixture(t *testing.T) (root string, run func(...string) (int, string, 
 		t.Fatal(stderr)
 	}
 	fix = headOf(t, root, react)
-	rawCommit(t, root, "apps/sales-dash", "update", "Update from templates/react (e5f6a7b8c9d0)", "", fix, "Clade-Updated-From: templates/react@main@"+fix)
-	rawCommit(t, root, "apps/hr-portal", "update-skip", "Skip update from templates/react", "uses webpack, not Vite", fix, "Clade-Updated-From: templates/react@main@"+fix)
-	rawCommit(t, root, "apps/tiny-tool", "emancipate", "Emancipate from templates/react", "full redesign", "", "Clade-Emancipated-From: templates/react@main")
+	rawCommit(t, root, "apps/sales-dash", "update", "Update from templates/react (e5f6a7b8c9d0)", "", fix, clock.Add(time.Minute), "Clade-Updated-From: templates/react@main@"+fix)
+	rawCommit(t, root, "apps/hr-portal", "update-skip", "Skip update from templates/react", "uses webpack, not Vite", fix, clock.Add(2*time.Minute), "Clade-Updated-From: templates/react@main@"+fix)
+	rawCommit(t, root, "apps/tiny-tool", "emancipate", "Emancipate from templates/react", "full redesign", "", clock.Add(3*time.Minute), "Clade-Emancipated-From: templates/react@main")
 	if code, _, stderr := run("fork", react, "apps/churn-board"); code != 0 {
 		t.Fatal(stderr)
 	}
@@ -106,6 +103,7 @@ func forksFixture(t *testing.T) (root string, run func(...string) (int, string, 
 }
 
 func TestForksOutput(t *testing.T) {
+	t.Parallel()
 	root, run, fix := forksFixture(t)
 	for _, tc := range []struct {
 		name string
@@ -140,6 +138,7 @@ func TestForksOutput(t *testing.T) {
 }
 
 func TestForksJSON(t *testing.T) {
+	t.Parallel()
 	root, run, fix := forksFixture(t)
 	check := func(name string, args ...string) []map[string]any {
 		t.Helper()
@@ -219,6 +218,7 @@ func mustRun(t *testing.T, run func(...string) (int, string, string), args ...st
 }
 
 func TestForksPagingNote(t *testing.T) {
+	t.Parallel()
 	_, run, _ := forksFixture(t)
 	code, out, stderr := run("forks", "templates/react", "--limit", "2", "--behind=false", "--recursive")
 	if code != 0 || strings.Count(out, "\n") != 4 || !strings.Contains(stderr, "note: more forks; next page: clade forks templates/react --cursor ") ||
@@ -233,6 +233,7 @@ func TestForksPagingNote(t *testing.T) {
 }
 
 func TestForksDeletedAndErrorsCLI(t *testing.T) {
+	t.Parallel()
 	_, run, _ := forksFixture(t)
 	if code, _, stderr := run("delete", "apps/old-crm", "--confirm", "apps/old-crm"); code != 0 {
 		t.Fatal(stderr)
@@ -272,6 +273,7 @@ func TestForksDeletedAndErrorsCLI(t *testing.T) {
 }
 
 func TestLogRecognisesLineageOps(t *testing.T) {
+	t.Parallel()
 	root, run, fix := forksFixture(t)
 	for _, project := range []string{"apps/sales-dash", "apps/hr-portal", "apps/tiny-tool"} {
 		code, out, stderr := run("log", project, "--limit", "1", "--full", "-q")
@@ -299,6 +301,7 @@ func TestLogRecognisesLineageOps(t *testing.T) {
 }
 
 func TestMaintainAndVerifyLineageCLI(t *testing.T) {
+	t.Parallel()
 	root, run, _ := forksFixture(t)
 	if err := os.RemoveAll(filepath.Join(root, ".store", "lineage", "apps")); err != nil {
 		t.Fatal(err)

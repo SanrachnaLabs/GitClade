@@ -118,10 +118,9 @@ const objectDirRetries = 10
 // maintenance (repack -d, prune-packed, prune) removed the empty objects/xx
 // directory in the instant after git created it (git retries the mkdir only
 // once). The open of the temporary file then fails with ENOENT, or, on macOS,
-// with EINVAL; both come from the same rmdir. Git writes the object before it
-// uses it, so nothing was written and running the command again is safe: object
-// writes are content-addressed, and the index and refs change only by atomic
-// lock files that git has released by the time it exits.
+// with EINVAL. The failing object has not been written. Any loose objects
+// already written by the command are content-addressed, and Git releases the
+// failed index or ref transaction's locks before the retry.
 func objectDirRemoved(err *CommandError) bool {
 	return strings.Contains(err.Stderr, "unable to create temporary file: No such file or directory") ||
 		strings.Contains(err.Stderr, "unable to create temporary file: Invalid argument")

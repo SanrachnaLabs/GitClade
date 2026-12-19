@@ -12,8 +12,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/SanrachnaLabs/GitClade/internal/testutil"
 )
 
 // gitEnv is the environment of the plain git a person or agent would run: no
@@ -78,15 +81,34 @@ func cloneOf(t *testing.T, root, project string, args ...string) *clone {
 	return &clone{t: t, dir: dir, env: gitEnv(t)}
 }
 
-// seeded is a store whose apps/site has one commit made by clade.
+var seededFixture = sync.OnceValues(func() (string, error) {
+	// TestMain removes the build directory after all tests have finished.
+	root := filepath.Join(filepath.Dir(binary), "seeded-store")
+	for _, args := range [][]string{{"init"}, {"create", "apps/site"}} {
+		if result := run(root, args...); result.code != 0 {
+			return "", fmt.Errorf("clade %v: exit %d (%v)\n%s\n%s", args, result.code, result.err, result.stdout, result.stderr)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "apps", "site", "index.html"), []byte("<h1>hi</h1>\n"), 0644); err != nil {
+		return "", err
+	}
+	if result := run(root, "commit", "apps/site", "-m", "Add index"); result.code != 0 {
+		return "", fmt.Errorf("seed apps/site: exit %d (%v)\n%s\n%s", result.code, result.err, result.stdout, result.stderr)
+	}
+	return root, nil
+})
+
+// seeded returns a private copy of a store with one apps/site commit.
 func seeded(t *testing.T) string {
 	t.Helper()
-	root := store(t)
-	mustRun(t, root, "create", "apps/site")
-	if err := os.WriteFile(filepath.Join(root, "apps", "site", "index.html"), []byte("<h1>hi</h1>\n"), 0644); err != nil {
-		t.Fatal(err)
+	src, err := seededFixture()
+	if err != nil {
+		t.Fatalf("seed fixture: %v", err)
 	}
-	mustRun(t, root, "commit", "apps/site", "-m", "Add index")
+	root := t.TempDir()
+	if err := testutil.CopyFixture(root, src); err != nil {
+		t.Fatalf("copy fixture: %v", err)
+	}
 	return root
 }
 
@@ -118,6 +140,7 @@ func mustContain(t *testing.T, text string, parts ...string) {
 }
 
 func TestCloneShapeAndBranches(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	mustRun(t, root, "create", "apps/other")
 	mustRun(t, root, "branch", "create", "apps/site", "feature")
@@ -173,6 +196,7 @@ func TestCloneShapeAndBranches(t *testing.T) {
 }
 
 func TestCloneTargets(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	taken := t.TempDir()
 	if err := os.WriteFile(filepath.Join(taken, "file"), nil, 0644); err != nil {
@@ -209,6 +233,7 @@ func TestCloneTargets(t *testing.T) {
 }
 
 func TestCloneWithoutActor(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	dir := filepath.Join(t.TempDir(), "plain")
 	cmd := exec.Command(binary, "--root", root, "clone", "apps/site", dir)
@@ -223,6 +248,7 @@ func TestCloneWithoutActor(t *testing.T) {
 }
 
 func TestCloneUpstreamOfFork(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	mustRun(t, root, "fork", "apps/site", "apps/fork")
 	mustRun(t, root, "fork", "apps/site", "apps/gone")
@@ -245,6 +271,7 @@ func TestCloneUpstreamOfFork(t *testing.T) {
 }
 
 func TestPushMainMovesBranchAndWorkspace(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	cursor := jsonLines(t, mustRun(t, root, "--json", "changes").stdout)[0]["cursor"].(string)
@@ -300,6 +327,7 @@ func TestPushMainMovesBranchAndWorkspace(t *testing.T) {
 }
 
 func TestPushedByAnotherActor(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	c.mustGit("config", "user.name", "agent:author")
@@ -318,6 +346,7 @@ func TestPushedByAnotherActor(t *testing.T) {
 }
 
 func TestPushNewBranchDeleteAndRefusals(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	c.mustGit("switch", "-q", "-c", "agent/fix")
@@ -383,6 +412,7 @@ func TestPushNewBranchDeleteAndRefusals(t *testing.T) {
 }
 
 func TestPushBehindThenPull(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	c.commit("mine.txt", "mine\n", "My change")
@@ -420,6 +450,7 @@ func TestPushBehindThenPull(t *testing.T) {
 }
 
 func TestPushRefusesBadHistory(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	snapshot := refSnapshot(t, root)
@@ -452,6 +483,7 @@ func TestPushRefusesBadHistory(t *testing.T) {
 }
 
 func TestPushRefusesCladeTrailersAndAuthors(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	snapshot := refSnapshot(t, root)
@@ -485,6 +517,7 @@ func TestPushRefusesCladeTrailersAndAuthors(t *testing.T) {
 }
 
 func TestPushContentRules(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	c.write("link", "x")
@@ -524,6 +557,7 @@ func TestPushContentRules(t *testing.T) {
 }
 
 func TestPushUpstreamMergeCountsAsUpdate(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	mustRun(t, root, "fork", "apps/site", "apps/fork")
 	if err := os.WriteFile(filepath.Join(root, "apps", "site", "template.txt"), []byte("new\n"), 0644); err != nil {
@@ -552,6 +586,7 @@ func TestPushUpstreamMergeCountsAsUpdate(t *testing.T) {
 }
 
 func TestPushMergeChangingOwnedPath(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	mustRun(t, root, "fork", "apps/site", "apps/fork")
 	if err := os.WriteFile(filepath.Join(root, "apps", "fork", ".clade-own"), []byte("brand.txt\n"), 0644); err != nil {
@@ -604,6 +639,7 @@ func TestPushMergeChangingOwnedPath(t *testing.T) {
 }
 
 func TestPushCrossProjectHistory(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	mustRun(t, root, "create", "apps/other")
 	if err := os.WriteFile(filepath.Join(root, "apps", "other", "o.txt"), []byte("o\n"), 0644); err != nil {
@@ -636,6 +672,7 @@ func TestPushCrossProjectHistory(t *testing.T) {
 }
 
 func TestPushToUpstreamIsRefused(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	mustRun(t, root, "fork", "apps/site", "apps/fork")
 	c := cloneOf(t, root, "apps/fork")
@@ -653,6 +690,7 @@ func TestPushToUpstreamIsRefused(t *testing.T) {
 }
 
 func TestPushRefusesDirtyWorkspaceAndMerge(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	c.commit("new.txt", "n\n", "Change")
@@ -685,6 +723,7 @@ func TestPushRefusesDirtyWorkspaceAndMerge(t *testing.T) {
 }
 
 func TestCloneSurvivesMaintenance(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	c.commit("one.txt", "1\n", "One")
@@ -709,6 +748,7 @@ func TestCloneSurvivesMaintenance(t *testing.T) {
 }
 
 func TestHelperRootFromEnvironment(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	// ls-remote needs no clone: the store comes from CLADE_ROOT, and a project
 	// that is not a clone's own is read-only.
@@ -780,6 +820,7 @@ func addPacks(t *testing.T, root string, n int) {
 }
 
 func TestPushSmallIsLooseLargeIsOnePack(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	looseBefore, packsBefore := storeCounts(t, root)
@@ -810,6 +851,7 @@ func TestPushSmallIsLooseLargeIsOnePack(t *testing.T) {
 }
 
 func TestPushesTriggerAutoMaintenance(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	// 49 packs; each large push adds one, and the 51st pack is over git's
@@ -843,6 +885,7 @@ func TestPushesTriggerAutoMaintenance(t *testing.T) {
 }
 
 func TestPushAutoMaintenanceCanBeDisabledAndSkipsNoChange(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	c := cloneOf(t, root, "apps/site")
 	addPacks(t, root, 60)
@@ -873,6 +916,7 @@ func TestPushAutoMaintenanceCanBeDisabledAndSkipsNoChange(t *testing.T) {
 }
 
 func TestPushMergeDirectionAgainstUpstream(t *testing.T) {
+	t.Parallel()
 	root := seeded(t)
 	mustRun(t, root, "fork", "apps/site", "apps/fork")
 	// The fork has work of its own, and the template moves on.

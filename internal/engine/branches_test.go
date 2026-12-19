@@ -46,6 +46,7 @@ func branchHead(t *testing.T, s *Store, project, branch string) string {
 }
 
 func TestBranchCreateListAndNames(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/br", map[string]string{"a.txt": "one\n", "src/b.txt": "two\n"})
@@ -140,6 +141,7 @@ func TestBranchCreateListAndNames(t *testing.T) {
 const s0 = 0
 
 func TestBranchDelete(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/del", map[string]string{"a.txt": "one\n"})
@@ -188,6 +190,7 @@ func TestBranchDelete(t *testing.T) {
 }
 
 func TestMergeOutcomes(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/merge", map[string]string{"shared.txt": "a\nb\nc\n"})
@@ -287,6 +290,7 @@ func setupConflict(t *testing.T, s *Store) (ProjectResult, BranchResult, CommitR
 }
 
 func TestMergeConflictLifecycle(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p, _, from, main := setupConflict(t, s)
@@ -361,6 +365,7 @@ func TestMergeConflictLifecycle(t *testing.T) {
 }
 
 func TestMergeAbortAndMarkerOverride(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p, _, from, main := setupConflict(t, s)
@@ -411,6 +416,7 @@ func TestHasConflictMarkers(t *testing.T) {
 }
 
 func TestMergeResolvedHeadingUnderlineCommits(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p, _, from, _ := setupConflict(t, s)
@@ -426,6 +432,7 @@ func TestMergeResolvedHeadingUnderlineCommits(t *testing.T) {
 }
 
 func TestStaleMergeState(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p, _, _, _ := setupConflict(t, s)
@@ -474,6 +481,7 @@ func TestStaleMergeState(t *testing.T) {
 }
 
 func TestBranchRevisionsAndReachability(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/revs", map[string]string{"a.txt": "main\n"})
@@ -512,6 +520,7 @@ func TestBranchRevisionsAndReachability(t *testing.T) {
 }
 
 func TestProjectDeleteRemovesAllBranches(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/gone", map[string]string{"a.txt": "a\n"})
@@ -583,6 +592,7 @@ func TestConcurrentClashingBranchNames(t *testing.T) {
 // overwrite the local copy. (The store's rules can't be dropped: see
 // TestStoreIgnoreRulesWin.)
 func TestMergeAndRestoreKeepIgnoredFiles(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/ignored", map[string]string{"a.txt": "a\n", ".gitignore": "local.json\nvendor/\nnotes\n"})
@@ -643,6 +653,7 @@ func TestMergeAndRestoreKeepIgnoredFiles(t *testing.T) {
 // ignores but never re-include what the store ignores, whether the rule is
 // written locally or arrives through a merge.
 func TestStoreIgnoreRulesWin(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/rules", map[string]string{"a.txt": "a\n"})
@@ -748,6 +759,7 @@ func TestManyBranchesInParallel(t *testing.T) {
 }
 
 func TestLongBranchNamesKeepFullDefaultMessages(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/long", map[string]string{"a.txt": "a\n"})
@@ -772,6 +784,7 @@ func TestLongBranchNamesKeepFullDefaultMessages(t *testing.T) {
 }
 
 func TestBranchCreationRecord(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/record", map[string]string{"a.txt": "a\n"})

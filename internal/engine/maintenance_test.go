@@ -17,6 +17,7 @@ import (
 )
 
 func TestMaintainPreservesHistoryAndRecovery(t *testing.T) {
+	t.Parallel()
 	for _, full := range []bool{false, true} {
 		t.Run(fmt.Sprintf("full=%t", full), func(t *testing.T) {
 			s := projectStore(t)
@@ -111,6 +112,7 @@ func TestMaintainPreservesHistoryAndRecovery(t *testing.T) {
 }
 
 func TestMaintainCleanup(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	old := time.Now().Add(-8 * 24 * time.Hour)
 	for _, dir := range []string{"trash", "tmp"} {
@@ -163,6 +165,7 @@ func TestMaintainCleanup(t *testing.T) {
 }
 
 func TestFullMaintainRetainsRecentTreeAndItsOldBlobs(t *testing.T) {
+	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
 	p := createProject(t, s, "apps/recovery", map[string]string{"tracked": "keep\n"})
