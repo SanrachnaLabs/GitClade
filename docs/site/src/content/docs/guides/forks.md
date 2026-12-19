@@ -1,0 +1,129 @@
+---
+title: Templates and forks
+description: Fork a project from a template, see which apps came from it, who is behind, and who still lacks a fix.
+---
+
+A **template** is an ordinary project that other projects are forked from. There is nothing to mark: a project is a template as soon as it has a fork.
+
+## Fork a project
+
+```bash
+clade fork templates/react apps/sales-dash
+```
+
+```text
+forked templates/react (5c4a1d830037) to apps/sales-dash
+head: d9b2a676f116f1d920f4777854dfba92c31ac94b
+workspace: /srv/clade/apps/sales-dash
+```
+
+- `--branch <b>` forks from another branch of the source (default `main`), and `--rev <rev>` from an older commit (default `HEAD`).
+- Only **committed** revisions are forked. Uncommitted changes in the source workspace are not included. Commit them first if they belong in the fork.
+- The destination must satisfy the rules of `create`: an allowed path, no nesting, no existing project or folder.
+- `fork` takes an actor, and the new project's `main` is its only branch.
+- A fork shares objects with its source. It costs almost no extra storage.
+
+To start from nothing instead, `clade create apps/new-app`. To track a folder that already exists, `clade create apps/legacy-crm --adopt`. A project made with `create` has no upstream.
+
+## Who came from whom
+
+`clade info` shows the lineage of one project:
+
+```text
+project: apps/sales-dash
+workspace: /srv/clade/apps/sales-dash
+head: ae64559d3646b53f85428ce0876e97e23e07a151
+updated: 2026-12-19T11:02:28Z
+forked from: templates/react@5c4a1d830037
+parent: templates/react@main
+upstream: templates/react@main
+branches:
+  …
+```
+
+On a template it shows `forks: <n>`. `clade forks` lists them:
+
+```bash
+clade forks templates/react
+```
+
+```text
+PROJECT          FORKED AT     BEHIND  STATE         UPDATED
+apps/hr-portal   5c4a1d830037  1       follows       2026-12-19T11:02:37Z
+apps/old-crm     5c4a1d830037  1       follows       2026-12-19T11:02:37Z
+apps/sales-dash  5c4a1d830037  1       follows       2026-12-19T11:02:36Z
+3 forks: 0 up to date, 3 behind
+```
+
+| Column | Meaning |
+|---|---|
+| `FORKED AT` | The parent commit the fork started from. |
+| `BEHIND` | Commits the parent branch has that the fork's `main` lacks (`1000+` past a thousand). `-` when it does not apply. |
+| `STATE` | `follows`, `updating` (an update from the parent is in progress), `emancipated` or `deleted`. |
+| `UPDATED` | When the fork's `main` last changed. |
+
+Useful variants:
+
+```bash
+clade forks templates/react --behind           # only forks that are behind
+clade forks templates/react --recursive        # forks of forks too, with a DEPTH column
+clade forks templates/react --include-emancipated --include-deleted
+clade forks templates/react -b next            # forks whose parent branch is next
+clade forks --templates                        # every template, with counts
+```
+
+A grandchild is behind **its own** upstream, not the top template: a fix reaches it in two hops.
+
+### The whole fleet
+
+```bash
+clade forks --templates
+```
+
+```text
+TEMPLATE         FORKS  UP TO DATE  BEHIND  UPDATING  EMANCIPATED
+templates/react  3      0           3       0         0
+```
+
+## Who still lacks a fix?
+
+```bash
+clade forks templates/react --missing e5f6a7b8c9d0
+```
+
+```text
+PROJECT          STATE
+apps/hr-portal   updating (conflict, 2 files) since 2026-12-12 by agent:fixer-3
+apps/old-crm     not updated (DIRTY_WORKSPACE in rollout 2026-12-12T10:00Z)
+apps/legacy-ui   skipped 2026-12-12 by user:sahil: "uses webpack, not Vite"
+apps/tiny-tool   emancipated 2026-11-30: "full redesign"
+4 of 82 forks don't have e5f6a7b8c9d0
+```
+
+This is a **sign-off list**: every fork shows until it has the commit or has declined it on the record. Each fork is in the first of these states that applies:
+
+| State | Meaning |
+|---|---|
+| `has it` | The commit is in the fork's `main` history. Listed only with `--all`. |
+| `skipped` | An `update --skip` declined it. Shows when, who and why. Counts as missing. |
+| `updating` | An update that brings it is in progress on `main`. |
+| `on branch <b>` | A branch of the fork has the update but it is not merged yet (left by a rollout with `--conflicts-to-branch`). |
+| `emancipated` | The fork does not follow its parent. |
+| `not updated` | None of the above, with the reason the latest rollout recorded, for example `DIRTY_WORKSPACE`. |
+
+`--behind`, `--include-emancipated` and `--include-deleted` do not apply with `--missing`.
+
+`<rev>` is any commit of the template that is reachable from it (`HEAD` is the head of `-b`).
+
+## Paging
+
+`forks` lists 200 rows by default (`--limit` 1 to 1000). When more remain, a `note:` on stderr gives the exact command with `--cursor`. The last line of the table always counts every matching fork, not just the page.
+
+## It is always read from history
+
+Everything `forks` shows is read from the projects' own commits, so it can not drift from what happened. The small cache under `.store/lineage/` only saves time, and is rebuilt when it is missing or wrong. See [templates and forks (concepts)](/concepts/templates-and-forks/).
+
+## Next
+
+- [Take a template's changes](/guides/taking-updates/) into one fork.
+- [Roll a fix out](/guides/rollouts/) to all of them.

@@ -1,0 +1,58 @@
+---
+title: GitClade
+description: One Git repository, independent histories, shared storage. Documentation for clade, the command-line tool for versioning many small apps.
+template: splash
+hero:
+  tagline: One repository. Independent histories. Shared storage.
+  actions:
+    - text: Install clade
+      link: /start/install/
+      icon: right-arrow
+    - text: Quick start
+      link: /start/quick-start/
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+GitClade is a command-line tool, `clade`, that versions many small, similar apps inside **one Git repository**. Every app keeps its own history, its own branches and its own plain folder, and all apps share one storage, so identical files are stored once.
+
+It is built for people and AI agents who create lots of small apps (internal tools, dashboards, prototypes, generated mini-apps), either from scratch or by forking a template. A fork remembers its parent, so a fix made once in a template can reach every app that came from it.
+
+## Who it is for
+
+<CardGrid>
+  <Card title="Many small apps" icon="document">
+    You have tens, hundreds or thousands of apps, and most start as copies of a few templates. One repo per app repeats the same files again and again.
+  </Card>
+  <Card title="Many agents" icon="rocket">
+    Agents save, branch and merge in parallel. Commands on different apps never wait on each other, and a mistake is a new commit, never lost history.
+  </Card>
+  <Card title="Operators" icon="setting">
+    You run the store: you want an audit trail, safe retries, nightly health checks and a way to roll a fix out to a whole family of apps.
+  </Card>
+  <Card title="Developers" icon="laptop">
+    It is ordinary Git underneath. Build tools read the store with plain `git`, and an agent can work in a normal clone of one app.
+  </Card>
+</CardGrid>
+
+## Where to go next
+
+<CardGrid>
+  <Card title="Start here" icon="right-arrow">
+    [Install](/start/install/), run the [quick start](/start/quick-start/), or read the [plain-words tour](/start/plain-words/) if you only know basic Git.
+  </Card>
+  <Card title="Concepts" icon="open-book">
+    How the [store and projects](/concepts/store-and-projects/) fit together, why [history is safe](/concepts/history-and-safety/), and how [templates and forks](/concepts/templates-and-forks/) pass fixes down.
+  </Card>
+  <Card title="Guides" icon="pencil">
+    Task by task: [branches and merges](/guides/branches-and-merges/), [taking template updates](/guides/taking-updates/), [rollouts](/guides/rollouts/), [plain git](/guides/plain-git/) and [serving over the network](/guides/serving/).
+  </Card>
+  <Card title="Reference" icon="information">
+    Every [command](/reference/commands/store/) and flag, every [error code](/reference/errors/), the [JSON output](/reference/json-output/) and the [storage layout](/reference/storage-layout/).
+  </Card>
+</CardGrid>
+
+:::note
+GitClade is an early version. The commands documented here work and are tested against real Git, but expect changes before 1.0.
+:::

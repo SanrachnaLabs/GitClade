@@ -490,7 +490,7 @@ check:
 - A leftover `.index.lock` doesn't block the next command.
 
 Cover every row of the table in 04 §6. Also cover `SIGINT` during each write:
-the command exits `CANCELLED`, every ref is unchanged, and no lock is left
+the command exits `INTERRUPTED`, every ref is unchanged, and no lock is left
 held.
 
 ### Git-native view (clone and the `clade::` remote, roadmap 30)

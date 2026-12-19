@@ -206,7 +206,7 @@ A URL, `--as` or token that isn't allowed is `INVALID_ARGUMENT` or
 | Code | Retry | When | Hint |
 |---|---|---|---|
 | `LOCKED` | **yes** | A lock wasn't acquired within `--lock-timeout` | "Another clade command is running on `<project>@<branch>`. Retry in a few seconds." |
-| `CANCELLED` | | Interrupted by `SIGINT` or `SIGTERM` | "Interrupted before completing. Nothing was committed." |
+| `INTERRUPTED` | **yes** (exit 130) | Interrupted by `SIGINT` or `SIGTERM` | "Interrupted before completing. Nothing was committed." |
 
 ### Store and environment
 

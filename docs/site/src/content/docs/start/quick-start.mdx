@@ -1,0 +1,216 @@
+---
+title: Quick start
+description: Create a store, make a template and an app, branch, commit and merge with real clade commands and their real output.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+This walk-through creates a store, a template, an app forked from it, a branch, and a merge. The output below is what `clade` printed when these commands were run (paths shortened to `/srv/clade`).
+
+<Steps>
+
+1. **Tell clade where the store is and who you are.**
+
+   ```bash
+   export CLADE_ROOT=/srv/clade
+   export CLADE_ACTOR=agent:builder-7
+   ```
+
+   The actor is written into every commit. It has the form `<kind>:<id>` where kind is `user`, `agent` or `system`. Read-only commands do not need it.
+
+2. **Create the store.** Patterns say which folders may be apps (gitignore syntax, each ending in `/`).
+
+   ```bash
+   clade init --pattern 'apps/*/' --pattern 'templates/*/'
+   ```
+
+   ```text
+   initialized store at /srv/clade
+   patterns: apps/*/ templates/*/
+   ```
+
+3. **Create a template.** A template is an ordinary project. Create it, put files in its folder with any tool, and commit.
+
+   ```bash
+   clade create templates/react
+   ```
+
+   ```text
+   created templates/react
+   head: a42baae1e9e019231322974b87dba075b0da7ecf
+   workspace: /srv/clade/templates/react
+   ```
+
+   ```bash
+   echo '{"name":"react-template"}' > /srv/clade/templates/react/package.json
+   echo 'export default {}'        > /srv/clade/templates/react/vite.config.ts
+   clade commit templates/react -m "Add starter app"
+   ```
+
+   ```text
+   committed 5c4a1d830037bb62c97e3a351f4569856c2a32f5 on templates/react
+   previous: a42baae1e9e019231322974b87dba075b0da7ecf
+   2 files changed (+2 -0)
+     A package.json (+1 -0)
+     A vite.config.ts (+1 -0)
+   ```
+
+4. **Fork an app from the template.** History is shared, not copied, and the app remembers its parent.
+
+   ```bash
+   clade fork templates/react apps/sales-dash
+   ```
+
+   ```text
+   forked templates/react (5c4a1d830037) to apps/sales-dash
+   head: d9b2a676f116f1d920f4777854dfba92c31ac94b
+   workspace: /srv/clade/apps/sales-dash
+   ```
+
+   `/srv/clade/apps/sales-dash` is a plain folder with the template's files. There is no `.git` inside it.
+
+5. **Work on a branch.** Every branch has its own folder, so `main` stays untouched.
+
+   ```bash
+   clade branch create apps/sales-dash region-filter --meta ticket=WB-12
+   ```
+
+   ```text
+   created branch region-filter of apps/sales-dash at d9b2a676f116
+   head: d9b2a676f116f1d920f4777854dfba92c31ac94b
+   workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
+   ```
+
+   Edit files in the printed workspace with any tool. Then look at what changed:
+
+   ```bash
+   clade status apps/sales-dash -b region-filter
+   ```
+
+   ```text
+   project: apps/sales-dash
+   branch: region-filter
+   head: d9b2a676f116f1d920f4777854dfba92c31ac94b
+   state: dirty, 1 file changed (+1 -0)
+     A regions.ts (+1 -0)
+   ```
+
+6. **Commit.** A commit snapshots the whole folder. There is no staging area.
+
+   ```bash
+   clade commit apps/sales-dash -b region-filter -m "Add region filter"
+   ```
+
+   ```text
+   committed ae64559d3646b53f85428ce0876e97e23e07a151 on apps/sales-dash@region-filter
+   previous: d9b2a676f116f1d920f4777854dfba92c31ac94b
+   1 file changed (+1 -0)
+     A regions.ts (+1 -0)
+   ```
+
+7. **Review, then merge into `main`.**
+
+   ```bash
+   clade diff apps/sales-dash -b region-filter --from @main --to HEAD
+   clade merge apps/sales-dash region-filter
+   ```
+
+   ```text
+   fast-forward main d9b2a676f116..ae64559d3646 (merged region-filter)
+   1 file changed (+1 -0)
+     A regions.ts (+1 -0)
+   ```
+
+8. **Read the history.** It includes the template's commits the app was forked from.
+
+   ```bash
+   clade log apps/sales-dash
+   ```
+
+   ```text
+   ae64559d3646  2026-12-19T11:02:28Z  agent:builder-7  commit  Add region filter
+   d9b2a676f116  2026-12-19T11:02:28Z  agent:builder-7  fork    Fork from templates/react@5c4a1d830037
+   5c4a1d830037  2026-12-19T11:02:28Z  agent:builder-7  commit  Add starter app
+   a42baae1e9e0  2026-12-19T11:02:28Z  agent:builder-7  create  Create project
+   ```
+
+9. **Clean up the branch.** Deletes are soft: the work is kept.
+
+   ```bash
+   clade branch delete apps/sales-dash region-filter --confirm region-filter
+   ```
+
+   ```text
+   deleted branch region-filter of apps/sales-dash (merged into main)
+   ref: refs/clade/deleted/apps/sales-dash/_b/region-filter/1797678149775626000
+   trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1797678149775626000
+   ```
+
+</Steps>
+
+## When two branches change the same line
+
+A conflict is not an error. `merge` stops with **exit code 4** and leaves git's conflict markers in the target folder.
+
+```bash
+clade merge apps/sales-dash b
+```
+
+```text
+CONFLICT merging b (b00dc5ed7087) into main
+  content  regions.ts
+workspace: /srv/clade/apps/sales-dash
+hint: edit the files above to resolve the <<<<<<< ||||||| ======= >>>>>>> markers, then run:
+hint:   clade commit apps/sales-dash -m 'Merge b into main'
+hint: to abort: clade restore apps/sales-dash --rev HEAD --discard
+```
+
+The file now holds both sides, with the common ancestor in the middle (diff3 style):
+
+```text
+<<<<<<< main
+export const regions = ["eu"]
+||||||| ae64559
+export const regions = ["eu","us"]
+=======
+export const regions = ["us"]
+>>>>>>> b
+```
+
+Edit the file to the result you want, then commit. The commit finishes the merge.
+
+```bash
+clade commit apps/sales-dash -m "Merge b into main"
+```
+
+```text
+committed 481098c1d9f9b19091b4413926659f382700946c on apps/sales-dash
+previous: c261a9564ee070d23149dea10f73206615918124
+merged: b (b00dc5ed7087)
+1 file changed (+1 -1)
+  M regions.ts (+1 -1)
+```
+
+Committing again is safe. Every write command can be repeated:
+
+```text
+nothing to commit
+head: 481098c1d9f9b19091b4413926659f382700946c
+```
+
+## Things to notice
+
+- **Every command names its project and branch.** There is no current project and no checked-out branch. Add `-b <branch>` to any version command (default `main`).
+- **Output is plain text** with `key: value` lines and aligned tables. Results go to stdout. Errors, `hint:` lines and `note:` lines go to stderr. Add `--json` for machine-readable output.
+- **Errors say what to run next.** Every `hint:` is a command you can copy.
+- **Exit codes mean something:** 0 success, 1 error, 2 usage, 3 retry later, 4 conflicts. See [exit codes](/reference/exit-codes/).
+
+<Aside type="tip">
+Check the store's health any time with `clade verify`. A healthy store prints `0 errors, 0 warnings, 0 info`.
+</Aside>
+
+## Next
+
+- [Branches and merges](/guides/branches-and-merges/) in depth.
+- [Templates and forks](/guides/forks/): who came from whom, and who is behind.
+- [Working with plain git](/guides/plain-git/): give an agent a normal git clone of one app.

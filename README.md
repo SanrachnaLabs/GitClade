@@ -688,6 +688,21 @@ should go through `clade`, so its safety checks apply: either its commands, or
 - macOS or Linux (amd64 or arm64), with the store on a local disk
 - Go 1.21 or newer, only to build from source
 
+## Docs site
+
+The documentation website is an [Astro Starlight](https://starlight.astro.build)
+site in [`docs/site/`](docs/site). It covers install, a quick start, concepts,
+guides for every workflow, and a reference for every command, error code and
+JSON shape. To run it locally (needs Node.js):
+
+```bash
+cd docs/site && npm install && npm run dev
+```
+
+`npm run build` makes a static site in `docs/site/dist`. Where it is hosted is
+not decided yet. `python3 docs/site/scripts/check-links.py` checks links, the
+sidebar and frontmatter without Node.
+
 ## License
 
 Apache 2.0. See [LICENSE](LICENSE).

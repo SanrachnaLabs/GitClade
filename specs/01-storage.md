@@ -597,7 +597,7 @@ All git access goes through one internal executor (`internal/git`). Rules:
 - Filter, diff and merge drivers are configured nowhere. A `.gitattributes`
   file in a workspace that names a driver has no effect and can't run code.
 - On `SIGINT` or `SIGTERM`, `clade` kills its running git process group,
-  releases its locks and exits with `CANCELLED`. Because the ref update is
+  releases its locks and exits with `INTERRUPTED`. Because the ref update is
   always the last step, an interrupted write leaves the ref unchanged.
 
 ## 10. Repository settings written by `clade init`
