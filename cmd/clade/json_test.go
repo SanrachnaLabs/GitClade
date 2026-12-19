@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -172,6 +174,25 @@ func TestJSONEveryCommand(t *testing.T) {
 		t.Fatalf("export = %d, %q, %q", code, out, stderr)
 	}
 	covered["export"] = true
+	// The clone folder is outside the store, and clone needs git-remote-clade:
+	// build the binary and link it, then check the shape only.
+	testHelperDir = builtHelperDir(t)
+	defer func() { testHelperDir = "" }()
+	cloneDir := filepath.Join(t.TempDir(), "work")
+	code, out, stderr = run("--json", "clone", p, cloneDir)
+	if clone := jsonLines(t, out); code != 0 || stderr != "" || len(clone) != 1 || clone[0]["project"] != p || clone[0]["dir"] != cloneDir ||
+		clone[0]["branch"] != "main" || clone[0]["origin"] != "clade::"+p || clone[0]["actor"] != "agent:builder-7" || clone[0]["upstream"] != nil {
+		t.Fatalf("clone = %d, %q, %q", code, out, stderr)
+	}
+	code, out, stderr = run("--json", "clone", "templates/sales", filepath.Join(t.TempDir(), "up"), "-b", "main")
+	if clone := jsonLines(t, out); code != 0 || stderr != "" || clone[0]["upstream"] != "clade::"+p {
+		t.Fatalf("clone of the fork = %d, %q, %q", code, out, stderr)
+	}
+	code, out, stderr = run("--json", "clone", p, cloneDir)
+	if code != 1 || out != "" || !strings.Contains(stderr, `"code":"CLONE_TARGET_EXISTS"`) {
+		t.Fatalf("clone onto a used folder = %d, %q, %q", code, out, stderr)
+	}
+	covered["clone"] = true
 	// The remote is a temporary folder outside the store, so check the shape only.
 	remote := t.TempDir()
 	plainGit(t, remote, "init", "--bare", "-q")
@@ -314,4 +335,19 @@ func TestJSONNotes(t *testing.T) {
 	if stderr.String() != "" {
 		t.Fatalf("quiet note = %q", stderr.String())
 	}
+}
+
+// builtHelperDir builds clade and puts a git-remote-clade link next to it.
+func builtHelperDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "clade")
+	build := exec.Command("go", "build", "-o", binary, ".")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build clade: %v\n%s", err, output)
+	}
+	if err := os.Symlink(binary, filepath.Join(dir, engine.HelperName)); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

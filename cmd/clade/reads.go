@@ -21,9 +21,18 @@ func logActor(c git.Commit) string {
 
 func logOp(c git.Commit) string {
 	if c.Op == "" {
-		return "-"
+		// A commit that came through git has no Clade-Op (spec 30).
+		return "commit"
 	}
 	return c.Op
+}
+
+// shownPusher is who pushed a commit, when that is not who made it.
+func shownPusher(entry engine.LogEntry) string {
+	if entry.PushedBy == "" || entry.PushedBy == logActor(entry.Commit) {
+		return ""
+	}
+	return entry.PushedBy
 }
 
 func shortOrigin(value string) string {
@@ -34,7 +43,7 @@ func shortOrigin(value string) string {
 	return value
 }
 
-func printFullCommit(out output, c git.Commit) {
+func printFullCommit(out output, c git.Commit, pushedBy string) {
 	out.Result("commit %s\n", c.SHA)
 	if len(c.Parents) > 0 {
 		parents := make([]string, len(c.Parents))
@@ -69,6 +78,9 @@ func printFullCommit(out output, c git.Commit) {
 	out.Result("\nactor: %s", logActor(c))
 	if c.Session != "" {
 		out.Result("   session: %s", c.Session)
+	}
+	if pushedBy != "" {
+		out.Result("   pushed by: %s", pushedBy)
 	}
 	out.Result("\ndate: %s\n", c.Time.UTC().Format(time.RFC3339))
 	if len(c.Metadata) > 0 {
@@ -122,9 +134,13 @@ func runLog(ctx context.Context, inv invocation) error {
 			if i > 0 {
 				inv.output.Result("\n")
 			}
-			printFullCommit(inv.output, c)
+			printFullCommit(inv.output, c, shownPusher(entry))
 		} else {
-			inv.output.Result("%s  %s  %-*s  %-*s  %s\n", c.SHA[:12], c.Time.UTC().Format(time.RFC3339), actorWidth, logActor(c), opWidth, logOp(c), shortSubject(c.Subject))
+			subject := shortSubject(c.Subject)
+			if pusher := shownPusher(entry); pusher != "" {
+				subject += " (pushed by " + pusher + ")"
+			}
+			inv.output.Result("%s  %s  %-*s  %-*s  %s\n", c.SHA[:12], c.Time.UTC().Format(time.RFC3339), actorWidth, logActor(c), opWidth, logOp(c), subject)
 		}
 		if v.stat {
 			if len(entry.Summary.Changes) == 0 {

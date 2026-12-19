@@ -21,6 +21,26 @@ builds:
       - -X main.date={{ .CommitDate }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
+  # git runs clade:: remotes (spec 30) through a program called
+  # git-remote-clade. It is the same program: clade checks the name it was
+  # started under. The archive holds it as a second file so a plain extract
+  # works; install.sh links it to clade instead when it can.
+  - id: git-remote-clade
+    main: ./cmd/clade
+    binary: git-remote-clade
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.version={{ .Version }}
+      - -X main.commit={{ .FullCommit }}
+      - -X main.date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
 archives:
   - formats: [tar.gz]
     # No version in the name, so releases/latest/download/<name> always works.

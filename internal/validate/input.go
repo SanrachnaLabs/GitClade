@@ -117,9 +117,43 @@ func WorkspacePath(value string, allowRoot bool) error {
 
 var auditTrailer = regexp.MustCompile(`(?i)^Clade-[^:]*:`)
 
+// ReservedTrailerLines returns the 1-based numbers of the lines of a message
+// that look like a reserved Clade-* trailer (01 §5).
+func ReservedTrailerLines(message string) []int {
+	var lines []int
+	for i, line := range strings.Split(strings.TrimRightFunc(message, unicode.IsSpace), "\n") {
+		if auditTrailer.MatchString(line) {
+			lines = append(lines, i+1)
+		}
+	}
+	return lines
+}
+
 func CommitMessage(value string) (string, error) {
-	reason := ""
-	trimmed := strings.TrimRightFunc(value, unicode.IsSpace)
+	trimmed, reason := messageProblem(value)
+	if reason == "" {
+		if lines := ReservedTrailerLines(value); len(lines) > 0 {
+			reason = fmt.Sprintf("line %d contains a reserved Clade-* trailer", lines[0])
+		}
+	}
+	if reason != "" {
+		return "", invalid(clierr.InvalidArgument, "message (-m)", "", reason,
+			"-m needs a non-empty subject line; use 1–16 KiB of UTF-8 with no NUL or Clade-* trailers.")
+	}
+	return trimmed, nil
+}
+
+// PushedMessageProblem checks a commit message that arrived through git (spec
+// 30) against the message rules of 01 §4, except the Clade-* rule, which a
+// push reports on its own (TRAILER_NOT_ALLOWED). It returns what is wrong, or
+// "" when the message is fine.
+func PushedMessageProblem(value string) string {
+	_, reason := messageProblem(value)
+	return reason
+}
+
+func messageProblem(value string) (trimmed, reason string) {
+	trimmed = strings.TrimRightFunc(value, unicode.IsSpace)
 	subject, _, _ := strings.Cut(trimmed, "\n")
 	switch {
 	case !utf8.ValidString(value):
@@ -130,19 +164,8 @@ func CommitMessage(value string) (string, error) {
 		reason = "must not contain NUL"
 	case strings.TrimSpace(subject) == "":
 		reason = "subject line must not be empty or whitespace-only"
-	default:
-		for i, line := range strings.Split(trimmed, "\n") {
-			if auditTrailer.MatchString(line) {
-				reason = fmt.Sprintf("line %d contains a reserved Clade-* trailer", i+1)
-				break
-			}
-		}
 	}
-	if reason != "" {
-		return "", invalid(clierr.InvalidArgument, "message (-m)", "", reason,
-			"-m needs a non-empty subject line; use 1–16 KiB of UTF-8 with no NUL or Clade-* trailers.")
-	}
-	return trimmed, nil
+	return trimmed, reason
 }
 
 type MetadataEntry struct {

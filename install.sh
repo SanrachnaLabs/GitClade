@@ -108,11 +108,17 @@ main() {
 	actual=$(sha256 "$tmp/$archive")
 	[ "$expected" = "$actual" ] || fail "checksum mismatch for $archive (expected $expected, got $actual)"
 
-	tar -xzf "$tmp/$archive" -C "$tmp" clade || fail "could not unpack $archive"
+	tar -xzf "$tmp/$archive" -C "$tmp" clade git-remote-clade || fail "could not unpack $archive"
 
 	pick_install_dir
 	install -m 0755 "$tmp/clade" "$dir/clade" || fail "could not install to $dir"
-	say "Installed $("$dir/clade" version) to $dir/clade"
+	# git finds clade:: remotes (clade clone) through git-remote-clade, which is
+	# clade itself started under that name: link it, or copy it where links fail.
+	rm -f "$dir/git-remote-clade"
+	ln -s clade "$dir/git-remote-clade" 2>/dev/null ||
+		install -m 0755 "$tmp/git-remote-clade" "$dir/git-remote-clade" ||
+		fail "could not install git-remote-clade to $dir"
+	say "Installed $("$dir/clade" version) to $dir/clade (and git-remote-clade, for clade clone)"
 
 	case ":$PATH:" in
 	*":$dir:"*) ;;

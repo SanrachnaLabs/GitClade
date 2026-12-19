@@ -68,7 +68,10 @@ git against `.store/repo.git`. For example, `git push --mirror` to a backup
 remote works because everything is ordinary git data.
 
 - Rebase, cherry-pick, octopus merges, partial merges and squash merges.
-- Push, pull, fetch and remote sync.
+- Pull, fetch and sync between machines. (On one machine, plain git reaches a
+  project through `clade clone` and the `clade::` remote; `clade push` sends a
+  project to an outside git remote. A server for other machines is a later
+  step.)
 
 **Not this project's job.** Git has no say over these:
 
@@ -108,11 +111,11 @@ remote works because everything is ordinary git data.
 | Group | Commands |
 |---|---|
 | Store | `init`, `stats`, `verify`, `maintain`, `changes` |
-| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref`, `push`, `forks`, `emancipate`, `rejoin` |
+| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `clone`, `ref`, `push`, `forks`, `emancipate`, `rejoin` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge`, `update` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
 
-There are 30 commands, plus `help`. Every version command takes
+There are 31 commands, plus `help`. Every version command takes
 `-b <branch>`, which defaults to `main`.
 
 ## Typical agent session

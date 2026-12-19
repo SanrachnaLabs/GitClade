@@ -584,6 +584,14 @@ All git access goes through one internal executor (`internal/git`). Rules:
   transport exists only behind a hook that Go tests set; no flag or variable
   reaches it, and the released binary refuses `file://` and local paths
   before it starts git.
+- **The `clade::` remote helper** (`git-remote-clade`, 02) uses this same executor
+  and environment for every git call it makes, both against the store and against
+  the clone a push comes from (then with `GIT_DIR=<clone>/.git` and no work tree;
+  the clone's own hooks and `core.hooksPath` are overridden like any other).
+  Its only extra process pair is `pack-objects` in the clone piped to
+  `unpack-objects --strict` (fewer than 100 objects) or
+  `index-pack --stdin --fix-thin --strict` (100 or more) in the store. It needs no network and
+  runs no hook, `receive-pack` or `upload-pack`.
 - Filter, diff and merge drivers are configured nowhere. A `.gitattributes`
   file in a workspace that names a driver has no effect and can't run code.
 - On `SIGINT` or `SIGTERM`, `clade` kills its running git process group,

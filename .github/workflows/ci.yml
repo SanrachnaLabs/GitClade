@@ -69,3 +69,4 @@ jobs:
         run: |
           CLADE_DOWNLOAD_BASE="file://$PWD/dist" CLADE_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
           "$RUNNER_TEMP/bin/clade" version
+          test -e "$RUNNER_TEMP/bin/git-remote-clade"

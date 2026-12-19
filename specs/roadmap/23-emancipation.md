@@ -13,11 +13,9 @@ plan was silent:
   parse) and `status`'s warning: a `note:` (JSON `notes`) per bad file, for the
   head, the workspace (read from the staged tree, so only regular files), or
   both when it is the same file. A bad file is never an error outside `update`.
-- **`OWNED_PATH_CHANGED` is not built.** It belongs to the git-native push
-  (spec 30); the code does not exist yet, and nothing in `03-errors.md` lists
-  it as usable. Spec 30 adds it with its check ("a pushed merge whose second
-  parent comes from the upstream must leave owned paths as in its first
-  parent") and the hint above.
+- **`OWNED_PATH_CHANGED`** belongs to the git-native push (spec 30), which
+  built it: a pushed merge whose later parent comes from the upstream must leave
+  owned paths as in its first parent (see `03-errors.md`).
 - `emancipate` and `rejoin` share one path in `internal/engine/emancipate.go`.
   Order of checks, after the locks: project exists, `NO_UPSTREAM`, **already
   done (exit 0, before `--expected-head` and before the merge-in-progress

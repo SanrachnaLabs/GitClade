@@ -32,6 +32,9 @@ type invocation struct {
 	flags   *commandFlags
 	output  output
 	getenv  func(string) string
+	// helperDir is where git-remote-clade is expected, next to the clade
+	// binary; clone puts it in front of PATH for the git it runs.
+	helperDir string
 }
 
 // Each invocation gets fresh flag storage; no parsed state survives a run.
@@ -202,6 +205,33 @@ Files are 0644 (0755 when executable), folders 0755, and every time is the
 commit's time. Symlinks are written as symlinks and never followed. Git's
 export-ignore and export-subst attributes are not applied.`,
 			examples: []string{"clade export apps/sales-dash --to /deploy/sales-dash", "clade export apps/sales-dash -b region-filter --rev HEAD~2 --to build/src --format dir", "clade export apps/sales-dash --format tgz --to sales-dash.tgz", "clade export apps/sales-dash --format tar --to - | tar -x -C out"},
+		},
+		{
+			name: "clone", summary: "Make an ordinary git clone of a project, to work in with plain git.",
+			usage: "clade clone <project> <dir> [-b <branch>]", minArgs: 2, maxArgs: 2,
+			description: `Make <dir> a git repository of a project, for tools and agents that work
+with plain git: git status, git diff, git commit, git push all work in it.
+<dir> must not exist, or be an empty folder, and must not be inside the store.
+
+The clone copies no objects: it reads the store's own through git alternates,
+so it is instant whatever the project's size. Its remote origin is
+clade::<project>, which git serves through git-remote-clade (installed next to
+clade): git fetch shows the project's branches; git push applies a commit to
+the project's branch, with every rule of clade commit, as the actor named by
+CLADE_ACTOR or, if unset, by git config user.name. A fork also gets a
+read-only remote upstream, the one branch it follows. Branch -b (default
+main) is checked out, tracking origin.
+
+The clone's git config records the store (clade.root) and the project
+(clade.project). If an actor is given (--actor or CLADE_ACTOR), it also sets
+user.name to it and user.email to <id>@<kind>.clade.invalid, so commits made
+there already have a valid author; without one, set user.name to
+agent:<your-id> before committing.
+
+Reading needs no actor and takes no lock. Pushes are what a push is: only
+branches, no forced pushes, no tags; see "Working with plain git" in the
+README for the rules and their hints.`,
+			examples: []string{"clade clone apps/sales-dash ~/work/sales-dash", "clade --actor agent:fixer clone apps/sales-dash /tmp/fix -b region-filter"},
 		},
 		{
 			name: "ref", summary: "Print the git ref of a branch, or the store's git directory.",
@@ -688,6 +718,8 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 			cmd.handler = runUndelete
 		case "export":
 			cmd.handler = runExport
+		case "clone":
+			cmd.handler = runClone
 		case "ref":
 			cmd.handler = runRef
 		case "forks":
@@ -764,6 +796,8 @@ func registerFlags(cmd *command) {
 		f.StringVar(&v.at, "at", "", "Deletion to restore when there are several: a DELETED AT time from clade deleted, or the refs' unixNano stamp.")
 		f.StringVar(&v.as, "as", "", "Restore under this project ID instead of the original one.")
 	case "info":
+		branchFlag(f, &v.branch)
+	case "clone":
 		branchFlag(f, &v.branch)
 	case "export":
 		branchFlag(f, &v.branch)

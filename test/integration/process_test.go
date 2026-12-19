@@ -43,6 +43,13 @@ func TestMain(m *testing.M) {
 		_ = os.RemoveAll(dir)
 		os.Exit(1)
 	}
+	// git finds clade:: remotes through a program called git-remote-clade: the
+	// same binary under that name, next to clade (spec 30).
+	if err := os.Symlink(binary, filepath.Join(dir, "git-remote-clade")); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		_ = os.RemoveAll(dir)
+		os.Exit(1)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)

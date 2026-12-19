@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strconv"
+	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
@@ -19,6 +21,10 @@ type LogOptions struct {
 type LogEntry struct {
 	Commit  git.Commit
 	Summary ChangeSummary
+	// PushedBy is the actor of the push that brought a pushed commit (one
+	// without a Clade-Op) into the branch, when the branch's reflog still has
+	// it. Roadmap spec 30.
+	PushedBy string
 }
 
 type LogPage struct {
@@ -122,7 +128,53 @@ func (s *Store) Log(ctx context.Context, project string, input LogOptions) (LogP
 		}
 		page.Entries = append(page.Entries, entry)
 	}
+	if err := s.attributePushes(ctx, project, branch, page.Entries); err != nil {
+		return LogPage{}, err
+	}
 	return page, nil
+}
+
+// maxPushEntries bounds how many reflog entries of a branch are read to find
+// who pushed the commits of a page of the log.
+const maxPushEntries = 500
+
+// attributePushes sets PushedBy on the entries of commits that came through
+// git (no Clade-Op): the branch's reflog says which push moved the branch over
+// each of them. Without a reflog entry, nothing is claimed.
+func (s *Store) attributePushes(ctx context.Context, project, branch string, entries []LogEntry) error {
+	want := map[string]int{}
+	for i, entry := range entries {
+		if entry.Commit.Op == "" {
+			want[entry.Commit.SHA] = i
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	ref := s.BranchRef(project, branch)
+	reflogs, err := s.Executor().Reflogs(ctx, []string{ref})
+	if err != nil {
+		return err
+	}
+	log := reflogs[ref]
+	for i := len(log) - 1; i >= 1 && len(want) > 0 && len(log)-i <= maxPushEntries; i-- {
+		pusher, ok := strings.CutPrefix(log[i].Message, "clade "+opReceive+" ")
+		if !ok {
+			continue
+		}
+		out, err := s.Executor().Run(ctx, []string{"rev-list", "--max-count=" + strconv.Itoa(maxPushCommits), log[i].SHA, "^" + log[i-1].SHA}, git.RunOptions{ReadOnly: true})
+		if err != nil {
+			// A reflog entry may name a commit that no longer exists.
+			continue
+		}
+		for _, sha := range strings.Fields(string(out)) {
+			if index, ok := want[sha]; ok {
+				entries[index].PushedBy = pusher
+				delete(want, sha)
+			}
+		}
+	}
+	return nil
 }
 
 type DiffOptions struct {

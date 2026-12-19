@@ -35,6 +35,8 @@ type Store struct {
 	stagingLimits *stageLimits
 	// Set before use in tests; nil uses Git's default loose-object threshold.
 	autoMaintainThreshold *int
+	// Set before use in tests; nil uses autoPackLimit.
+	autoPackLimit *int
 	// Called only when a failed git add triggers the diagnostic walk. Set
 	// before use in tests; production leaves it nil.
 	nestedWalkHook func()
@@ -44,6 +46,11 @@ type Store struct {
 	beforeDeleteRefs       func()
 	beforeUndeleteRefs     func()
 	beforeRestoreWorkspace func()
+	// Failure-injection points of a push through git (spec 30): after the
+	// objects are copied into the store, and after the workspace was updated,
+	// just before the ref is swapped. An error is the failure; tests only.
+	afterReceiveObjects func() error
+	beforeReceiveRef    func() error
 	// Called with each project's name as a rollout starts it (tests only).
 	rolloutHook func(project string)
 	// Parsed rollout records by path, valid while the file is unchanged.

@@ -85,7 +85,9 @@ curl -fsSL https://github.com/SanrachnaLabs/GitClade/releases/latest/download/in
 The script downloads the right build from the
 [latest release](https://github.com/SanrachnaLabs/GitClade/releases/latest),
 checks its SHA-256 checksum, and installs `clade` into `/usr/local/bin` if
-that's writable, otherwise `~/.local/bin`. It never runs `sudo` itself. Set
+that's writable, otherwise `~/.local/bin`, with a `git-remote-clade` link next
+to it (git uses it for `clade clone`, below). If you copy `clade` by hand, link
+it as well: `ln -s clade git-remote-clade`. It never runs `sudo` itself. Set
 `CLADE_VERSION=v0.1.0` to pin a version, or `CLADE_INSTALL_DIR=<dir>` to pick
 the folder:
 
@@ -208,6 +210,7 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 | `clade log <app>` | Show the app's history. |
 | `clade cat <app> <file>` / `clade ls <app>` | Read a file or list files at any commit. |
 | `clade export <app> --to <path>` | Write the tracked files of one commit to a folder, or to a `tar`/`tgz` archive (`--format`, `--to -` for stdout). |
+| `clade clone <app> <dir>` | Make an ordinary git clone of one app, to work in with plain git (`-b`). See "Working with plain git". |
 | `clade ref <app>` / `clade ref --git-dir` | Print the git ref of a branch, or the store's git directory, for plain git. |
 | `clade push <app> --remote <url>` | Copy an app's history to an outside git repository, fast-forward only (`-b`, `--as`, `--timeout`). Needs an actor. |
 | `clade restore <app> --rev <commit>` | Go back to an earlier version, recorded as a new commit. |
@@ -296,6 +299,55 @@ credentials fails with `REMOTE_AUTH_FAILED`; a network failure or `--timeout`
 (default 2 minutes) with `REMOTE_UNREACHABLE`, which exits 3 so it can be
 retried. The commits keep their `<id>@<kind>.clade.invalid` author emails, so
 GitHub shows them as unlinked authors.
+
+## Working with plain git
+
+Agents know git well. `clade clone` gives one app to plain git:
+
+```bash
+clade clone apps/sales-dash ~/work/sales-dash
+cd ~/work/sales-dash
+git branch -a        # main, remotes/origin/*, and remotes/upstream/main for a fork
+git checkout -b fix && …edit… && git commit -am "Fix chart" && git push -u origin fix
+git fetch upstream && git merge upstream/main && git push      # take the template's fixes
+```
+
+The clone copies no objects: it reads the store's directly (git alternates), so
+it is instant and takes no space. `origin` is the app, with its plain branch
+names; no other app is visible. `upstream` is the branch the app was forked
+from, read-only; it is missing for an app that isn't a fork or has
+emancipated. `clade clone` sets `user.name` to your actor (`--actor` or
+`CLADE_ACTOR`), so commits made there already have a valid author; with no
+actor, run `git config user.name agent:<your-id>` yourself.
+
+A `git push` is applied by clade, with every rule of `clade commit`:
+
+- Branches only: `git push origin <branch>` updates or creates one,
+  `git push origin :<branch>` deletes it (a soft delete, like `branch delete`),
+  and `main` can't be deleted. Tags and other refs are refused.
+- No forced pushes. A push that isn't a fast-forward is refused; run
+  `git pull --no-rebase`, then push again.
+- **Every new commit is checked**, not just the last: its author must be an
+  actor (`agent:builder-7`), its message can't hold `Clade-…` lines, it can't
+  add files the store ignores (`.env`, `node_modules/`), symlinks, nested
+  repositories or files over 10 MiB, and it can't build on another app's
+  history. A merge of the upstream that changes a path the app owns
+  (`.clade-own`) is refused. A secret that was committed and deleted again is
+  still in history, so it is refused too; the error lists the commits and
+  paths, and the commands that fix them locally, such as
+  `git rm --cached .env && git commit --amend`.
+- It never overwrites work: if someone has
+  uncommitted changes in that branch's folder, the push fails with
+  `DIRTY_WORKSPACE` and touches nothing; if the branch moved, it fails with
+  `HEAD_MOVED`, and `git pull --no-rebase` then push works.
+- Who pushed comes from `CLADE_ACTOR`, else `user.name`. `clade log` shows
+  pushed commits with op `commit` and their author, and `(pushed by …)` when
+  someone else pushed them; `clade changes` shows the move as op `push`.
+
+This is a convenience and a guardrail, not a security boundary: anyone who can
+read the store's files can read every app in it. Real isolation between agents
+needs a server, which is planned. `git gc` in a clone and `clade maintain` in
+the store are both safe.
 
 ## Knowing when something changed
 
@@ -553,7 +605,8 @@ and an app's log never shows another app's work.
 
 **Can I use plain git on the store?**
 Yes, for reading and for backups (for example `git push --mirror`). Changes
-should go through `clade`, so its safety checks apply.
+should go through `clade`, so its safety checks apply: either its commands, or
+`clade clone` and `git push`, which apply the same checks.
 
 ## Known limitations
 
