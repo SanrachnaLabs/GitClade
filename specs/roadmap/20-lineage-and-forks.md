@@ -62,16 +62,15 @@ result is cached in `.store/lineage/<project>.json`:
 - The cache is valid while `checked_head` is **on the first-parent chain** of
   the current `main` head **and** no commit in `checked_head..head`
   (first-parent) has the op `fork`, `emancipate` or `rejoin` (`update` and
-  `update-skip` don't change lineage). Checking that is one bounded `git log`
-  over new commits only, and no git call when `main` hasn't moved. (The first
+  `update-skip` don't change lineage). Checking that takes a bounded walk
+  over the new commits and skips history reads when `main` is unchanged. (The first
   plan said "an ancestor"; that is not enough: a fast-forward of a branch
   that had merged `main` in leaves the old head only as a second parent, and a
   cache naming an emancipate commit there would outlive it.)
 - `create`, `fork`, `emancipate` and `rejoin` write it (temp, `fsync`,
   rename) after their ref update (`emancipate` and `rejoin` arrive with spec
   23). `forks` and `info` also bring a cache up to date when they had to
-  check it, which is the one write a read-only command makes: it can't change
-  an answer and a lost race is harmless. A missing, stale, unreadable or
+  check it, without `fsync` (see Performance). A missing, stale, unreadable or
   malformed cache is rebuilt by walking; it is never trusted over history.
 - `verify` and `maintain` don't take the cache's word for anything: they walk
   history and compare. `verify` reports a cache that disagrees
@@ -203,16 +202,27 @@ None. `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `REVISION_NOT_FOUND` as usual.
 
 ## Performance
 
-- Building the family of a template reads one cache file per project and
-  counts every child's `BEHIND` in one `for-each-ref` with
-  `%(ahead-behind:<head>)` per parent branch (git 2.41 or later). Target:
+- Building the family of a template lists the refs once and reads one cache
+  file per project. `for-each-ref` with `%(ahead-behind:<head>)` counts
+  `BEHIND` per parent branch in batches of up to 400 child refs. Target:
   `forks --templates` on 1,000 projects in under 2 s; `forks <t>` with 100
   children in under 1 s. Measured in-process on an Apple M1
-  (`BenchmarkForks100Children`, `BenchmarkForksTemplates1000`): 48 ms with
-  current caches and 620 ms with none for 100 children; 113 ms and 5.8 s for
-  `--templates` on 1,000 projects. The first call after the caches are lost
-  is the slow one, and it is the same call that rewrites them; `maintain`
-  can do it ahead of time.
+  (`BenchmarkForks100Children`, `BenchmarkForksTemplates1000`), the 100-child
+  median moved from 49.5 ms to 52.6 ms warm and from 698 ms to 92 ms cold.
+  The 1,000-project `--templates` median moved from 130 ms to 121 ms warm
+  and from 7.53 s to 280 ms cold. The cold runs overlapped the test suite.
+- Fleet reads (`forks`, `info`, `maintain`, `verify`, and the tombstone walk
+  of `--include-deleted`) use up to eight shared `git cat-file --batch`
+  processes. They stream a commit at a time along first parents, stop at
+  each project's fork commit, and reuse the lineage result for identical
+  heads. Stores with shallow boundaries or grafts use Git's revision walker.
+  A cache at the current head costs no history reads. A cache behind the
+  current head is checked with a bounded first-parent walk.
+  Bulk cache writes use an atomic rename and skip `fsync`. Single-project
+  writers (`create`, `fork`, `emancipate`, `rejoin`, `update`) keep `fsync`.
+  `TestLineageBatchMatchesPerProject` compares the batched path with the
+  per-project one on a fleet with forks of forks, emancipated, rejoined,
+  updated, skipped and deleted projects.
 - `--missing` finds the children that have `<rev>` with one
   `for-each-ref --contains`, and only for those looks for an `update-skip`
   (one `git log` and a few `merge-base --is-ancestor` each). 100 children:

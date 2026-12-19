@@ -108,9 +108,7 @@ func newEmancipation(c git.Commit) *Emancipation {
 // history. The walk is chunked: its cost follows the project's own commits.
 func (s *Store) walkLineage(ctx context.Context, head string) (Lineage, error) {
 	ex := s.Executor()
-	var result Lineage
-	var emancipation *Emancipation
-	decided := false
+	var w lineageWalk
 	start, chunk := head, 100
 	for start != "" {
 		commits, ok, err := ex.FirstParentLog(ctx, start, "", chunk)
@@ -121,18 +119,8 @@ func (s *Store) walkLineage(ctx context.Context, head string) (Lineage, error) {
 			return Lineage{}, &clierr.Error{Code: clierr.Internal, Message: "could not read history from commit " + start}
 		}
 		for _, c := range commits {
-			switch c.Op {
-			case "emancipate":
-				if !decided {
-					emancipation, decided = newEmancipation(c), true
-				}
-			case "rejoin":
-				decided = true
-			case "fork":
-				if parent, ok := parseForkedFrom(c.ForkedFrom); ok {
-					result = Lineage{ForkCommit: c.SHA, Parent: &parent, Emancipated: emancipation}
-				}
-				return result, nil
+			if w.step(c) {
+				return w.result, nil
 			}
 		}
 		last := commits[len(commits)-1]
@@ -143,6 +131,33 @@ func (s *Store) walkLineage(ctx context.Context, head string) (Lineage, error) {
 		chunk = min(chunk*2, 2000)
 	}
 	return Lineage{}, nil
+}
+
+// lineageWalk is the lineage rule as a state machine over commits, newest
+// first. The per-project walk (walkLineage) and the batched one (lineageBatch)
+// both feed it, so they cannot disagree about what history says.
+type lineageWalk struct {
+	result       Lineage
+	emancipation *Emancipation
+	decided      bool
+}
+
+// step takes the next commit and reports whether the walk is over.
+func (w *lineageWalk) step(c git.Commit) (done bool) {
+	switch c.Op {
+	case "emancipate":
+		if !w.decided {
+			w.emancipation, w.decided = newEmancipation(c), true
+		}
+	case "rejoin":
+		w.decided = true
+	case "fork":
+		if parent, ok := parseForkedFrom(c.ForkedFrom); ok {
+			w.result = Lineage{ForkCommit: c.SHA, Parent: &parent, Emancipated: w.emancipation}
+		}
+		return true
+	}
+	return false
 }
 
 // lineageFile is the cache's JSON form.
@@ -225,7 +240,18 @@ func (s *Store) readLineageCache(project string) *lineageRecord {
 
 // writeLineageCache replaces the cache atomically: temp file, fsync, rename,
 // fsync of the folder. A reader sees the old file or the new one, never half.
-func (s *Store) writeLineageCache(project string, rec lineageRecord) (err error) {
+func (s *Store) writeLineageCache(project string, rec lineageRecord) error {
+	return s.putLineageCache(project, rec, true)
+}
+
+// putLineageCache is writeLineageCache, with durable choosing whether the file
+// and the folder are fsynced. A bulk rebuild (a fleet view on cold caches,
+// maintain) turns it off: each fsync costs several milliseconds, a thousand of
+// them were most of a cold `forks --templates`, and the cache only saves a
+// walk. Rename still makes the replacement atomic, and a file a crash left
+// empty or torn fails decodeLineage and is rebuilt from history, as a
+// missing one is.
+func (s *Store) putLineageCache(project string, rec lineageRecord, durable bool) (err error) {
 	path := s.lineagePath(project)
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -246,7 +272,7 @@ func (s *Store) writeLineageCache(project string, rec lineageRecord) (err error)
 		}
 	}()
 	_, err = tmp.Write(append(data, '\n'))
-	if err == nil {
+	if err == nil && durable {
 		err = tmp.Sync()
 	}
 	if closeErr := tmp.Close(); err == nil {
@@ -261,9 +287,11 @@ func (s *Store) writeLineageCache(project string, rec lineageRecord) (err error)
 	if err = os.Rename(tmp.Name(), path); err != nil {
 		return storeIOError("save lineage cache", path, err)
 	}
-	if d, openErr := os.Open(dir); openErr == nil {
-		_ = d.Sync()
-		d.Close()
+	if durable {
+		if d, openErr := os.Open(dir); openErr == nil {
+			_ = d.Sync()
+			d.Close()
+		}
 	}
 	return nil
 }
@@ -310,26 +338,34 @@ type lineageOutcome struct {
 // next call has nothing to check; that write is best-effort, because the
 // cache only ever saves work.
 func (s *Store) lineageOf(ctx context.Context, project, head string, writeBack bool) (Lineage, lineageOutcome, error) {
+	return s.readLineage(ctx, project, head, writeBack, nil)
+}
+
+func (s *Store) readLineage(ctx context.Context, project, head string, writeBack bool, batch *lineageBatch) (Lineage, lineageOutcome, error) {
+	cacheValid, walk := s.lineageCacheValid, s.walkLineage
+	if batch != nil {
+		cacheValid, walk = batch.cacheValid, batch.walk
+	}
 	var outcome lineageOutcome
 	if rec := s.readLineageCache(project); rec != nil {
-		valid, err := s.lineageCacheValid(ctx, *rec, head)
+		valid, err := cacheValid(ctx, *rec, head)
 		if err != nil {
 			return Lineage{}, outcome, err
 		}
 		if valid {
 			if writeBack && rec.CheckedHead != head {
 				rec.CheckedHead = head
-				outcome.Wrote = s.writeLineageCache(project, *rec) == nil
+				outcome.Wrote = s.putLineageCache(project, *rec, batch == nil) == nil
 			}
 			return rec.Lineage, outcome, nil
 		}
 	}
-	lineage, err := s.walkLineage(ctx, head)
+	lineage, err := walk(ctx, head)
 	if err != nil {
 		return Lineage{}, outcome, err
 	}
 	if writeBack {
-		outcome.Wrote = s.writeLineageCache(project, lineageRecord{Lineage: lineage, CheckedHead: head}) == nil
+		outcome.Wrote = s.putLineageCache(project, lineageRecord{Lineage: lineage, CheckedHead: head}, batch == nil) == nil
 	}
 	return lineage, outcome, nil
 }
@@ -419,9 +455,11 @@ func (s *Store) loadFamily(ctx context.Context) (*family, error) {
 		}
 	}
 	sort.Slice(f.members, func(i, j int) bool { return f.members[i].Project < f.members[j].Project })
+	batch := s.newLineageBatch()
+	defer batch.Close()
 	err = parallelDo(ctx, len(f.members), lineageWorkers, func(ctx context.Context, i int) error {
 		m := f.members[i]
-		lineage, _, err := s.lineageOf(ctx, m.Project, m.Head, true)
+		lineage, _, err := s.readLineage(ctx, m.Project, m.Head, true, batch)
 		m.Lineage = lineage
 		return err
 	})
@@ -481,16 +519,18 @@ func (s *Store) refreshLineage(ctx context.Context) (int, error) {
 	}
 	var mu sync.Mutex
 	written := 0
+	batch := s.newLineageBatch()
+	defer batch.Close()
 	err = parallelDo(ctx, len(mains), lineageWorkers, func(ctx context.Context, i int) error {
 		project, head := mains[i].Project, mains[i].Head
-		truth, err := s.walkLineage(ctx, head)
+		truth, err := batch.walk(ctx, head)
 		if err != nil {
 			return err
 		}
 		if rec := s.readLineageCache(project); rec != nil && rec.CheckedHead == head && lineageDifference(rec.Lineage, truth) == "" {
 			return nil
 		}
-		if s.writeLineageCache(project, lineageRecord{Lineage: truth, CheckedHead: head}) == nil {
+		if s.putLineageCache(project, lineageRecord{Lineage: truth, CheckedHead: head}, false) == nil {
 			mu.Lock()
 			written++
 			mu.Unlock()
@@ -512,6 +552,8 @@ func (v *verifier) lineage(ctx context.Context, live map[string]string, projects
 	sort.Strings(names)
 	type finding struct{ subject, detail string }
 	findings := make([]*finding, len(names))
+	batch := v.s.newLineageBatch()
+	defer batch.Close()
 	err := parallelDo(ctx, len(names), lineageWorkers, func(ctx context.Context, i int) error {
 		project := names[i]
 		path := v.s.lineagePath(project)
@@ -528,7 +570,7 @@ func (v *verifier) lineage(ctx context.Context, live map[string]string, projects
 			findings[i] = &finding{project, rel + " is unreadable (" + decodeErr.Error() + "); the next forks or maintain rebuilds it from history"}
 			return nil
 		}
-		truth, err := v.s.walkLineage(ctx, live[project+"@"+MainBranch])
+		truth, err := batch.walk(ctx, live[project+"@"+MainBranch])
 		if err != nil {
 			return err
 		}

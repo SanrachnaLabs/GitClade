@@ -298,8 +298,10 @@ func (s *Store) deletedForks(ctx context.Context, root, branch string, items []f
 		}
 	}
 	lineages := make([]Lineage, len(candidates))
+	batch := s.newLineageBatch()
+	defer batch.Close()
 	err = parallelDo(ctx, len(candidates), lineageWorkers, func(ctx context.Context, i int) error {
-		l, err := s.walkLineage(ctx, candidates[i].tomb.SHA)
+		l, err := batch.walk(ctx, candidates[i].tomb.SHA)
 		lineages[i] = l
 		return err
 	})

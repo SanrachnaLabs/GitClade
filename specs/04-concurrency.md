@@ -198,14 +198,13 @@ documented command. **The ref update is always the commit point.**
   reads without a lock and ignores a file it can't parse; `maintain` removes
   old ones. Nothing is decided from a record, so a lost or stale one costs
   only an explanation.
-- **Lineage cache:** `forks` and `info` take no lock. A cache file
-  (`.store/lineage/<project>.json`) is written temp file, `fsync`, rename, by
-  `create` and `fork` after their ref update, and by `forks`, `info` and
-  `maintain` when they find it behind or wrong. Two writers can race, and
-  whichever lands last wins; both files say something true of their own
-  `checked_head`, and the validity check reads history, not the file's word, so
-  a stale file only costs one bounded `git log`. A kill before the cache write
-  leaves no cache or an older one, and the next reader rebuilds it.
+- **Lineage cache:** `forks` and `info` take no lock. Cache writes
+  (`.store/lineage/<project>.json`) use a temporary file and an atomic rename.
+  Single-project writers such as `create` and `fork` use `fsync`. Fleet cache
+  writes from `forks`, `info` and `maintain` skip `fsync`. If two writers
+  race, whichever lands last wins. Each cache describes history at its own
+  `checked_head`, which the next reader can validate with a bounded walk.
+  Missing and unreadable caches are rebuilt from history.
 - **Durability:** `core.fsync=committed`, so a commit that was reported
   survives power loss.
 
