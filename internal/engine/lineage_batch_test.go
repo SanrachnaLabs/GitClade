@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -222,5 +223,49 @@ func TestLoadFamilyColdUsesFewGitProcessesAndWritesTheSameCaches(t *testing.T) {
 		if f.byProject[p].Lineage.Parent == nil || readCache(t, s, p).CheckedHead != f.byProject[p].Head {
 			t.Fatalf("%s: cache not brought up to date", p)
 		}
+	}
+}
+
+func TestLineageBatchRespectsShallowBoundary(t *testing.T) {
+	s := projectStore(t)
+	ctx := context.Background()
+	createProject(t, s, "templates/a", map[string]string{"a": "1"})
+	fork := forkOf(t, s, "templates/a", "apps/a").Head
+	head := advance(t, s, "apps/a", 1)
+	if err := os.WriteFile(filepath.Join(s.GitDir, "shallow"), []byte(head+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	batch := s.newLineageBatch()
+	defer batch.Close()
+	want, err := s.walkLineage(ctx, head)
+	if err != nil || want.Parent != nil {
+		t.Fatalf("git log crossed the shallow boundary: %+v (%v)", want, err)
+	}
+	got, err := batch.walk(ctx, head)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("batch = %+v (%v), git log = %+v", got, err, want)
+	}
+	if valid, err := batch.cacheValid(ctx, lineageRecord{CheckedHead: fork}, head); err != nil || valid {
+		t.Fatalf("cache below the shallow boundary: valid = %v (%v)", valid, err)
+	}
+}
+
+func TestLineageBatchRejectsMissingCheckedHead(t *testing.T) {
+	s := projectStore(t)
+	ctx := context.Background()
+	createProject(t, s, "templates/a", map[string]string{"a": "1"})
+	fork := forkOf(t, s, "templates/a", "apps/a").Head
+	head := advance(t, s, "apps/a", 1)
+	if err := os.Remove(filepath.Join(s.GitDir, "objects", fork[:2], fork[2:])); err != nil {
+		t.Fatal(err)
+	}
+	batch := s.newLineageBatch()
+	defer batch.Close()
+	rec := lineageRecord{CheckedHead: fork}
+	if valid, err := s.lineageCacheValid(ctx, rec, head); err != nil || valid {
+		t.Fatalf("missing checked head in git log: valid = %v (%v)", valid, err)
+	}
+	if valid, err := batch.cacheValid(ctx, rec, head); err != nil || valid {
+		t.Fatalf("missing checked head in batch: valid = %v (%v)", valid, err)
 	}
 }

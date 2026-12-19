@@ -1100,8 +1100,9 @@ meets the project's own commits until its fork commit. A merged branch, an
 `update` or `update-skip` merge (whose second parent is the template's
 history), and the template's own fork commit further back are never read.
 Pushed commits (roadmap 30) carry no `Clade-*` trailers, so they can't fake a
-fork, emancipate or rejoin. The walk reads 100 commits at a time (doubling),
-so its cost follows the project's own history, not the template's.
+fork, emancipate or rejoin. A single-project walk starts with chunks of 100
+commits and doubles the chunk size as needed. Fleet walks stream one commit
+at a time.
 
 **Lineage cache.** `.store/lineage/<project>.json` saves that walk:
 
@@ -1114,16 +1115,15 @@ so its cost follows the project's own history, not the template's.
 emancipate commit's message body. A project that was not forked has
 `"parent":null,"fork_commit":""`. The cache is **valid** while
 `checked_head` is still on the first-parent chain of `main`'s head and none of
-the commits since has the op `fork`, `emancipate` or `rejoin`: one bounded
-`git log` over the new commits only, and no git call at all when `main` hasn't
-moved. (Plain "is an ancestor" would not do: a fast-forward of a branch that
+the commits since has the op `fork`, `emancipate` or `rejoin`. Checking this
+takes a bounded walk of the new commits and skips history reads when `main`
+is unchanged. (Plain "is an ancestor" would not do: a fast-forward of a branch that
 had merged `main` in leaves the old head only as a second parent, so a cache
 naming an emancipate commit there would outlive it.) `create`, `fork` write the
 cache after their ref update (temp file, `fsync`, rename; a failure is only a
 `note:`), and so do `emancipate` and `rejoin`. A fleet-wide read that rebuilds
-many caches at once (`forks`, `maintain`) skips the `fsync`: a torn file is
-rebuilt like a missing one. A missing, stale, unreadable
-or malformed cache is rebuilt by walking, and is brought up to date when
+many caches at once (`forks`, `info`, `maintain`) skips the `fsync`. A missing,
+stale, unreadable or malformed cache is rebuilt by walking, and is brought up to date when
 `forks` or `info` had to check it; it is never trusted over history.
 `verify` reports a cache that disagrees with history (`stale_lineage`, info),
 and `maintain` rewrites it (a full walk).
@@ -1216,17 +1216,19 @@ behind); `EMANCIPATED` are those that no longer follow it. So
 branch was deleted, which is counted only in `FORKS`. It takes only `--limit`
 and `--cursor`.
 
-**Speed.** One ref listing, one small file read per project, and one git
-process per parent branch for the `BEHIND` counts (`for-each-ref` with
-`%(ahead-behind:<head>)`, however many children it has). A project whose
+**Speed.** One ref listing, one small file read per project, and `BEHIND`
+counts grouped by parent branch (`for-each-ref` with `%(ahead-behind:<head>)`,
+up to 400 child refs per call). A project whose
 cache is missing or whose `main` moved since it was written is read through a
 few shared `git cat-file --batch` processes (at most eight, however many
-projects), one commit at a time and bounded as above. `--missing` adds one `for-each-ref --contains` for all children,
+projects), one commit at a time. `--missing` adds `for-each-ref --contains` for the children,
 and one `git log` for each child that has the commit (to look for an
-`update-skip`). On the benchmark machine (06 §8), in-process: `forks` on a
-template with 100 children, 50 ms with current caches and 73 ms with none;
-`forks --templates` on 1,000 projects, 120 ms and 0.21 s; `--missing` on 100
-children, 0.45 s.
+`update-skip`). In-process on an Apple M1, `forks` on a template with 100
+children takes 52.6 ms with current caches and 92 ms with none.
+`forks --templates` on 1,000 projects takes 121 ms and 280 ms respectively.
+Before batching, the medians were 49.5 ms warm and 698 ms cold for 100
+children, and 130 ms warm and 7.53 s cold for 1,000 projects. The cold runs
+overlapped the test suite. `--missing` on 100 children takes about 0.45 s.
 ### `clade push`
 
 ```text

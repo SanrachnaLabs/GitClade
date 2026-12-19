@@ -46,6 +46,7 @@ func (e *Executor) OpenCommitReader(ctx context.Context) (*CommitReader, error) 
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = r.stdin.Close()
 		cancel()
 		return nil, err
 	}
@@ -99,22 +100,29 @@ func (r *CommitReader) read(ctx context.Context, sha string) (Commit, bool, erro
 	if err != nil || size < 0 {
 		return Commit{}, false, fmt.Errorf("unexpected cat-file reply for %s: %q", sha, strings.TrimSpace(header))
 	}
-	body := make([]byte, size+1)
+	body := make([]byte, size)
 	if _, err := io.ReadFull(r.out, body); err != nil {
 		return Commit{}, false, r.failure(err)
+	}
+	end, err := r.out.ReadByte()
+	if err != nil {
+		return Commit{}, false, r.failure(err)
+	}
+	if end != '\n' {
+		return Commit{}, false, fmt.Errorf("unexpected cat-file record delimiter for %s", sha)
 	}
 	if fields[1] != "commit" {
 		return Commit{}, false, nil
 	}
-	record, ok := commitRecord(fields[0], string(body[:size]))
+	record, ok := commitRecord(fields[0], string(body))
 	if !ok {
 		// A commit in an encoding other than UTF-8, or one in a shape this
 		// reader doesn't know: let git format it.
-		commit, err := r.e.ReadCommit(ctx, sha)
-		if err != nil {
-			return Commit{}, false, nil
+		commits, ok, err := r.e.FirstParentLog(ctx, sha, "", 1)
+		if err != nil || !ok || len(commits) != 1 {
+			return Commit{}, false, err
 		}
-		return commit, true, nil
+		return commits[0], true, nil
 	}
 	commits, err := ParseCommits([]byte(record))
 	if err != nil || len(commits) != 1 {
@@ -127,37 +135,48 @@ func (r *CommitReader) read(ctx context.Context, sha string) (Commit, bool, erro
 // hash, parents, committer time, author name and message, NUL separated. ok is
 // false for a commit with an encoding header, whose message git would convert.
 func commitRecord(sha, raw string) (string, bool) {
-	headers, message, _ := strings.Cut(raw, "\n\n")
-	var parents []string
-	var author, committer string
-	for _, line := range strings.Split(headers, "\n") {
-		key, value, _ := strings.Cut(line, " ")
-		switch key {
-		case "parent":
-			parents = append(parents, value)
-		case "author":
-			author = value
-		case "committer":
-			committer = value
-		case "encoding":
-			return "", false
-		}
-	}
-	name, _, found := strings.Cut(author, "<")
-	end := strings.LastIndex(committer, ">")
-	stamp := strings.Fields(committer[max(end+1, 0):])
-	if !found || end < 0 || len(stamp) < 1 {
+	headers, message, found := strings.Cut(raw, "\n\n")
+	if !found || strings.ContainsRune(headers, 0) {
 		return "", false
 	}
-	return sha + "\x00" + strings.Join(parents, " ") + "\x00" + stamp[0] + "\x00" + strings.TrimRight(name, " ") + "\x00" + message + "\x00", true
+	tree, headers, _ := strings.Cut(headers, "\n")
+	tree, found = strings.CutPrefix(tree, "tree ")
+	if !found || !ValidObjectName(tree) {
+		return "", false
+	}
+	var parents []string
+	for strings.HasPrefix(headers, "parent ") {
+		var parent string
+		parent, headers, _ = strings.Cut(strings.TrimPrefix(headers, "parent "), "\n")
+		if !ValidObjectName(parent) {
+			return "", false
+		}
+		parents = append(parents, parent)
+	}
+	authorLine, headers, _ := strings.Cut(headers, "\n")
+	committerLine, extra, _ := strings.Cut(headers, "\n")
+	author, hasAuthor := strings.CutPrefix(authorLine, "author ")
+	committer, hasCommitter := strings.CutPrefix(committerLine, "committer ")
+	if !hasAuthor || !hasCommitter || strings.HasPrefix(extra, "encoding ") || strings.Contains(extra, "\nencoding ") {
+		return "", false
+	}
+	name, email, found := strings.Cut(author, "<")
+	end := strings.LastIndex(committer, ">")
+	stamp := strings.Fields(committer[end+1:])
+	if !found || !strings.Contains(email, ">") || end < 0 || len(stamp) < 1 || strings.Trim(stamp[0], "0123456789") != "" {
+		return "", false
+	}
+	// Git's pretty-printer trims ASCII whitespace from the end of the author
+	// name and ends %B at the first NUL, even for commits written by plumbing.
+	name = strings.TrimRight(name, " \t\r\n\v\f")
+	message, _, _ = strings.Cut(message, "\x00")
+	return sha + "\x00" + strings.Join(parents, " ") + "\x00" + stamp[0] + "\x00" + name + "\x00" + message + "\x00", true
 }
 
 // failure turns a broken pipe into git's own diagnostics where there are any.
 func (r *CommitReader) failure(err error) error {
-	_ = r.stdin.Close()
-	_ = r.cmd.Wait()
-	r.cancel()
-	r.closed = true
+	r.broken = true
+	r.Close()
 	if detail := strings.TrimSpace(r.stderr.String()); detail != "" {
 		return Failure(&CommandError{ExitCode: 128, Stderr: detail, Cause: err})
 	}
@@ -165,9 +184,9 @@ func (r *CommitReader) failure(err error) error {
 }
 
 // Close ends the process.
-func (r *CommitReader) Close() error {
+func (r *CommitReader) Close() {
 	if r.closed {
-		return nil
+		return
 	}
 	r.closed = true
 	_ = r.stdin.Close()
@@ -176,5 +195,4 @@ func (r *CommitReader) Close() error {
 	}
 	_ = r.cmd.Wait()
 	r.cancel()
-	return nil
 }

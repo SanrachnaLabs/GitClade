@@ -338,26 +338,34 @@ type lineageOutcome struct {
 // next call has nothing to check; that write is best-effort, because the
 // cache only ever saves work.
 func (s *Store) lineageOf(ctx context.Context, project, head string, writeBack bool) (Lineage, lineageOutcome, error) {
+	return s.readLineage(ctx, project, head, writeBack, nil)
+}
+
+func (s *Store) readLineage(ctx context.Context, project, head string, writeBack bool, batch *lineageBatch) (Lineage, lineageOutcome, error) {
+	cacheValid, walk := s.lineageCacheValid, s.walkLineage
+	if batch != nil {
+		cacheValid, walk = batch.cacheValid, batch.walk
+	}
 	var outcome lineageOutcome
 	if rec := s.readLineageCache(project); rec != nil {
-		valid, err := s.lineageCacheValid(ctx, *rec, head)
+		valid, err := cacheValid(ctx, *rec, head)
 		if err != nil {
 			return Lineage{}, outcome, err
 		}
 		if valid {
 			if writeBack && rec.CheckedHead != head {
 				rec.CheckedHead = head
-				outcome.Wrote = s.writeLineageCache(project, *rec) == nil
+				outcome.Wrote = s.putLineageCache(project, *rec, batch == nil) == nil
 			}
 			return rec.Lineage, outcome, nil
 		}
 	}
-	lineage, err := s.walkLineage(ctx, head)
+	lineage, err := walk(ctx, head)
 	if err != nil {
 		return Lineage{}, outcome, err
 	}
 	if writeBack {
-		outcome.Wrote = s.writeLineageCache(project, lineageRecord{Lineage: lineage, CheckedHead: head}) == nil
+		outcome.Wrote = s.putLineageCache(project, lineageRecord{Lineage: lineage, CheckedHead: head}, batch == nil) == nil
 	}
 	return lineage, outcome, nil
 }
@@ -451,7 +459,7 @@ func (s *Store) loadFamily(ctx context.Context) (*family, error) {
 	defer batch.Close()
 	err = parallelDo(ctx, len(f.members), lineageWorkers, func(ctx context.Context, i int) error {
 		m := f.members[i]
-		lineage, _, err := batch.lineageOf(ctx, m.Project, m.Head, true)
+		lineage, _, err := s.readLineage(ctx, m.Project, m.Head, true, batch)
 		m.Lineage = lineage
 		return err
 	})

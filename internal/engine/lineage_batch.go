@@ -2,32 +2,23 @@ package engine
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
-// lineageBatch reads the lineage of many projects at once (roadmap spec 20).
-// Commands that look at the whole fleet (forks, forks --templates, maintain,
-// verify) used to start one `git log` per project whose cache was missing or
-// behind; on a store just cloned, or after maintain rewrote the caches, that
-// is the cost of the command. A batch walks every project's first-parent chain
-// through a few long-running `git cat-file --batch` processes (one per
-// worker, so at most lineageWorkers however many projects there are), reading
-// one commit at a time and stopping at each project's fork commit, exactly as
-// the per-project walk does. Memory is the commits in flight, not the
-// history: nothing is kept but each distinct head's answer.
-//
-// The decisions are the per-project ones: the same lineageWalk state machine
-// and the same cache validity rule, so a batch and Store.lineageOf can't
-// disagree (TestLineageBatchMatchesPerProject).
+// lineageBatch reads first-parent history for a fleet (roadmap spec 20).
+// Workers share long-running cat-file processes and read one commit at a
+// time. The batch keeps one lineage result per distinct head.
 type lineageBatch struct {
-	s *Store
+	s         *Store
+	useGitLog bool
 
 	mu    sync.Mutex
 	idle  []*git.CommitReader
-	all   []*git.CommitReader
 	walks map[string]*headWalk
 }
 
@@ -40,17 +31,24 @@ type headWalk struct {
 }
 
 func (s *Store) newLineageBatch() *lineageBatch {
-	return &lineageBatch{s: s, walks: map[string]*headWalk{}}
+	b := &lineageBatch{s: s, walks: map[string]*headWalk{}}
+	// Shallow boundaries and grafts override the parents in raw commit objects.
+	// Let Git walk these histories with its usual revision semantics.
+	for _, file := range []string{"shallow", "info/grafts"} {
+		if _, err := os.Stat(filepath.Join(s.GitDir, file)); !os.IsNotExist(err) {
+			b.useGitLog = true
+			break
+		}
+	}
+	return b
 }
 
-// Close ends the cat-file processes.
+// Close ends the cat-file processes after all walks have completed.
 func (b *lineageBatch) Close() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, r := range b.all {
+	for _, r := range b.idle {
 		r.Close()
 	}
-	b.all, b.idle = nil, nil
+	b.idle = nil
 }
 
 func (b *lineageBatch) reader(ctx context.Context) (*git.CommitReader, error) {
@@ -62,17 +60,14 @@ func (b *lineageBatch) reader(ctx context.Context) (*git.CommitReader, error) {
 		return r, nil
 	}
 	b.mu.Unlock()
-	r, err := b.s.Executor().OpenCommitReader(ctx)
-	if err != nil {
-		return nil, err
-	}
-	b.mu.Lock()
-	b.all = append(b.all, r)
-	b.mu.Unlock()
-	return r, nil
+	return b.s.Executor().OpenCommitReader(ctx)
 }
 
-func (b *lineageBatch) release(r *git.CommitReader) {
+func (b *lineageBatch) release(r *git.CommitReader, err error) {
+	if err != nil {
+		r.Close()
+		return
+	}
 	b.mu.Lock()
 	b.idle = append(b.idle, r)
 	b.mu.Unlock()
@@ -91,12 +86,15 @@ func (b *lineageBatch) walk(ctx context.Context, head string) (Lineage, error) {
 	return w.lineage, w.err
 }
 
-func (b *lineageBatch) read(ctx context.Context, head string) (Lineage, error) {
+func (b *lineageBatch) read(ctx context.Context, head string) (_ Lineage, err error) {
+	if b.useGitLog {
+		return b.s.walkLineage(ctx, head)
+	}
 	r, err := b.reader(ctx)
 	if err != nil {
 		return Lineage{}, err
 	}
-	defer b.release(r)
+	defer func() { b.release(r, err) }()
 	var w lineageWalk
 	for sha := head; sha != ""; {
 		c, ok, err := r.Read(ctx, sha)
@@ -120,15 +118,18 @@ func (b *lineageBatch) read(ctx context.Context, head string) (Lineage, error) {
 // cacheValid is Store.lineageCacheValid through the batch's readers: the
 // checked head is reached along first parents from head within
 // lineageCheckLimit commits, none of which is a lineage op.
-func (b *lineageBatch) cacheValid(ctx context.Context, rec lineageRecord, head string) (bool, error) {
+func (b *lineageBatch) cacheValid(ctx context.Context, rec lineageRecord, head string) (_ bool, err error) {
 	if rec.CheckedHead == head {
 		return true, nil
+	}
+	if b.useGitLog {
+		return b.s.lineageCacheValid(ctx, rec, head)
 	}
 	r, err := b.reader(ctx)
 	if err != nil {
 		return false, err
 	}
-	defer b.release(r)
+	defer func() { b.release(r, err) }()
 	for sha, n := head, 0; sha != "" && n < lineageCheckLimit; n++ {
 		c, ok, err := r.Read(ctx, sha)
 		if err != nil || !ok {
@@ -138,38 +139,11 @@ func (b *lineageBatch) cacheValid(ctx context.Context, rec lineageRecord, head s
 			return false, nil
 		}
 		if c.Parents[0] == rec.CheckedHead {
-			return true, nil
+			// A parent ID alone doesn't establish that the checked commit still exists.
+			_, ok, err := r.Read(ctx, rec.CheckedHead)
+			return ok, err
 		}
 		sha = c.Parents[0]
 	}
 	return false, nil
-}
-
-// lineageOf is Store.lineageOf through the batch's readers. A cache that is
-// current for head costs no git process at all. Caches it writes are not
-// fsynced (see putLineageCache).
-func (b *lineageBatch) lineageOf(ctx context.Context, project, head string, writeBack bool) (Lineage, lineageOutcome, error) {
-	s := b.s
-	var outcome lineageOutcome
-	if rec := s.readLineageCache(project); rec != nil {
-		valid, err := b.cacheValid(ctx, *rec, head)
-		if err != nil {
-			return Lineage{}, outcome, err
-		}
-		if valid {
-			if writeBack && rec.CheckedHead != head {
-				rec.CheckedHead = head
-				outcome.Wrote = s.putLineageCache(project, *rec, false) == nil
-			}
-			return rec.Lineage, outcome, nil
-		}
-	}
-	lineage, err := b.walk(ctx, head)
-	if err != nil {
-		return Lineage{}, outcome, err
-	}
-	if writeBack {
-		outcome.Wrote = s.putLineageCache(project, lineageRecord{Lineage: lineage, CheckedHead: head}, false) == nil
-	}
-	return lineage, outcome, nil
 }
