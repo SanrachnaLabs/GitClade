@@ -100,7 +100,14 @@ func runInfo(ctx context.Context, inv invocation) error {
 	}
 	if inv.output.json {
 		out := infoJSON{Schema: schemaVersion, Project: info.Project, Branch: info.Branch, Workspace: info.Workspace, Head: info.Head,
-			Updated: timeJSON(info.Updated), ForkedFrom: forkOrigin(info.Origin), WorkspaceMissing: info.WorkspaceMissing, Branches: []branchJSON{}}
+			Updated: timeJSON(info.Updated), ForkedFrom: forkOrigin(info.Origin), WorkspaceMissing: info.WorkspaceMissing, Branches: []branchJSON{},
+			Emancipated: newEmancipatedJSON(info.Emancipated), Forks: info.Forks}
+		if p := info.Parent; p != nil {
+			out.Parent = &forkParentJSON{Project: p.Project, Branch: p.Branch}
+			if info.Emancipated == nil {
+				out.Upstream = out.Parent
+			}
+		}
 		for _, b := range info.Branches {
 			out.Branches = append(out.Branches, newBranchJSON(b))
 		}
@@ -116,6 +123,17 @@ func runInfo(ctx context.Context, inv invocation) error {
 	inv.output.Result("workspace: %s\nhead: %s\nupdated: %s\n", info.Workspace, info.Head, info.Updated.UTC().Format(time.RFC3339))
 	if info.ForkedFrom != "" {
 		inv.output.Result("forked from: %s\n", info.ForkedFrom)
+	}
+	if p := info.Parent; p != nil {
+		inv.output.Result("parent: %s@%s\n", p.Project, p.Branch)
+		if e := info.Emancipated; e != nil {
+			inv.output.Result("upstream: none (emancipated %s by %s%s)\n", dateOnly(e.At), e.Actor, quotedReason(e.Reason))
+		} else {
+			inv.output.Result("upstream: %s@%s\n", p.Project, p.Branch)
+		}
+	}
+	if info.Forks > 0 {
+		inv.output.Result("forks: %d\n", info.Forks)
 	}
 	if info.WorkspaceMissing {
 		inv.output.Result("workspace state: missing\n")

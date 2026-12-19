@@ -20,12 +20,20 @@ type MaintainResult struct {
 	TrashRemoved, TmpRemoved int
 	// SnapshotsRemoved counts change-feed snapshots unused for seven days.
 	SnapshotsRemoved int
+	// LineageRefreshed counts lineage cache files written (spec 20).
+	LineageRefreshed int
 	Duration         time.Duration
 }
 
 // Maintain takes only the maintenance lock, never waits, and passes ownership
 // to its git children so a killed parent cannot start overlapping repacks.
 func (s *Store) Maintain(ctx context.Context, full bool) (MaintainResult, error) {
+	return s.maintain(ctx, full, true)
+}
+
+// maintain does what clade maintain does. The automatic run after a write
+// skips the lineage caches (spec 20): it exists to repack, and must stay cheap.
+func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResult, error) {
 	started := time.Now()
 	locks, err := lock.AcquireAll(ctx, 0, lock.Request{Path: lock.MaintenancePath(s.Root), Mode: lock.Exclusive})
 	if err != nil {
@@ -54,6 +62,12 @@ func (s *Store) Maintain(ctx context.Context, full bool) (MaintainResult, error)
 	result.SnapshotsRemoved, err = s.removeOldSnapshots(ctx, started.Add(-SnapshotMaxAge))
 	if err != nil {
 		return MaintainResult{}, err
+	}
+	if lineage {
+		result.LineageRefreshed, err = s.refreshLineage(ctx)
+		if err != nil {
+			return MaintainResult{}, err
+		}
 	}
 	result.After, err = s.Executor().ObjectStats(ctx)
 	result.Duration = time.Since(started)
@@ -133,7 +147,7 @@ func (s *Store) AutoMaintain(ctx context.Context) string {
 	if count*256 <= threshold {
 		return ""
 	}
-	result, err := s.Maintain(ctx, false)
+	result, err := s.maintain(ctx, false, false)
 	if err != nil {
 		if clierr.From(err).Code == clierr.Locked {
 			return ""

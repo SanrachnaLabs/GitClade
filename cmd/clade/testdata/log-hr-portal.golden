@@ -1,0 +1,8 @@
+commit bc9609360f66fe922a8805570e0df4a09cd42548
+parents: 72e2a60650bc 40048017df57
+op: update-skip   updated from: templates/react@40048017df57
+actor: user:sahil
+date: 2026-12-12T09:02:00Z
+
+    Skip update from templates/react
+    uses webpack, not Vite

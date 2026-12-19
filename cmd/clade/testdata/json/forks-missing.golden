@@ -1,0 +1,4 @@
+{"schema":1,"project":"apps/hr-portal","depth":1,"state":"skipped","since":"2026-12-12T09:02:00Z","actor":"user:sahil","reason":"uses webpack, not Vite"}
+{"schema":1,"project":"apps/old-crm","depth":1,"state":"not_updated"}
+{"schema":1,"project":"apps/tiny-tool","depth":1,"state":"emancipated","since":"2026-12-12T09:03:00Z","actor":"user:sahil","reason":"full redesign"}
+{"schema":1,"summary":{"missing":3,"total":5},"commit":"40048017df57ef6f3ac655b7bab77784df542b35"}

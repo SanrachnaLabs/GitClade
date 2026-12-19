@@ -47,6 +47,12 @@ func printFullCommit(out output, c git.Commit) {
 	if c.Op == "fork" && c.ForkedFrom != "" {
 		out.Result("   forked from: %s", shortOrigin(c.ForkedFrom))
 	}
+	if (c.Op == "update" || c.Op == "update-skip") && c.UpdatedFrom != "" {
+		out.Result("   updated from: %s", shortOrigin(c.UpdatedFrom))
+	}
+	if c.Op == "emancipate" && c.EmancipatedFrom != "" {
+		out.Result("   emancipated from: %s", c.EmancipatedFrom)
+	}
 	if c.Op == "restore" && len(c.RestoredFrom) >= 12 {
 		out.Result("   restored from: %s", c.RestoredFrom[:12])
 	}

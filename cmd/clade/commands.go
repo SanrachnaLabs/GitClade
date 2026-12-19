@@ -50,8 +50,12 @@ type commandFlags struct {
 	since                                              string
 	wait                                               time.Duration
 	messageSet, prefixSet, limitSet                    bool
-	expectedHeadSet                                    bool
-	revSet, pathSet, branchSet                         bool
+	// forks (roadmap spec 20)
+	behind, includeEmancipated, includeDeleted bool
+	all, templates, missingSet                 bool
+	missing                                    string
+	expectedHeadSet                            bool
+	revSet, pathSet, branchSet                 bool
 }
 
 type stringList []string
@@ -201,6 +205,36 @@ changes, ref keeps printing a name that works.
 Reading the store with plain git is fine. Writing to it with plain git is not
 supported: that skips every check. Takes no lock.`,
 			examples: []string{"clade ref apps/sales-dash", "clade ref apps/sales-dash -b region-filter", "clade ref --git-dir", `git --git-dir="$(clade ref --git-dir)" archive "$(clade ref apps/sales-dash)" | tar -x -C out`},
+		},
+		{
+			name: "forks", summary: "List a project's forks, who is behind, and who lacks a fix.",
+			usage: "clade forks <project> [-b <branch>] [--recursive] [--behind] [--include-emancipated]\n             [--include-deleted] [--limit <n>] [--cursor <cursor>]\n       clade forks <project> --missing <rev> [-b <branch>] [--recursive] [--all]\n             [--limit <n>] [--cursor <cursor>]\n       clade forks --templates [--limit <n>] [--cursor <cursor>]", minArgs: 0, maxArgs: 1,
+			description: `Answer "who came from this project, and who is out of date?". A fork keeps a
+parent: the project and branch it was forked from, read from its own history
+(its fork commit), so the answer never goes out of date. Lists the children
+whose parent branch is -b (default main), one line each: the commit the fork
+started from, how many commits the parent branch has that the fork's main
+lacks (BEHIND, shown 1000+ past a thousand), its state and when its main last
+changed. Takes no lock and needs no actor.
+
+STATE is follows, updating (an update from the parent is in progress),
+emancipated (it stopped following its parent; hidden unless
+--include-emancipated and never behind) or deleted (soft-deleted; only with
+--include-deleted). --behind keeps the forks with BEHIND above zero.
+--recursive adds forks of forks, and deeper, with a DEPTH column; each is
+behind its own parent, not the top template. Output is paged like list: the
+default limit is 200 (1–1000) and the cursor comes from the next-page note.
+
+--missing <rev> asks who still lacks one commit of the project. Each child is
+has it (not listed unless --all), skipped (an update skipped it on the
+record), updating, on branch <b>, emancipated or not updated, so every fork
+shows until it has the commit or declined it. --templates lists every project
+with at least one fork: its forks, how many are up to date, behind, updating
+and emancipated.
+
+Reading may refresh the lineage cache (.store/lineage), which only saves
+walking history; it is never trusted over history.`,
+			examples: []string{"clade forks templates/react", "clade forks templates/react --behind --recursive", "clade forks templates/react --missing e5f6a7b8", "clade forks --templates"},
 		},
 		{
 			name: "push", summary: "Push a project's history to an outside git repository.",
@@ -441,8 +475,9 @@ so a nightly job can alert on the exit code. Warnings and info never fail.
 
 Errors: missing_workspace, nested_projects, stale_ref_lock,
 invalid_pattern_file, fsck. Warnings: orphan_workspace, orphan_project_dir,
-stale_merge_state, corrupt_index. Info: project_excluded, untracked_candidate
-(at most 100 listed). --full also runs git fsck --connectivity-only, which
+stale_merge_state, corrupt_index, bad_snapshot. Info: project_excluded,
+untracked_candidate (at most 100 listed), stale_lineage (a lineage cache that
+disagrees with history; forks and maintain rewrite it). --full also runs git fsck --connectivity-only, which
 reads every object and is slow on a large store.
 
 Verify never repairs anything and takes no lock. A finding that a write in
@@ -540,6 +575,8 @@ Use -- to stop flag parsing and treat everything after it as arguments.`,
 			cmd.handler = runExport
 		case "ref":
 			cmd.handler = runRef
+		case "forks":
+			cmd.handler = runForks
 		case "push":
 			cmd.handler = runPush
 		case "status":
@@ -620,6 +657,17 @@ func registerFlags(cmd *command) {
 	case "ref":
 		branchFlag(f, &v.branch)
 		f.BoolVar(&v.gitDir, "git-dir", false, "Print the path of the store's bare git repository instead; takes no project.")
+	case "forks":
+		branchFlag(f, &v.branch)
+		f.BoolVar(&v.recursive, "recursive", false, "Also list forks of forks, with a DEPTH column.")
+		f.BoolVar(&v.behind, "behind", false, "Only forks that are behind their parent branch.")
+		f.BoolVar(&v.includeEmancipated, "include-emancipated", false, "Also list forks that stopped following their parent.")
+		f.BoolVar(&v.includeDeleted, "include-deleted", false, "Also list soft-deleted forks.")
+		f.StringVar(&v.missing, "missing", "", "List the forks that lack this commit of the project (a rev of the project).")
+		f.BoolVar(&v.all, "all", false, "With --missing: also list the forks that have the commit.")
+		f.BoolVar(&v.templates, "templates", false, "List every project that has forks, with counts; takes no project.")
+		f.IntVar(&v.limit, "limit", forksPageDefault, "Maximum rows to show; 1–1000.")
+		cursorFlag(f, &v.cursor)
 	case "status":
 		branchFlag(f, &v.branch)
 		f.IntVar(&v.limit, "limit", 1000, "Maximum changed files to list; 1–10000.")
@@ -803,7 +851,7 @@ func flagPlaceholder(command, name string) string {
 	switch name {
 	case "m":
 		return "message"
-	case "rev", "from", "to":
+	case "rev", "from", "to", "missing":
 		return "rev"
 	case "b", "branch", "into":
 		return "branch"

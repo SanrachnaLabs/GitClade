@@ -93,6 +93,8 @@ remote works because everything is ordinary git data.
 | **Pattern file** | `<root>/.cladeprojects`. Gitignore-syntax rules that decide which folders may be projects: folder patterns (`apps/*/`) and marker file patterns (`f1/**/index.json`). |
 | **Marker** | A file whose presence makes its folder eligible to be a project, under a marker pattern. Only checked when a project is created. |
 | **Project** | One independently versioned mini-app. Its **ID is its path** relative to the root, for example `f1/f2/unique1`. |
+| **Parent** | The project and branch a project was forked from, read from its fork commit. A fork has one parent, forever. The parent that a fork follows is its **upstream** (02, `clade forks`). |
+| **Template** | Any project that has at least one fork. Templates are ordinary projects. |
 | **Branch** | A line of development inside a project. Every project has `main`, and may have more. |
 | **Workspace** | A branch's directory on disk. `main` lives at `<root>/<project>`. Other branches live under `.store/branches/`. |
 | **Head** | The latest commit on a branch. |
@@ -106,11 +108,11 @@ remote works because everything is ordinary git data.
 | Group | Commands |
 |---|---|
 | Store | `init`, `stats`, `verify`, `maintain`, `changes` |
-| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref`, `push` |
+| Projects | `create`, `fork`, `list`, `info`, `delete`, `deleted`, `undelete`, `export`, `ref`, `push`, `forks` |
 | Branches | `branch create`, `branch list`, `branch delete`, `merge` |
 | Versions | `status`, `commit`, `log`, `diff`, `cat`, `ls`, `restore` |
 
-There are 26 commands, plus `help`. Every version command takes
+There are 27 commands, plus `help`. Every version command takes
 `-b <branch>`, which defaults to `main`.
 
 ## Typical agent session

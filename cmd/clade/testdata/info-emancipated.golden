@@ -1,0 +1,10 @@
+project: apps/tiny-tool
+workspace: <ROOT>/apps/tiny-tool
+head: 299ea97230d159a34633acc8fa01ac5b27c45bb5
+updated: 2026-12-12T09:03:00Z
+forked from: templates/react@ae850d2742c2
+parent: templates/react@main
+upstream: none (emancipated 2026-12-12 by user:sahil: "full redesign")
+branches:
+  BRANCH  HEAD          UPDATED               AHEAD  BEHIND  MERGING  CREATED_BY  WORKSPACE
+  main    299ea97230d1  2026-12-12T09:03:00Z  -      -       -        -           <ROOT>/apps/tiny-tool

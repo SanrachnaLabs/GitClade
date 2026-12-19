@@ -39,6 +39,7 @@ const (
 	IssueNestedProjects     = "nested_projects"
 	IssueProjectExcluded    = "project_excluded"
 	IssueUntrackedCandidate = "untracked_candidate"
+	IssueStaleLineage       = "stale_lineage"
 	IssueInvalidPatternFile = "invalid_pattern_file"
 	IssueFsck               = "fsck"
 )
@@ -48,7 +49,7 @@ var issueSeverity = map[string]string{
 	IssueInvalidPatternFile: SeverityError, IssueFsck: SeverityError,
 	IssueOrphanWorkspace: SeverityWarning, IssueOrphanProjectDir: SeverityWarning,
 	IssueStaleMergeState: SeverityWarning, IssueCorruptIndex: SeverityWarning, IssueBadSnapshot: SeverityWarning,
-	IssueProjectExcluded: SeverityInfo, IssueUntrackedCandidate: SeverityInfo,
+	IssueProjectExcluded: SeverityInfo, IssueUntrackedCandidate: SeverityInfo, IssueStaleLineage: SeverityInfo,
 }
 
 // Kinds listed at most this many times; the rest are only counted.
@@ -114,7 +115,7 @@ func (s *Store) Verify(ctx context.Context, full bool) (VerifyResult, error) {
 		}
 	}
 	steps := []func(context.Context, map[string]string, map[string]bool) error{
-		v.nestedProjects, v.workspaces, v.orphanWorkspaces, v.layout, v.mergeStates, v.indexes, v.snapshots, v.refLocks,
+		v.nestedProjects, v.workspaces, v.orphanWorkspaces, v.layout, v.mergeStates, v.indexes, v.snapshots, v.refLocks, v.lineage,
 	}
 	for _, step := range steps {
 		if err := step(ctx, live, projects); err != nil {

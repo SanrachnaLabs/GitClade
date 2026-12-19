@@ -1,6 +1,6 @@
 # 20 — Lineage and `clade forks`
 
-Status: **planned** · Size: **M** · Depends on: nothing · Milestone 2 (genes)
+Status: **done** · Size: **M** · Depends on: nothing · Milestone 2 (genes)
 
 ## Why
 
@@ -8,6 +8,18 @@ Forking is the main reason to use GitClade, but today a fork never hears
 from its template again, and nothing answers "which apps came from this
 template, and who is out of date?" This spec defines **lineage**: who a
 project's parent is, and how to ask about a family. Specs 21–23 build on it.
+
+**What is built.** Everything below works now, with one exception: three
+states depend on commands that don't exist yet, so `forks` never shows them
+today. `updating` (an update in progress; filled by spec 21), `on branch <b>`
+(a branch left by a rollout; spec 22) and the rollout reason in `not updated`
+(spec 22) come from internal seams in `internal/engine/lineage_seams.go`
+that return "none", each commented with the spec that fills it. `skipped`
+and `emancipated` are read from history, so they work already, and `forks`,
+`info` and `log` recognise the `update`, `update-skip`, `emancipate` and
+`rejoin` commits even though no command writes them yet (tests make them with
+plain git). The merged text of this spec is in `02-commands.md`, `clade
+forks`; where it differs from the first plan, the notes below say why.
 
 ## Terms
 
@@ -24,10 +36,10 @@ project's parent is, and how to ask about a family. Specs 21–23 build on it.
 A project's lineage is read from **its own `main` history**, walking
 first-parent from the head:
 
-1. The first commit found with `Clade-Op: emancipate` → the project is
-   emancipated; it has no upstream. Keep walking only to find the parent.
-2. The first commit found with `Clade-Op: rejoin`, before any emancipate
-   → the project follows its parent again. Keep walking.
+1. The first commit found with `Clade-Op: emancipate` or `rejoin` decides
+   (the newest wins). `emancipate` → the project is emancipated: it has no
+   upstream. `rejoin` → it follows its parent again. Keep walking only to
+   find the parent.
 3. The first commit with `Clade-Op: fork` → its `Clade-Forked-From` gives the
    parent `<project>@<branch>@<sha>`. Stop.
 4. Reaching a root commit without a fork commit → not a fork (no parent).
@@ -48,22 +60,33 @@ result is cached in `.store/lineage/<project>.json`:
 ```
 
 - `emancipated` is `{commit, at, actor, reason}` or null.
-- The cache is valid while `checked_head` is an ancestor of the current
-  `main` head **and** no commit in `checked_head..head` (first-parent) has a
-  lineage op. Checking that is one bounded `rev-list` over new commits only.
-- `fork`, `emancipate` and `rejoin` write it (temp, `fsync`, rename) after
-  their ref update. A missing, stale or unreadable cache is rebuilt by
-  walking; it is never trusted over history.
-- `verify` reports a cache that disagrees with history (`stale_lineage`,
-  info) and `maintain` refreshes it.
+- The cache is valid while `checked_head` is **on the first-parent chain** of
+  the current `main` head **and** no commit in `checked_head..head`
+  (first-parent) has the op `fork`, `emancipate` or `rejoin` (`update` and
+  `update-skip` don't change lineage). Checking that is one bounded `git log`
+  over new commits only, and no git call when `main` hasn't moved. (The first
+  plan said "an ancestor"; that is not enough: a fast-forward of a branch
+  that had merged `main` in leaves the old head only as a second parent, and a
+  cache naming an emancipate commit there would outlive it.)
+- `create`, `fork`, `emancipate` and `rejoin` write it (temp, `fsync`,
+  rename) after their ref update (`emancipate` and `rejoin` arrive with spec
+  23). `forks` and `info` also bring a cache up to date when they had to
+  check it, which is the one write a read-only command makes: it can't change
+  an answer and a lost race is harmless. A missing, stale, unreadable or
+  malformed cache is rebuilt by walking; it is never trusted over history.
+- `verify` and `maintain` don't take the cache's word for anything: they walk
+  history and compare. `verify` reports a cache that disagrees
+  (`stale_lineage`, info) and `maintain` rewrites it (`lineage refreshed: N`).
+  The automatic maintenance after a write skips this, to stay cheap.
 
 ## Command: `clade forks`
 
 ```text
 clade forks <project> [-b <branch>] [--recursive] [--behind] [--include-emancipated]
             [--include-deleted] [--limit <n>] [--cursor <c>]
-clade forks <project> --missing <rev> [--recursive] [--all]
-clade forks --templates
+clade forks <project> --missing <rev> [-b <branch>] [--recursive] [--all]
+            [--limit <n>] [--cursor <c>]
+clade forks --templates [--limit <n>] [--cursor <c>]
 ```
 
 Lists the children of `<project>` whose parent branch is `-b` (default
@@ -71,23 +94,36 @@ Lists the children of `<project>` whose parent branch is `-b` (default
 
 ```text
 PROJECT              FORKED AT      BEHIND  STATE          UPDATED
-apps/sales-dash      9c41e07ab2d3   3       follows        2026-12-11T09:14:52Z
-apps/hr-portal       1a2b3c4d5e6f   7       updating       2026-12-02T16:02:11Z
 apps/churn-board     d216f15aa7b5   0       follows        2026-12-10T10:00:00Z
+apps/hr-portal       1a2b3c4d5e6f   7       updating       2026-12-02T16:02:11Z
+apps/sales-dash      9c41e07ab2d3   3       follows        2026-12-11T09:14:52Z
 3 forks: 1 up to date, 2 behind
 ```
 
 - `FORKED AT`: the parent commit the fork started from.
-- `BEHIND`: as defined above, capped at 1000 (shown `1000+`).
+- `BEHIND`: as defined above, capped at 1000 (shown `1000+`; JSON `1000` with
+  `behind_capped`). `-` when it doesn't apply: emancipated, deleted, or a
+  fork whose parent branch has been deleted.
 - `STATE`: `follows`, `updating` (an update merge is in progress on `main`,
   spec 21), `emancipated` (only with `--include-emancipated`), `deleted`
   (only with `--include-deleted`).
-- `UPDATED`: time of the child's `main` head.
+- `UPDATED`: time of the child's `main` head (for a deleted one, of its
+  deletion).
 - `--behind`: only children with `BEHIND > 0`.
 - `--recursive`: also grandchildren and deeper, shown with a `DEPTH` column.
   A grandchild's `BEHIND` is against **its own** upstream, not the top
   template; a fix reaches it in two hops (template → child → grandchild).
-- Paging and `--limit` (default 200) as `list` does.
+  Deeper levels follow the parent project on any branch, and an emancipated
+  child's own forks are still listed (the child itself only with
+  `--include-emancipated`). Rows come in tree order, each project right after
+  its parent.
+- `--include-deleted` rows are found from the tombstones of the deleted
+  project's `main`, not from the cache (the path may be in use again by
+  another project); they are leaves with no `BEHIND`.
+- Paging and `--limit` (default 200, at most 1000) as `list` does, in the
+  order above; `--cursor` is opaque. The same flags page `--missing` and
+  `--templates`.
+- When emancipated children are left out, a `note:` on stderr says how many.
 
 ### `--missing <rev>`: who still lacks this fix
 
@@ -97,10 +133,10 @@ child, the state is the first that applies:
 | State | Meaning |
 |---|---|
 | `has it` | `<rev>` is an ancestor of the child's `main`, brought in by an update or a pushed merge. Children in this state are **not listed** unless `--all`. |
-| `skipped` | The first update commit that brought `<rev>` in was an `update-skip` (spec 21). Shows its date, actor and reason. |
+| `skipped` | The first update commit that brought `<rev>` in was an `update-skip` (spec 21). Shows its date, actor and reason (the commit's message body). Read from history, so it works now. |
 | `updating` | An update merge with `<rev>` in its source is in progress on `main`. |
 | `on branch <b>` | A branch of the child has the update in progress or finished but not merged (left by a rollout's `--conflicts-to-branch`, spec 22). |
-| `emancipated` | The child doesn't follow its parent. |
+| `emancipated` | The child doesn't follow its parent. Shows its date and reason. |
 | `not updated` | None of the above; with the last rollout's reason when one is recorded (spec 22), for example `DIRTY_WORKSPACE`. |
 
 ```text
@@ -115,7 +151,10 @@ apps/tiny-tool   emancipated 2026-11-30: "full redesign"
 ```
 
 That list is a security sign-off: every child appears until it has the
-commit or has declined it on the record.
+commit or has declined it on the record. `skipped` counts as missing.
+`--behind`, `--include-emancipated` and `--include-deleted` are usage errors
+with `--missing`. The summary counts every child (and with `--recursive`
+deeper ones), not the page.
 
 ### `--templates`: the whole fleet
 
@@ -125,7 +164,13 @@ templates/react      82     74          6       2         1
 templates/vue        41     41          0       0         0
 ```
 
-Every project with at least one (non-deleted) child, by direct children.
+Every project with at least one (non-deleted) child, by direct children,
+whatever their parent branch. `FORKS` counts all those children; `UP TO DATE`
+and `BEHIND` split the ones that follow the template, `UPDATING` (spec 21) is
+part of `BEHIND`, and `EMANCIPATED` is separate, so
+`FORKS = UP TO DATE + BEHIND + EMANCIPATED` except that a child whose parent
+branch was deleted counts only in `FORKS`. It takes no project, no `-b` and no
+other flag than `--limit` and `--cursor`.
 
 ## Errors (new)
 
@@ -136,18 +181,23 @@ None. `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `REVISION_NOT_FOUND` as usual.
 - `forks`: per child `project`, `depth`, `parent` `{project, branch}`,
   `forked_at`, `behind`, `behind_capped`, `state`, `updated`, `emancipated`
   (`{commit, at, actor, reason}` when set). Then `next_cursor`.
-- `--missing`: per child `project`, `state`, `since`, `actor`, `reason`,
-  `branch`, `conflicts` (count). Then a summary object `{missing, total}`.
+- `--missing`: per child `project`, `depth`, `state` (`has_it`, `skipped`,
+  `updating`, `on_branch`, `emancipated`, `not_updated`), `since`, `actor`,
+  `reason`, `branch`, `conflicts` (count). Then a summary object
+  `{summary: {missing, total}, commit}` (the full SHA of `<rev>`), and
+  `next_cursor` last when more is left.
 - `--templates`: per template `project`, `forks`, `up_to_date`, `behind`,
   `updating`, `emancipated`.
 
 ## Changes to existing specs
 
 - `info` (02): adds `parent:` and `upstream:` lines (or `upstream: none
-  (emancipated <date>)`), and `forks: N` when the project is a template.
+  (emancipated <date> by <actor>: "<reason>")`, the form spec 23 asks for),
+  and `forks: N` when the project is a template.
   JSON adds `parent`, `upstream`, `emancipated`, `forks`.
 - `log` (02): recognises the new ops `update`, `update-skip`, `emancipate`,
-  `rejoin` and their trailers.
+  `rejoin` and their trailers (`--full` prints `updated from:` and
+  `emancipated from:`; JSON has `updated_from` and `emancipated_from`).
 - 01 §5: `Clade-Op` gains `update | update-skip | emancipate | rejoin`;
   new trailers are listed in the roadmap README.
 - `verify`: `stale_lineage` (info).
@@ -155,10 +205,19 @@ None. `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `REVISION_NOT_FOUND` as usual.
 ## Performance
 
 - Building the family of a template reads one cache file per project and
-  runs one `rev-list --count` per child. Target: `forks --templates` on 1,000
-  projects in under 2 s; `forks <t>` with 100 children in under 1 s.
-- `--missing` uses `merge-base --is-ancestor` per child, batched where git
-  allows.
+  counts every child's `BEHIND` in one `for-each-ref` with
+  `%(ahead-behind:<head>)` per parent branch (git 2.41 or later). Target:
+  `forks --templates` on 1,000 projects in under 2 s; `forks <t>` with 100
+  children in under 1 s. Measured in-process on an Apple M1
+  (`BenchmarkForks100Children`, `BenchmarkForksTemplates1000`): 48 ms with
+  current caches and 620 ms with none for 100 children; 113 ms and 5.8 s for
+  `--templates` on 1,000 projects. The first call after the caches are lost
+  is the slow one, and it is the same call that rewrites them; `maintain`
+  can do it ahead of time.
+- `--missing` finds the children that have `<rev>` with one
+  `for-each-ref --contains`, and only for those looks for an `update-skip`
+  (one `git log` and a few `merge-base --is-ancestor` each). 100 children:
+  about 0.45 s.
 
 ## Tests
 
@@ -168,3 +227,8 @@ None. `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `REVISION_NOT_FOUND` as usual.
 - Cache deleted, corrupted, or stale after new commits: same answers.
 - `--missing` states, each produced by a real scenario.
 - Deleted children hidden unless `--include-deleted`.
+
+Done: these are in `internal/engine/lineage_test.go`,
+`internal/engine/forks_test.go`, `cmd/clade/forks_test.go` and
+`cmd/clade/json_test.go`, with the benchmarks in
+`internal/engine/forks_bench_test.go`.

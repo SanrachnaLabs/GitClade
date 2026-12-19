@@ -4,11 +4,14 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ProjectBranch is one live branch head anywhere in the store.
 type ProjectBranch struct {
 	Project, Branch, Head string
+	// Updated is the commit time of Head.
+	Updated time.Time
 }
 
 // AllBranches lists every live branch of every project, by project and branch.
@@ -19,7 +22,7 @@ func (e *Executor) AllBranches(ctx context.Context) ([]ProjectBranch, error) {
 	}
 	branches := make([]ProjectBranch, 0, len(records))
 	for _, r := range records {
-		branches = append(branches, ProjectBranch{Project: r.project, Branch: r.branch, Head: r.head})
+		branches = append(branches, ProjectBranch{Project: r.project, Branch: r.branch, Head: r.head, Updated: r.updated})
 	}
 	return branches, nil
 }
