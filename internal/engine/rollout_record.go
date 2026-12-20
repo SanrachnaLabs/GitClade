@@ -94,11 +94,20 @@ func (r *rolloutRecorder) start() error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return storeIOError("create rollout record directory", dir, err)
 	}
+	// Claim the name with O_EXCL. A separate existence check and a later
+	// write would let two rollouts that start together pick the same name.
 	stamp := time.Now().UnixNano()
 	for {
 		r.path = filepath.Join(dir, strconv.FormatInt(stamp, 10)+".json")
-		if _, err := os.Lstat(r.path); errors.Is(err, os.ErrNotExist) {
+		f, err := os.OpenFile(r.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if err == nil {
+			if err := f.Close(); err != nil {
+				return storeIOError("create rollout record", r.path, err)
+			}
 			break
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return storeIOError("create rollout record", r.path, err)
 		}
 		stamp++
 	}
