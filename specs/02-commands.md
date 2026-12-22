@@ -372,8 +372,9 @@ server holds no state beyond open connections and a short cache of what a token
 may see; every operation is the engine code of the CLI, under the same locks
 (04 §2). `SIGTERM` (or Ctrl-C) stops accepting connections, lets running
 requests and maintenance finish for at most 30 s, then closes and cancels what
-is left and exits 0 (a running push that is cut off leaves only unreferenced
-objects, 04 §6).
+is left and exits 0. A push that has already started to change a branch finishes
+that branch first; one that is cut off earlier leaves only unreferenced objects
+(04 §6).
 
 - **TLS is required** unless `--listen` is a loopback address (`127.0.0.0/8`,
   `::1` or `localhost`; an empty host, `0.0.0.0` and `::` are not). Without it, serve

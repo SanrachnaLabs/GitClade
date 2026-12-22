@@ -190,6 +190,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		// Out of time: stop what is left.
 		s.stop()
 		_ = srv.Close()
+		s.drain()
 		s.endMaintenance(grace)
 		s.event("shutdown_forced", nil)
 		return nil
@@ -197,6 +198,16 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.endMaintenance(grace)
 	s.event("stopped", nil)
 	return nil
+}
+
+// drain returns once no request is running: it takes every slot. The requests
+// have been cancelled, so they end at once, but for a push that is past its
+// point of no return (04 §6): that one finishes, and mustn't be cut off by the
+// process ending.
+func (s *Server) drain() {
+	for i := 0; i < cap(s.sem); i++ {
+		s.sem <- struct{}{}
+	}
 }
 
 // event logs something that happened to the server, not to a request.
