@@ -349,7 +349,9 @@ func TestInitCLI(t *testing.T) {
 				patterns = "teams/*/apps/*/ !teams/archive/"
 			}
 			code, stdout, stderr := runCLI(context.Background(), args, map[string]string{"CLADE_ROOT": "/env"})
-			want := "initialized store at " + root + "\npatterns: " + patterns + "\n"
+			want := "initialized store at " + root + "\npatterns: " + patterns + "\n" +
+				"never saved by default: .env files, except .env.example (change in .store/ignore)\n" +
+				"everything else: up to each project's .gitignore\n"
 			if code != 0 || stdout != want || stderr != "" {
 				t.Fatalf("init = %d, %q, %q; want %q", code, stdout, stderr, want)
 			}

@@ -92,6 +92,10 @@ func commandTable() []*command {
 rules under --root or CLADE_ROOT. The root must be absent or an empty directory;
 do not use init to open or repair an existing store. Requires git 2.45 or newer.
 
+By default the store never saves .env files (except .env.example). Which other
+files belong in a project is set in its .gitignore. Edit .store/ignore to change
+the store-wide rules.
+
 Patterns use gitignore folder syntax and must end in /, including exclusions
 such as !apps/archive/. Marker file patterns are not supported in this version.
 With no --pattern, the default is apps/*/. Initialization does not need an actor.`,
@@ -1188,6 +1192,8 @@ func runInit(ctx context.Context, inv invocation) error {
 	if inv.output.json {
 		return inv.output.JSON(initJSON{Schema: schemaVersion, Root: store.Root, Patterns: patterns})
 	}
-	inv.output.Result("initialized store at %s\npatterns: %s\n", store.Root, strings.Join(patterns, " "))
+	inv.output.Result("initialized store at %s\npatterns: %s\n"+
+		"never saved by default: .env files, except .env.example (change in .store/ignore)\n"+
+		"everything else: up to each project's .gitignore\n", store.Root, strings.Join(patterns, " "))
 	return nil
 }

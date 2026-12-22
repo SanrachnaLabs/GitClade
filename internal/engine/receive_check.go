@@ -574,7 +574,7 @@ func historyFixHints(code clierr.Code, base string, paths []string) []clierr.Hin
 	var hints []clierr.Hint
 	switch code {
 	case clierr.IgnoredFilePushed:
-		hints = append(hints, clierr.Say("The store never versions these files (.store/ignore: dependencies, build output, .env…). Keep them out of git too: add them to .gitignore."))
+		hints = append(hints, clierr.Say("The store never versions these files (see .store/ignore). Keep them out of git too: add them to .gitignore."))
 	case clierr.FileTooLarge:
 		hints = append(hints, clierr.Say("Files over 10 MiB aren't versioned. Add large or generated files to .gitignore."))
 	case clierr.TooManyFiles:

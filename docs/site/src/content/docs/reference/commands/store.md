@@ -27,7 +27,11 @@ clade --root /srv/clade init --pattern 'apps/*/' --pattern 'teams/*/apps/*/'
 ```text
 initialized store at /srv/clade
 patterns: apps/*/ templates/*/
+never saved by default: .env files, except .env.example (change in .store/ignore)
+everything else: up to each project's .gitignore
 ```
+
+`.store/ignore` starts with `.env`, `.env.*` and `!.env.example`. What else to leave out, such as `node_modules/` or `dist/`, goes in each project's `.gitignore`. See [what gets versioned](/concepts/store-and-projects/#what-gets-versioned).
 
 Patterns use gitignore folder syntax and **must end in `/`**, including exclusions such as `!apps/archive/`. Marker-file patterns are not supported in this version. With no `--pattern`, the default is `apps/*/`.
 

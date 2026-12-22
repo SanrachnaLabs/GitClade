@@ -656,6 +656,8 @@ func TestStoreIgnoreRulesWin(t *testing.T) {
 	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
+	// The operator's own rules, on top of the default .env ones.
+	putFile(t, s.IgnoreFile, readFile(t, s.IgnoreFile)+"node_modules/\n*.log\n")
 	p := createProject(t, s, "apps/rules", map[string]string{"a.txt": "a\n"})
 	reinclude := "!.env\n!.env.*\n!node_modules/\n!*.log\n.env.example\nlocal-only.txt\n"
 	putFile(t, filepath.Join(p.Workspace, ".gitignore"), reinclude)

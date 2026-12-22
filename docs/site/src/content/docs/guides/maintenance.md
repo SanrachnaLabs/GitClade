@@ -24,7 +24,7 @@ workspaces:         189 B in 5 files (tracked files at heads)
 trash:              1 entry, 112 B
 ```
 
-It only reads, so figures are a snapshot over a short time while writers run. `workspaces` sums the tracked files at every branch head, without ignored files such as `node_modules`. A `note:` suggests `clade maintain` above 6700 loose objects, and `clade maintain --full` above 50 packs.
+It only reads, so figures are a snapshot over a short time while writers run. `workspaces` sums the tracked files at every branch head, without ignored files such as `.env`. A `note:` suggests `clade maintain` above 6700 loose objects, and `clade maintain --full` above 50 packs.
 
 ## `clade maintain`: repack and clean up
 

@@ -20,7 +20,7 @@ type StoreStats struct {
 	MergesInProgress int
 	Objects          git.ObjectStats
 	// Workspace figures are the tracked files at every branch head: what the
-	// workspaces hold, not counting ignored files such as node_modules.
+	// workspaces hold, not counting ignored files such as .env.
 	WorkspaceFiles, WorkspaceBytes int64
 	TrashEntries                   int
 	TrashBytes                     int64

@@ -76,6 +76,8 @@ Output:
 ```text
 initialized store at /srv/clade
 patterns: apps/*/
+never saved by default: .env files, except .env.example (change in .store/ignore)
+everything else: up to each project's .gitignore
 ```
 
 Every other command opens the store first, and fails with `STORE_NOT_FOUND`,
@@ -105,7 +107,7 @@ trash:              4 entries, 96.0 MiB
   disk usage.
 - `workspaces` sums the tracked files at every branch head (`ls-tree -r -l`,
   each distinct head once, at most 8 git processes at a time). It is what the
-  workspaces hold without ignored files such as `node_modules`.
+  workspaces hold without ignored files such as `.env`.
 - `trash` is the entries in `.store/trash` and the bytes of their files.
 - A `note:` suggests `clade maintain` above 6700 loose objects (the automatic
   maintenance threshold), and `clade maintain --full` above 50 packs (which

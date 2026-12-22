@@ -58,10 +58,11 @@ GitClade keeps one repo but gives every app its own branch:
 - **Each app has its own folder and its own git index**, so git never has to
   switch branches or check anything out. `clade` points git at the right
   folder for each command.
-- **A commit snapshots the whole folder.** Dependency and build folders, logs
-  and secret files (`node_modules/`, `dist/`, `build/`, `.next/`, `*.log`,
-  `.env`, `.env.*`) are ignored by the store's `.store/ignore`. An app's own
-  `.gitignore` can ignore more, but it **can't bring back** what the store
+- **A commit snapshots the whole folder.** Each app's `.gitignore` decides
+  what to leave out, such as `node_modules/` or `dist/`. The store itself
+  leaves out only `.env` and `.env.*` files (not `.env.example`), in
+  `.store/ignore`: history is never rewritten, so a committed secret can't be
+  taken back. An app's `.gitignore` **can't bring back** what the store
   ignores: `.gitignore` files travel with merges and forks, so a `!.env` line
   arriving from someone else's branch must not expose your local secrets.
   To version something the store ignores, edit `.store/ignore`.
@@ -333,7 +334,7 @@ A `git push` is applied by clade, with every rule of `clade commit`:
   `git pull --no-rebase`, then push again.
 - **Every new commit is checked**, not just the last: its author must be an
   actor (`agent:builder-7`), its message can't hold `Clade-…` lines, it can't
-  add files the store ignores (`.env`, `node_modules/`), symlinks, nested
+  add files the store ignores (`.env` by default), symlinks, nested
   repositories or files over 10 MiB, and it can't build on another app's
   history. A merge of the upstream that changes a path the app owns
   (`.clade-own`) is refused. A secret that was committed and deleted again is
