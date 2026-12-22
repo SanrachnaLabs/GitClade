@@ -798,15 +798,17 @@ internals are never included, and uncommitted changes are never exported.
   created. Files are written to a sibling temporary folder
   (`<to>.clade-tmp-<random>`) and renamed into place, so a reader never sees
   half an export. On failure the temporary folder is removed. A killed
-  export can leave it behind (it is outside the store, so `maintain` can't
-  see it); the next export to the same `--to` removes ones older than 24
-  hours.
+  export can leave `<to>.clade-tmp-*` behind (it is outside the store, so
+  `maintain` can't see it). Clade never deletes it, and you can remove it
+  yourself: a name alone can't tell a leftover from your own file.
 - `--format tar` / `tgz`: `--to <file>` must not exist
   (`EXPORT_TARGET_EXISTS`); the file is written to a sibling temporary file
-  and linked into place, so an existing file is never overwritten. `--to -`
-  writes the archive to stdout, and then the archive is the only thing on
-  stdout and the summary goes to stderr. `--json` with `--to -` is
-  `INVALID_ARGUMENT`, as is `--format dir` with `--to -`.
+  (`<to>.clade-tmp-<random>`) and linked into place, so an existing file is
+  never overwritten. A failed export removes the temporary file; a killed one
+  can leave it behind, as above. `--to -` writes the archive to stdout, and
+  then the archive is the only thing on stdout and the summary goes to
+  stderr. `--json` with `--to -` is `INVALID_ARGUMENT`, as is `--format dir`
+  with `--to -`.
 - Content is read with `ls-tree -r -z` and one `cat-file --batch` process,
   and the archive is written by clade itself (Go `archive/tar`). `git
   archive` is **not** used, because it applies in-tree `.gitattributes`

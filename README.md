@@ -250,8 +250,9 @@ clade export apps/sales-dash --format tar --to - | tar -x -C out
 It prints which commit it exported, so a deploy can record it, and it never
 overwrites an existing path (`EXPORT_TARGET_EXISTS`). Export outside the
 store root: a path inside it is refused. A folder export appears
-all at once, never half-written. It takes no lock, so it is safe while agents
-commit.
+all at once, never half-written. A killed export can leave `<to>.clade-tmp-*`
+behind; clade never deletes it, and you can remove it yourself. It takes no
+lock, so it is safe while agents commit.
 
 For plain git, `clade ref` prints the stable ref of a branch and
 `clade ref --git-dir` the path of the store's repository. Reading with plain
