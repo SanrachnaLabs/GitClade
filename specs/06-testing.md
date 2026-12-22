@@ -560,6 +560,14 @@ global and system config isolated. Covered:
 - `git gc --prune=now` in the clone and `clade maintain --full` in the store:
   the clone keeps working and can push.
 
+`test/integration/clone_target_test.go` checks that a clone never deletes or
+overwrites a file it didn't make, with a `git-remote-clade` that puts files in
+the target while the clone runs: a missing and an empty folder, `.`, a link to a
+folder and a dangling one; two clones at once, 40 times; a taken name and another
+name, with the clone failing and succeeding; a failed and a cancelled clone, of
+the store and of a server. `internal/engine/clone_target_test.go` checks that
+moving a clone into place replaces nothing.
+
 `internal/engine/receive_test.go` also checks the loose/pack split (thin packs included) and `AutoMaintain`'s pack count, and covers what git can't provoke: a kill after
 the object copy and before the compare-and-swap (ref and workspace unchanged,
 objects present, retry succeeds), a failure between the workspace update and

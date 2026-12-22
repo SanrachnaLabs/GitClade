@@ -221,6 +221,10 @@ export-ignore and export-subst attributes are not applied.`,
 			description: `Make <dir> a git repository of a project, for tools and agents that work
 with plain git: git status, git diff, git commit, git push all work in it.
 <dir> must not exist, or be an empty folder, and must not be inside the store.
+A clone never deletes or overwrites a file it did not make: a failed one removes
+only what it made. It is built in <dir>/.clade-tmp-<random> and moved into <dir>;
+a killed clone can leave that folder (or part of the clone) behind, and you can
+delete it.
 
 The clone copies no objects: it reads the store's own through git alternates,
 so it is instant whatever the project's size. Its remote origin is

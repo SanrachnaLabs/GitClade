@@ -315,6 +315,8 @@ upstream clade::templates/react
 
 `origin` is `clade::<project>`. A fork that follows its parent also gets a read-only `upstream`. If an actor is given (`--actor` or `CLADE_ACTOR`), the clone's `user.name` and `user.email` are set so commits there have a valid author.
 
+`<dir>` must not exist or be empty. A clone never deletes or overwrites a file it did not make: if it fails or is cancelled, it removes only what it made, and if a name it needs was taken meanwhile it fails with `CLONE_TARGET_EXISTS`. It is built in `<dir>/.clade-tmp-<random>` first. A killed clone can leave that folder behind (or, if killed at the very end, part of the clone); delete it yourself before cloning there again.
+
 A `clade+https://host:port/<project>` address in place of `<project>` clones from a [`clade serve`](/reference/commands/store/#clade-serve) server instead. That form needs no store, no `--root` and no `--actor`, and reads the token from `CLADE_TOKEN`.
 
 Errors: `CLONE_TARGET_EXISTS`, `CLONE_TARGET_NOT_ALLOWED`, `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `GIT_FAILED` (no `git-remote-clade` found).
