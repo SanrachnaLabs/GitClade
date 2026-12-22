@@ -167,6 +167,8 @@ return**.
 - `CANNOT_DELETE_MAIN`.
 - The merged / NOT merged label is correct.
 - A dirty or merging workspace produces a tombstone.
+- A deleted workspace, however old its files, survives `maintain` with its
+  ignored files for 7 days; a failed delete puts it back and leaves no trash.
 
 **`merge`**
 - Already up to date.
@@ -518,7 +520,9 @@ global and system config isolated. Covered:
   `push`. New branch (`push -u`) with its workspace, branch deletion with a
   tombstone, `main` refused, force push refused, tags and other refs refused,
   a push after someone else's commit refused and then accepted after
-  `git pull --no-rebase`.
+  `git pull --no-rebase`. A commit made between git's listing and a branch
+  delete (from a pre-push hook) refuses the delete, against a local clone and a
+  server.
 - Content: `.env` added in an old commit and deleted again is refused with the
   store's refs unchanged, and the hint's commands fix it; pushed `Clade-*`
   trailers, authors that aren't actors, symlinks, files over 10 MiB, ignored
@@ -545,7 +549,8 @@ global and system config isolated. Covered:
 `internal/engine/receive_test.go` also checks the loose/pack split (thin packs included) and `AutoMaintain`'s pack count, and covers what git can't provoke: a kill after
 the object copy and before the compare-and-swap (ref and workspace unchanged,
 objects present, retry succeeds), a failure between the workspace update and
-the swap (workspace put back), `HEAD_MOVED` from a stale expected head, and the
+the swap (workspace put back), `HEAD_MOVED` from a stale expected head (for a
+delete too, also when the branch advances just before the lock), and the
 ref rules. These use Go-only failure points on `Store`, which no flag or
 variable reaches.
 

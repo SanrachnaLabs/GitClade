@@ -239,7 +239,12 @@ func (s *Store) removeEmptyParents(path, stop string) {
 	}
 }
 
-type BranchDeleteOptions struct{ Confirm, Message string }
+type BranchDeleteOptions struct {
+	Confirm, Message string
+	// ExpectedHead is set by a push through git: the head its client listed. A
+	// branch that is elsewhere by now stays, with the push's HEAD_MOVED.
+	ExpectedHead string
+}
 
 type BranchDeleteResult struct {
 	Project, Branch, Ref, Tombstone, Trash string
@@ -290,6 +295,10 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 	head, err := s.Executor().BranchHead(ctx, project, branch)
 	if err != nil {
 		return BranchDeleteResult{}, err
+	}
+	// Under the locks, so no commit can slip in between this and the delete.
+	if input.ExpectedHead != "" && input.ExpectedHead != head {
+		return BranchDeleteResult{}, pushHeadMoved(project, branch, input.ExpectedHead, head)
 	}
 	mainHead, err := s.Executor().ProjectHead(ctx, project)
 	if err != nil {

@@ -127,7 +127,7 @@ The detail lines list the offending paths.
 | `IGNORED_FILE_PUSHED` | A new commit adds or changes a file the store ignores. | Lists commits and paths, then the local fix commands. |
 | `OWNED_PATH_CHANGED` | A pushed merge from the upstream changed owned paths. | "Keep your own version, then amend the merge: `git checkout HEAD^1 -- <paths> && git commit --amend --no-edit`." |
 
-`HEAD_MOVED` of a push is retryable ("Run `git pull --no-rebase`, then push again"). There is one error per ref: the first rule that failed. See [working with plain git](/guides/plain-git/).
+`HEAD_MOVED` of a push is retryable ("Run `git pull --no-rebase`, then push again"). A pushed branch delete is `HEAD_MOVED` too when the branch moved since git listed it, and nothing is deleted. There is one error per ref: the first rule that failed. See [working with plain git](/guides/plain-git/).
 
 ## Network: `clade serve` and `clade clone clade+https://…`
 

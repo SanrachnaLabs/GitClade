@@ -474,7 +474,9 @@ leaves **no** object in the store. A body over `--max-body` is `PAYLOAD_TOO_LARG
 (413), cut while reading. A malformed header, URL or JSON is `INVALID_ARGUMENT`;
 ref names are validated exactly as for a local push (`REF_NOT_ALLOWED`,
 `INVALID_BRANCH_NAME`). The project's pushes with `old` that no longer matches are
-`HEAD_MOVED`. `.store/serve/` and the token file are not reachable through any
+`HEAD_MOVED`, deletes included; a delete with no `old` for a branch that exists is
+`HEAD_MOVED` too, since it means the client saw no such branch. `.store/serve/` and
+the token file are not reachable through any
 request: the only paths served are the three above, and a project ID that is not a valid
 project path (01 §4) is `INVALID_ARGUMENT` before it touches the disk.
 
@@ -970,6 +972,13 @@ mistaken for `clade push` (spec 11), which sends a project the other way.
   too. Normally git itself refuses a push over a newer head first (the new head
   is in the clone's objects, so it is not a descendant), so `HEAD_MOVED` is
   what a race inside one push looks like.
+- **Deletes name it too.** A delete (also with `--force`, and in a dry run) is
+  `HEAD_MOVED` unless the branch is still at the head `list` showed; this is
+  checked under the branch lock, and nothing changes. git lists again on every
+  push, so the next delete sees the new head. Through a server, a delete with no
+  old value means the client saw no such branch, so an existing branch is
+  `HEAD_MOVED`. With a local clone an empty value means unknown (the helper may
+  not have listed), and the delete goes ahead.
 
 **New commits are checked, all of them.** "New commits" are those in
 `rev-list X --not <the heads of all this project's branches> <the upstream
