@@ -389,6 +389,7 @@ progress on that branch:
   "fromCommit": "<sha>",
   "base": "<sha of the target branch head when the merge started>",
   "conflicts": [ { "path": "src/App.tsx", "kind": "content" } ],
+  "incoming": ["src/filters.ts"],
   "startedAt": "2026-12-10T09:00:00Z",
   "actor": { "kind": "agent", "id": "builder-7" }
 }
@@ -398,6 +399,11 @@ An update (`clade update`) is a merge that also has `"op": "update"` and
 `"source": {"project": "templates/react", "branch": "main"}`; its `from` is the
 upstream project (with `@<branch>` unless main). Both fields are absent for a
 merge of a branch.
+
+`incoming` lists the files the merge brings into the workspace that `base`
+does not have, so staging (§7) keeps tracking them. It is left out when there
+are none. Settling a path of an update (`--take-upstream`, `--keep-own`)
+rewrites it.
 
 This file is GitClade's equivalent of git's `MERGE_HEAD`. It is written with
 write-to-temp, `fsync`, then `rename`. It is only read or written while
@@ -429,18 +435,35 @@ creator.
 ## 7. Per-branch index
 
 Each branch has a permanent index at
-`.store/indexes/<project>/_b/<branch>.index`. It is **purely a cache** of
-"workspace as last staged". It lets git skip re-hashing files whose size and
-modification time haven't changed.
+`.store/indexes/<project>/_b/<branch>.index`. It is **purely a cache**. It
+lets git skip re-hashing files whose size and modification time haven't
+changed. It never decides what is in a snapshot: git treats every path in its
+index as tracked, so ignore rules no longer apply to it. Every snapshot
+therefore starts from the branch head, or from the merge in progress, never
+from what an earlier command saw.
+
+A snapshot depends only on the branch head, the files on disk, the ignore
+rules (§8) and the merge in progress, if there is one. A file the head tracks
+stays tracked even if a `.gitignore` matches it, and so does a file the merge
+brings in. Any other file is included only if no ignore rule matches it now.
 
 - It is never exposed as a staging area. A commit is always a snapshot of the
   whole workspace.
 - If it is missing or corrupt, rebuild it with `read-tree <head>`. That is
-  slower once, but loses no data.
+  slower once, but loses no data. Before the first commit there is no head, and
+  staging starts from an empty index.
 - It is only read or written while holding the branch lock.
 
 ### Staging algorithm, shared by `status`, `commit`, `diff --to WORKSPACE`, `restore`, `merge` and the delete commands
 
+0. Reset the index to the head with `git read-tree -m -i <head>`. Entries that
+   match the head keep their stat data, so unchanged files are not hashed
+   again (changed ones are, by every command until they are committed). `-i`
+   because the workspace may have changed since the index was written. While a
+   merge is in progress (the state file's `base` is the head), then add the
+   files in `incoming` (§6) that are on disk, with `update-index --add
+   --replace`. A state file for another head, or one that can't be parsed,
+   counts as no merge.
 1. `git add -A -- .` with the branch's `GIT_WORK_TREE` and `GIT_INDEX_FILE`.
 2. Reject any gitlink entries in the index (mode `160000`). These mean a nested
    repository, for example an agent ran `git init` in a subfolder. Error:

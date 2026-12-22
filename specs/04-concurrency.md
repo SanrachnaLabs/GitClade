@@ -186,7 +186,9 @@ documented command. **The ref update is always the commit point.**
 | `branch delete` / `delete` | stage → tombstones → rename into trash → ref transaction | If the transaction fails, the renames are undone. On a kill between the rename and the transaction: `missing_workspace`, with the files in `trash/`. Recovery is manual (operator README). |
 | `undelete` | rebuild missing workspaces in `tmp/` → move workspaces and records out of trash → ref transaction | If the transaction fails, every move is undone. On a kill between the moves and the transaction, the folders are in place but the deleted refs are unchanged, so a retry stops at `WORKSPACE_EXISTS`: move each folder back to `trash/<project>-<stamp>/<branch>` and run it again. |
 
-- **Index cache:** a kill can leave a half-written `<branch>.index.lock`. Git
+- **Index cache:** every snapshot starts from the branch head, or from the
+  merge in progress, never from what an earlier command left in the index (01
+  §7), so a command that was killed or refused affects no later one. A kill can leave a half-written `<branch>.index.lock`. Git
   refuses to write while it exists. Because only the branch-lock holder
   touches the index, `clade` deletes a leftover `.index.lock` **after
   acquiring the branch flock**. A dead process left it, by construction.

@@ -138,8 +138,11 @@ type MergeState struct {
 	Op         string          `json:"op,omitempty"`
 	Source     *MergeSource    `json:"source,omitempty"`
 	Conflicts  []MergeConflict `json:"conflicts"`
-	StartedAt  string          `json:"startedAt"`
-	Actor      struct {
+	// Incoming are the files the merge brought in that Base doesn't have.
+	// Staging tracks them like the head's own files (01 §7).
+	Incoming  []string `json:"incoming,omitempty"`
+	StartedAt string   `json:"startedAt"`
+	Actor     struct {
 		Kind string `json:"kind"`
 		ID   string `json:"id"`
 	} `json:"actor"`
