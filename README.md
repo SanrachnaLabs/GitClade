@@ -647,7 +647,7 @@ vercel) shrink only 1.5–2×, mostly because their images and lockfiles differ.
 | 45 agents committing to 45 different apps, 5 commits each | 225 commits in 13–19 s |
 | 10 agents committing to the same app, 5 commits each | 50 commits in about 13 s; a typical commit waits 0.25–1 s, the slowest 5% wait 7–10 s |
 
-Each commit runs 7 short git processes, so with dozens of agents at once the
+Each commit runs 9 short git processes, so with dozens of agents at once the
 limit is CPU, not locking.
 
 To measure at agent-fleet scale (10,000 projects, 500 concurrent agents,
