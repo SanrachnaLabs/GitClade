@@ -6,6 +6,7 @@ package integration
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -463,7 +464,8 @@ func TestPushRefusesBadHistory(t *testing.T) {
 	if r.code == 0 {
 		t.Fatal("history with .env was accepted")
 	}
-	mustContain(t, r.stderr, "IGNORED_FILE_PUSHED", ".env", "git reset --soft origin/main", "git rm --cached")
+	mustContain(t, r.stderr, "IGNORED_FILE_PUSHED", ".env", "git reset --soft origin/main", "git rm --cached",
+		"The store never versions these files (see .store/ignore). Keep them out of git too")
 	if got := refSnapshot(t, root); got != snapshot {
 		t.Errorf("a refused push changed the store:\n%s\n--\n%s", snapshot, got)
 	}
@@ -541,9 +543,25 @@ func TestPushContentRules(t *testing.T) {
 	}
 	c.mustGit("reset", "-q", "--hard", "origin/main")
 
+	// The operator's own rules are checked, not only the default ones.
+	rules, err := os.OpenFile(filepath.Join(root, ".store", "ignore"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = rules.WriteString("node_modules/\n")
+	if err := errors.Join(err, rules.Close()); err != nil {
+		t.Fatal(err)
+	}
 	c.commit("node_modules/pkg/index.js", "x\n", "Dependencies")
 	if r := c.git("push", "origin", "main"); r.code == 0 || !strings.Contains(r.stderr, "IGNORED_FILE_PUSHED") {
 		t.Errorf("node_modules: %d\n%s", r.code, r.stderr)
+	}
+	c.mustGit("reset", "-q", "--hard", "origin/main")
+
+	// Build output is the project's choice: the default rules don't refuse it.
+	c.commit("dist/app.js", "x\n", "Build output")
+	if r := c.git("push", "origin", "main"); r.code != 0 {
+		t.Errorf("dist: %d\n%s", r.code, r.stderr)
 	}
 	c.mustGit("reset", "-q", "--hard", "origin/main")
 

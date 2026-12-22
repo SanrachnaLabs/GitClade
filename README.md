@@ -58,10 +58,11 @@ GitClade keeps one repo but gives every app its own branch:
 - **Each app has its own folder and its own git index**, so git never has to
   switch branches or check anything out. `clade` points git at the right
   folder for each command.
-- **A commit snapshots the whole folder.** Dependency and build folders, logs
-  and secret files (`node_modules/`, `dist/`, `build/`, `.next/`, `*.log`,
-  `.env`, `.env.*`) are ignored by the store's `.store/ignore`. An app's own
-  `.gitignore` can ignore more, but it **can't bring back** what the store
+- **A commit snapshots the whole folder.** Each app's `.gitignore` decides
+  what to leave out, such as `node_modules/` or `dist/`. The store itself
+  leaves out only `.env` and `.env.*` files (not `.env.example`), in
+  `.store/ignore`: history is never rewritten, so a committed secret can't be
+  taken back. An app's `.gitignore` **can't bring back** what the store
   ignores: `.gitignore` files travel with merges and forks, so a `!.env` line
   arriving from someone else's branch must not expose your local secrets.
   To version something the store ignores, edit `.store/ignore`.
@@ -250,8 +251,9 @@ clade export apps/sales-dash --format tar --to - | tar -x -C out
 It prints which commit it exported, so a deploy can record it, and it never
 overwrites an existing path (`EXPORT_TARGET_EXISTS`). Export outside the
 store root: a path inside it is refused. A folder export appears
-all at once, never half-written. It takes no lock, so it is safe while agents
-commit.
+all at once, never half-written. A killed export can leave `<to>.clade-tmp-*`
+behind; clade never deletes it, and you can remove it yourself. It takes no
+lock, so it is safe while agents commit.
 
 For plain git, `clade ref` prints the stable ref of a branch and
 `clade ref --git-dir` the path of the store's repository. Reading with plain
@@ -332,7 +334,7 @@ A `git push` is applied by clade, with every rule of `clade commit`:
   `git pull --no-rebase`, then push again.
 - **Every new commit is checked**, not just the last: its author must be an
   actor (`agent:builder-7`), its message can't hold `Clade-…` lines, it can't
-  add files the store ignores (`.env`, `node_modules/`), symlinks, nested
+  add files the store ignores (`.env` by default), symlinks, nested
   repositories or files over 10 MiB, and it can't build on another app's
   history. A merge of the upstream that changes a path the app owns
   (`.clade-own`) is refused. A secret that was committed and deleted again is
@@ -645,7 +647,7 @@ vercel) shrink only 1.5–2×, mostly because their images and lockfiles differ.
 | 45 agents committing to 45 different apps, 5 commits each | 225 commits in 13–19 s |
 | 10 agents committing to the same app, 5 commits each | 50 commits in about 13 s; a typical commit waits 0.25–1 s, the slowest 5% wait 7–10 s |
 
-Each commit runs 7 short git processes, so with dozens of agents at once the
+Each commit runs 9 short git processes, so with dozens of agents at once the
 limit is CPU, not locking.
 
 To measure at agent-fleet scale (10,000 projects, 500 concurrent agents,

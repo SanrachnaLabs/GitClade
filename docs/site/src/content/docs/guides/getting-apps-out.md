@@ -28,11 +28,12 @@ exported apps/sales-dash@main (7fd51b73d17142f6124d2fc670bec2568025d0f8) to /dep
 128 files, 1.4 MiB
 ```
 
-The summary names the commit in full, so a deploy can record it. Use a dedicated output directory because [export cleanup can remove unrelated siblings](/project/known-issues/#export-trash-and-clones).
+The summary names the commit in full, so a deploy can record it.
 
 - **Destination checks.** Directory exports require a new or empty target. Archive exports require a new target. An incompatible target gives `EXPORT_TARGET_EXISTS`.
 - **Outside the store root.** A path equal to the root or inside it is `INVALID_ARGUMENT`.
 - **Atomic.** A folder export appears all at once: it is written next to the target and renamed into place.
+- **Leftovers.** A killed export can leave `<to>.clade-tmp-*` behind, next to the target. Clade never deletes it, and you can remove it yourself once no export to that path is running. A failed or cancelled export removes its own temporary.
 - Needs **no lock and no actor**, so it is safe while agents commit.
 - File modes are `0644` (`0755` when executable), folders `0755`, and every time is the commit's time, so the same commit gives the same bytes.
 - `--to -` writes the archive to stdout and the summary to stderr. It can not be combined with `--json`.

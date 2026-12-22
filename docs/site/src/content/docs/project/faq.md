@@ -41,7 +41,7 @@ Commands on different apps (or branches) run in parallel. Commands on the same b
 
 ## Why was my `.env` not committed?
 
-`.store/ignore` skips `.env`, `.env.*` (except `.env.example`), `node_modules/`, `dist/`, `build/` and more. A project's `.gitignore` can add ignores but can **not** bring back what the store ignores, because `.gitignore` files travel with merges and forks, and one arriving from someone else's branch must not expose your local secrets. To version something the store ignores, edit `.store/ignore`.
+`.store/ignore` skips `.env` and `.env.*` (except `.env.example`), because history is never rewritten and a committed secret can't be taken back. Everything else is up to the project's `.gitignore`, which can add ignores but can **not** bring back what the store ignores, because `.gitignore` files travel with merges and forks, and one arriving from someone else's branch must not expose your local secrets. To version something the store ignores, edit `.store/ignore`.
 
 ## Can I rename or move a project?
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -603,6 +604,11 @@ func (s *Store) settleUpdate(ctx context.Context, project string, specs []pathSp
 	}
 	sort.Strings(paths)
 	var edits []git.TreeEdit
+	// Which files the merge brings in changes with the sides taken.
+	incoming := map[string]bool{}
+	for _, path := range state.Incoming {
+		incoming[path] = true
+	}
 	for _, path := range paths {
 		spec := bestSpec(specs, path)
 		want, report := ours, &details.KeptOwn
@@ -611,6 +617,11 @@ func (s *Store) settleUpdate(ctx context.Context, project string, specs []pathSp
 		}
 		desired, hasDesired := want[path]
 		current, hasCurrent := work[path]
+		if _, inHead := ours[path]; hasDesired && !inHead {
+			incoming[path] = true
+		} else if !hasDesired {
+			delete(incoming, path)
+		}
 		same := hasDesired == hasCurrent && (!hasDesired || (desired.Mode == current.Mode && desired.SHA == current.SHA))
 		if !same {
 			edit := git.TreeEdit{Path: path}
@@ -621,6 +632,19 @@ func (s *Store) settleUpdate(ctx context.Context, project string, specs []pathSp
 		}
 		if !same || conflicted[path] {
 			*report = append(*report, path)
+		}
+	}
+	left := *state
+	left.Incoming = nil
+	for path := range incoming {
+		left.Incoming = append(left.Incoming, path)
+	}
+	sort.Strings(left.Incoming)
+	// Recorded before the files appear, so an interruption can't leave one
+	// that the next snapshot drops as ignored.
+	if !dryRun && !slices.Equal(left.Incoming, state.Incoming) {
+		if err := s.writeMergeState(project, into, left); err != nil {
+			return MergeResult{}, err
 		}
 	}
 	if len(edits) > 0 {
@@ -639,7 +663,6 @@ func (s *Store) settleUpdate(ctx context.Context, project string, specs []pathSp
 			}
 		}
 	}
-	left := *state
 	left.Conflicts = nil
 	for _, c := range state.Conflicts {
 		if bestSpec(specs, c.Path) == nil {

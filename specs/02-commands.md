@@ -76,6 +76,8 @@ Output:
 ```text
 initialized store at /srv/clade
 patterns: apps/*/
+never saved by default: .env files, except .env.example (change in .store/ignore)
+everything else: up to each project's .gitignore
 ```
 
 Every other command opens the store first, and fails with `STORE_NOT_FOUND`,
@@ -105,7 +107,7 @@ trash:              4 entries, 96.0 MiB
   disk usage.
 - `workspaces` sums the tracked files at every branch head (`ls-tree -r -l`,
   each distinct head once, at most 8 git processes at a time). It is what the
-  workspaces hold without ignored files such as `node_modules`.
+  workspaces hold without ignored files such as `.env`.
 - `trash` is the entries in `.store/trash` and the bytes of their files.
 - A `note:` suggests `clade maintain` above 6700 loose objects (the automatic
   maintenance threshold), and `clade maintain --full` above 50 packs (which
@@ -474,7 +476,9 @@ leaves **no** object in the store. A body over `--max-body` is `PAYLOAD_TOO_LARG
 (413), cut while reading. A malformed header, URL or JSON is `INVALID_ARGUMENT`;
 ref names are validated exactly as for a local push (`REF_NOT_ALLOWED`,
 `INVALID_BRANCH_NAME`). The project's pushes with `old` that no longer matches are
-`HEAD_MOVED`. `.store/serve/` and the token file are not reachable through any
+`HEAD_MOVED`, deletes included; a delete with no `old` for a branch that exists is
+`HEAD_MOVED` too, since it means the client saw no such branch. `.store/serve/` and
+the token file are not reachable through any
 request: the only paths served are the three above, and a project ID that is not a valid
 project path (01 §4) is `INVALID_ARGUMENT` before it touches the disk.
 
@@ -798,15 +802,17 @@ internals are never included, and uncommitted changes are never exported.
   created. Files are written to a sibling temporary folder
   (`<to>.clade-tmp-<random>`) and renamed into place, so a reader never sees
   half an export. On failure the temporary folder is removed. A killed
-  export can leave it behind (it is outside the store, so `maintain` can't
-  see it); the next export to the same `--to` removes ones older than 24
-  hours.
+  export can leave `<to>.clade-tmp-*` behind (it is outside the store, so
+  `maintain` can't see it). Clade never deletes it, and you can remove it
+  yourself: a name alone can't tell a leftover from your own file.
 - `--format tar` / `tgz`: `--to <file>` must not exist
   (`EXPORT_TARGET_EXISTS`); the file is written to a sibling temporary file
-  and linked into place, so an existing file is never overwritten. `--to -`
-  writes the archive to stdout, and then the archive is the only thing on
-  stdout and the summary goes to stderr. `--json` with `--to -` is
-  `INVALID_ARGUMENT`, as is `--format dir` with `--to -`.
+  (`<to>.clade-tmp-<random>`) and linked into place, so an existing file is
+  never overwritten. A failed export removes the temporary file; a killed one
+  can leave it behind, as above. `--to -` writes the archive to stdout, and
+  then the archive is the only thing on stdout and the summary goes to
+  stderr. `--json` with `--to -` is `INVALID_ARGUMENT`, as is `--format dir`
+  with `--to -`.
 - Content is read with `ls-tree -r -z` and one `cat-file --batch` process,
   and the archive is written by clade itself (Go `archive/tar`). `git
   archive` is **not** used, because it applies in-tree `.gitattributes`
@@ -970,6 +976,13 @@ mistaken for `clade push` (spec 11), which sends a project the other way.
   too. Normally git itself refuses a push over a newer head first (the new head
   is in the clone's objects, so it is not a descendant), so `HEAD_MOVED` is
   what a race inside one push looks like.
+- **Deletes name it too.** A delete (also with `--force`, and in a dry run) is
+  `HEAD_MOVED` unless the branch is still at the head `list` showed; this is
+  checked under the branch lock, and nothing changes. git lists again on every
+  push, so the next delete sees the new head. Through a server, a delete with no
+  old value means the client saw no such branch, so an existing branch is
+  `HEAD_MOVED`. With a local clone an empty value means unknown (the helper may
+  not have listed), and the delete goes ahead.
 
 **New commits are checked, all of them.** "New commits" are those in
 `rev-list X --not <the heads of all this project's branches> <the upstream
@@ -1538,14 +1551,18 @@ Soft-deletes one branch other than `main`.
   at the head. Otherwise a tombstone commit captures the workspace first, as
   in `clade delete`.
 - The workspace goes to trash, and the ref is moved in one transaction. The
-  merge state file and index cache are removed.
+  merge state file and index cache are removed. It goes to
+  `.store/trash/<project>@<branch>-<unixNano>/<branch>` (`/` written as `%2F`
+  in both names): the outer folder is made at the delete, so `clade maintain`
+  keeps the files, ignored ones included, for 7 days from then, however old
+  they are. A missing workspace makes no trash entry.
 
 Output:
 
 ```text
 deleted branch region-filter of apps/sales-dash (merged into main)
 ref: refs/clade/deleted/apps/sales-dash/_b/region-filter/1765443292000000000
-trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1765443292000000000
+trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1765443292000000000/region-filter
 ```
 
 If the branch wasn't merged, the first line ends `(NOT merged into main)`

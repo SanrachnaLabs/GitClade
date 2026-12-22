@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
@@ -38,12 +39,19 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 		return "", storeIOError("remove abandoned index lock", index+".lock", err)
 	}
 	executor := git.New(git.Config{Root: s.Root, GitDir: s.GitDir, WorkTree: s.BranchWorkspace(project, branch), IndexFile: index})
-	if _, err := os.Stat(index); errors.Is(err, os.ErrNotExist) {
-		if err := rebuildIndex(ctx, executor, index, head); err != nil {
-			return "", err
-		}
-	} else if err != nil {
-		return "", storeIOError("inspect index", index, err)
+	// Every snapshot starts from the branch head, plus what a merge in progress
+	// brought in, never from what an earlier command saw (01 §7): git treats
+	// whatever its index holds as tracked, so ignore rules no longer apply to it.
+	incoming, err := s.mergeIncoming(project, branch, head)
+	if err != nil {
+		return "", err
+	}
+	if err := resetIndex(ctx, executor, index, head); err != nil {
+		return "", err
+	}
+	workspace := s.BranchWorkspace(project, branch)
+	if err := trackIncoming(ctx, executor, workspace, incoming); err != nil {
+		return "", err
 	}
 	rules, err := s.storeIgnoreRules()
 	if err != nil {
@@ -79,6 +87,9 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 				return "", err
 			}
 			if err := rebuildIndex(ctx, executor, index, head); err != nil {
+				return "", err
+			}
+			if err := trackIncoming(ctx, executor, workspace, incoming); err != nil {
 				return "", err
 			}
 			if err := add(skip); err != nil {
@@ -155,6 +166,83 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 		return "", git.Failure(err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// resetIndex makes the index hold exactly head. The one-tree merge keeps the
+// stat data of entries that match head, so unchanged files aren't hashed again.
+// -i because files may have changed since they were indexed, which the merge
+// would otherwise refuse as not up to date.
+func resetIndex(ctx context.Context, executor *git.Executor, index, head string) error {
+	if _, err := os.Stat(index); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return storeIOError("inspect index", index, err)
+	} else if err == nil && head != "" {
+		if _, err := executor.Run(ctx, []string{"read-tree", "-m", "-i", head}, git.RunOptions{}); err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	// Missing or corrupt, or there is no head yet.
+	return rebuildIndex(ctx, executor, index, head)
+}
+
+// mergeIncoming lists the files that the merge in progress on head brought in.
+// A state file for another head, or one that can't be parsed, is no merge:
+// commands that need the merge report those themselves, and restore must still
+// be able to abort it.
+func (s *Store) mergeIncoming(project, branch, head string) ([]string, error) {
+	state, err := s.readMergeState(project, branch)
+	if err != nil && clierr.From(err).Code != clierr.Internal {
+		return nil, err
+	}
+	if state == nil || state.Base != head {
+		return nil, nil
+	}
+	return state.Incoming, nil
+}
+
+// trackIncoming adds those files to the index, so that the other side's files
+// stay tracked even where .gitignore matches them: otherwise the merge commit
+// would silently delete them. A file no longer on disk is left out.
+func trackIncoming(ctx context.Context, executor *git.Executor, workspace string, paths []string) error {
+	var present []string
+	for _, path := range paths {
+		found, err := fileInWorkspace(workspace, path)
+		if err != nil {
+			return err
+		}
+		if found {
+			present = append(present, path)
+		}
+	}
+	if len(present) == 0 {
+		return nil
+	}
+	// --replace: a file may now be where head has a folder, or the reverse.
+	_, err := executor.Run(ctx, []string{"update-index", "--add", "--replace", "-z", "--stdin"}, git.RunOptions{Stdin: strings.NewReader(strings.Join(present, "\x00") + "\x00")})
+	return git.Failure(err)
+}
+
+// fileInWorkspace reports whether path is a file (or symlink) reached through
+// real folders only.
+func fileInWorkspace(workspace, path string) (bool, error) {
+	full := workspace
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		full = filepath.Join(full, part)
+		info, err := os.Lstat(full)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return false, nil
+		}
+		if err != nil {
+			return false, storeIOError("inspect workspace", full, err)
+		}
+		if info.IsDir() != (i < len(parts)-1) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func rebuildIndex(ctx context.Context, executor *git.Executor, index, head string) error {

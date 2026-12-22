@@ -36,9 +36,23 @@ return**.
 
 **`commit`**
 - "nothing to commit" with exit 0 on a clean workspace.
-- Ignored files are never committed (`node_modules/`, `.env`).
-- `.store/ignore` wins: an app `.gitignore` with `!.env` or `!node_modules/`
-  still commits neither, also when that rule arrives through a merge.
+- Ignored files are never committed (`.env` by default, and whatever the
+  app's `.gitignore` lists, such as `node_modules/`).
+- A new store commits `build/`, `dist/`, `coverage/` and `*.log` files, and
+  `.env.example`.
+- `.store/ignore` wins: an app `.gitignore` with `!.env`, or with
+  `!node_modules/` against a rule the operator added, still commits neither,
+  also when that rule arrives through a merge.
+- A snapshot never depends on an earlier command (01 §7): `status`, then a new
+  ignore rule, then `commit` leaves the file out; after a refused symlink,
+  oversized file or nested repository, ignoring it unblocks `status`, `commit`
+  and `restore --discard`.
+- A file the head tracks and `.gitignore` matches stays tracked, also after it
+  is deleted, seen by `status` and written again.
+- During a merge or update: a file the other side tracks and `.gitignore`
+  matches is in the merge commit (also with a lost or corrupt index); a new
+  ignore rule applies to a file seen before it; the restore preview matches the
+  abort, which leaves no merged-in file.
 - Executable-bit changes and deletions are detected.
 - `--expected-head` mismatch gives `HEAD_MOVED` with exit 3.
 - `--meta` and the actor round-trip through `log --full`.
@@ -167,6 +181,8 @@ return**.
 - `CANNOT_DELETE_MAIN`.
 - The merged / NOT merged label is correct.
 - A dirty or merging workspace produces a tombstone.
+- A deleted workspace, however old its files, survives `maintain` with its
+  ignored files for 7 days; a failed delete puts it back and leaves no trash.
 
 **`merge`**
 - Already up to date.
@@ -518,7 +534,9 @@ global and system config isolated. Covered:
   `push`. New branch (`push -u`) with its workspace, branch deletion with a
   tombstone, `main` refused, force push refused, tags and other refs refused,
   a push after someone else's commit refused and then accepted after
-  `git pull --no-rebase`.
+  `git pull --no-rebase`. A commit made between git's listing and a branch
+  delete (from a pre-push hook) refuses the delete, against a local clone and a
+  server.
 - Content: `.env` added in an old commit and deleted again is refused with the
   store's refs unchanged, and the hint's commands fix it; pushed `Clade-*`
   trailers, authors that aren't actors, symlinks, files over 10 MiB, ignored
@@ -545,7 +563,8 @@ global and system config isolated. Covered:
 `internal/engine/receive_test.go` also checks the loose/pack split (thin packs included) and `AutoMaintain`'s pack count, and covers what git can't provoke: a kill after
 the object copy and before the compare-and-swap (ref and workspace unchanged,
 objects present, retry succeeds), a failure between the workspace update and
-the swap (workspace put back), `HEAD_MOVED` from a stale expected head, and the
+the swap (workspace put back), `HEAD_MOVED` from a stale expected head (for a
+delete too, also when the branch advances just before the lock), and the
 ref rules. These use Go-only failure points on `Store`, which no flag or
 variable reaches.
 

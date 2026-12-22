@@ -24,7 +24,7 @@ workspaces:         189 B in 5 files (tracked files at heads)
 trash:              1 entry, 112 B
 ```
 
-It only reads, so figures are a snapshot over a short time while writers run. `workspaces` sums the tracked files at every branch head, without ignored files such as `node_modules`. A `note:` suggests `clade maintain` above 6700 loose objects, and `clade maintain --full` above 50 packs.
+It only reads, so figures are a snapshot over a short time while writers run. `workspaces` sums the tracked files at every branch head, without ignored files such as `.env`. A `note:` suggests `clade maintain` above 6700 loose objects, and `clade maintain --full` above 50 packs.
 
 ## `clade maintain`: repack and clean up
 
@@ -53,7 +53,7 @@ It:
 - removes rollout records older than 90 days,
 - rewrites missing or wrong lineage caches.
 
-Soft-deleted history stays reachable, so it is never pruned. Copy ignored files you need before deleting a branch because [trash cleanup can remove an old workspace immediately](/project/known-issues/#export-trash-and-clones). `maintain` fails at once with `LOCKED` (exit 3) if another run holds the maintenance lock. Snapshot eviction shares a separate lock with snapshot writes.
+Soft-deleted history stays reachable, so it is never pruned. A deleted branch's or app's workspace, ignored files such as `.env` included, stays in trash for 7 days from the delete, however old its files are. `maintain` fails at once with `LOCKED` (exit 3) if another run holds the maintenance lock. Snapshot eviction shares a separate lock with snapshot writes.
 
 ### Automatic repacking
 
