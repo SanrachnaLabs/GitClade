@@ -239,8 +239,9 @@ type PushOutcome struct {
 
 // ServePush applies a push made over the network: the pack goes into a
 // quarantine, every ref is checked with the rules of a local push (spec 30),
-// and only the objects of a ref that passed reach the store, just before the
-// ref moves under the usual locks. A refused push leaves nothing behind.
+// and only the objects of a ref that passed reach the store: under that ref's
+// locks, after its last check, just before it moves. A refused ref leaves
+// nothing behind; a crash or an I/O error after the copy may leave objects.
 //
 // The pack is indexed without --fix-thin, so it can't lean on objects it
 // didn't carry, and the objects a push brings (everything reachable from the

@@ -23,18 +23,17 @@ func (e *Executor) DeleteProjectRefs(ctx context.Context, main, deleted, tombsto
 // DeleteRefs applies every deletion in one ref transaction: all or nothing.
 func (e *Executor) DeleteRefs(ctx context.Context, deletions []RefDeletion, actor string) error {
 	var input strings.Builder
+	var changes []refChange
 	for _, d := range deletions {
 		input.WriteString("create " + d.Deleted + "\x00" + d.Tombstone + "\x00delete " + d.Ref + "\x00" + d.Head + "\x00")
+		changes = append(changes, refChange{Ref: d.Deleted, New: d.Tombstone}, refChange{Ref: d.Ref, Old: d.Head})
 	}
-	_, err := e.Run(ctx, []string{"update-ref", "-m", "clade delete " + actor, "--stdin", "-z"}, RunOptions{
-		Stdin: strings.NewReader(input.String()), ConfigOverrides: []string{"reftable.lockTimeout=30000"},
-	})
+	current, err := e.writeRefs(ctx, []string{"update-ref", "-m", "clade delete " + actor, "--stdin", "-z"}, input.String(), changes)
 	if err == nil {
 		return nil
 	}
 	for _, d := range deletions {
-		out, lookupErr := e.Run(ctx, []string{"rev-parse", "--verify", "--quiet", d.Ref}, RunOptions{ReadOnly: true, AllowedExitCodes: []int{1}})
-		if lookupErr == nil && strings.TrimSpace(string(out)) != d.Head {
+		if current != nil && current[d.Ref] != d.Head {
 			return &clierr.Error{Code: clierr.HeadMoved, Message: "branch head moved during delete", Retryable: true,
 				Hints: []clierr.Hint{clierr.Say("Review the current head with clade info, then retry.")}, Cause: err}
 		}
@@ -100,14 +99,11 @@ type RefRestore struct {
 // RestoreRefs applies every restore in one ref transaction: all or nothing.
 func (e *Executor) RestoreRefs(ctx context.Context, restores []RefRestore, actor string) error {
 	var input strings.Builder
+	var changes []refChange
 	for _, r := range restores {
 		input.WriteString("create " + r.Ref + "\x00" + r.Head + "\x00delete " + r.Deleted + "\x00" + r.Tombstone + "\x00")
+		changes = append(changes, refChange{Ref: r.Ref, New: r.Head}, refChange{Ref: r.Deleted, Old: r.Tombstone})
 	}
-	_, err := e.Run(ctx, []string{"update-ref", "-m", "clade undelete " + actor, "--stdin", "-z"}, RunOptions{
-		Stdin: strings.NewReader(input.String()), ConfigOverrides: []string{"reftable.lockTimeout=30000"},
-	})
-	if err != nil {
-		return Failure(err)
-	}
-	return nil
+	_, err := e.writeRefs(ctx, []string{"update-ref", "-m", "clade undelete " + actor, "--stdin", "-z"}, input.String(), changes)
+	return Failure(err)
 }

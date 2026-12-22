@@ -188,6 +188,10 @@ func (s *Store) Create(ctx context.Context, opts Options, project string, input 
 		return ProjectResult{}, err
 	}
 	if err := s.Executor().UpdateRef(ctx, s.MainRef(project), head, "", "create", opts.Actor.String()); err != nil {
+		if errors.Is(err, git.ErrRefStateUnknown) {
+			committed = true // nothing is undone
+			err = leftBehind(err, clierr.Say("The folder "+workspace+" was left as it is. If clade list doesn't show "+project+", clade create "+project+" --adopt takes it over."))
+		}
 		return ProjectResult{}, err
 	}
 	committed = true
@@ -281,6 +285,9 @@ func (s *Store) Fork(ctx context.Context, opts Options, source, project string, 
 	if err != nil {
 		return ProjectResult{}, err
 	}
+	if ctx, err = noReturn(ctx); err != nil {
+		return ProjectResult{}, err
+	}
 	workspace := s.WorkspacePath(project)
 	var parents []string
 	renamed, indexMoved, committed := false, false, false
@@ -316,6 +323,10 @@ func (s *Store) Fork(ctx context.Context, opts Options, source, project string, 
 	}
 	indexMoved = true
 	if err := s.Executor().UpdateRef(ctx, s.MainRef(project), newHead, "", "fork", opts.Actor.String()); err != nil {
+		if errors.Is(err, git.ErrRefStateUnknown) {
+			committed = true // nothing is undone
+			err = leftBehind(err, clierr.Say("The folder "+workspace+" was left as it is. If clade list doesn't show "+project+", remove the folder and fork again."))
+		}
 		return ProjectResult{}, err
 	}
 	committed = true

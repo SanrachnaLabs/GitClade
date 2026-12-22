@@ -172,7 +172,12 @@ func (e *Executor) refValue(ctx context.Context, ref string) (string, error) {
 }
 
 // UpdateRef always supplies an expected old value. Empty old means creation.
+// The outcome is as writeRefs describes; a ref that is elsewhere is HEAD_MOVED.
 func (e *Executor) UpdateRef(ctx context.Context, ref, new, old, op, actor string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	expected := old
 	if old == "" {
 		format, err := e.Run(ctx, []string{"rev-parse", "--show-object-format"}, RunOptions{ReadOnly: true})
 		if err != nil {
@@ -182,21 +187,15 @@ func (e *Executor) UpdateRef(ctx context.Context, ref, new, old, op, actor strin
 		if strings.TrimSpace(string(format)) == "sha256" {
 			length = 64
 		}
-		old = strings.Repeat("0", length)
+		expected = strings.Repeat("0", length)
 	}
-	// Reftable serializes only its brief tables.list update. Git's 100 ms
-	// default can expire under parallel commits to unrelated projects (with
-	// fsync enabled); let Git wait up to 30 s, still cancellable via ctx.
-	_, err := e.Run(ctx, []string{"update-ref", "-m", "clade " + op + " " + actor, ref, new, old}, RunOptions{
-		ConfigOverrides: []string{"reftable.lockTimeout=30000"},
-	})
+	current, err := e.writeRefs(ctx, []string{"update-ref", "-m", "clade " + op + " " + actor, ref, new, expected}, "",
+		[]refChange{{Ref: ref, Old: old, New: new}})
 	if err == nil {
 		return nil
 	}
 	// Classify CAS failures by the actual ref value rather than localized stderr.
-	out, lookupErr := e.Run(ctx, []string{"rev-parse", "--verify", "--quiet", ref}, RunOptions{ReadOnly: true, AllowedExitCodes: []int{1}})
-	current := strings.TrimSpace(string(out))
-	if lookupErr == nil && ((current == "" && strings.Trim(old, "0") != "") || (current != "" && current != old)) {
+	if current != nil && current[ref] != old {
 		return &clierr.Error{Code: clierr.HeadMoved, Message: "project head moved during " + op, Retryable: true, Hints: []clierr.Hint{clierr.Say("Review the current head with clade info, then retry.")}, Cause: err}
 	}
 	return Failure(err)

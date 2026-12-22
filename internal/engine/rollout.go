@@ -437,7 +437,8 @@ func (s *Store) Rollout(ctx context.Context, opts Options, template string, inpu
 		}()
 	}
 	wg.Wait()
-	if err := ctx.Err(); err != nil {
+	// An interrupt that came after every project was done changes nothing.
+	if err := ctx.Err(); err != nil && len(report.Results) < len(nodes) {
 		return report, err
 	}
 	record.finish()
@@ -530,7 +531,7 @@ func (s *Store) rolloutProject(ctx context.Context, opts Options, plan *rolloutP
 // rolloutFailure turns a project's error into a skip, or says the run was
 // interrupted.
 func (s *Store) rolloutFailure(ctx context.Context, plan *rolloutPlan, out RolloutProject, err error) (RolloutProject, bool) {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && !clierr.IsFinal(err) {
 		return out, false
 	}
 	e := clierr.From(err)

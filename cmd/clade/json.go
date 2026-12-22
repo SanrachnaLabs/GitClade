@@ -392,11 +392,12 @@ type restoreJSON struct {
 }
 
 type branchCreateJSON struct {
-	Schema    int    `json:"schema"`
-	Project   string `json:"project"`
-	Branch    string `json:"branch"`
-	Head      string `json:"head"`
-	Workspace string `json:"workspace"`
+	Schema    int      `json:"schema"`
+	Project   string   `json:"project"`
+	Branch    string   `json:"branch"`
+	Head      string   `json:"head"`
+	Workspace string   `json:"workspace"`
+	Notes     []string `json:"notes,omitempty"`
 }
 
 type branchDeleteJSON struct {

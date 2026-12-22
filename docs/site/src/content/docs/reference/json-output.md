@@ -101,7 +101,7 @@ Some codes add fields with the same facts as their detail lines:
 | `cat` | `path`, `size`, `offset`, `end`, `truncated`, `binary`, and unless a binary file was left out, `encoding` (`utf-8` or `base64`) and `content`. |
 | `ls` | Per entry: `path`, `type` (`blob`, `tree` or `commit`), `mode`, `sha`, `size`, `executable`. Then `next_cursor`. |
 | `restore` | `project`, `branch`, `target`, `outcome` (`already_at`, `restored` or `reset`), `dry_run`, `new_commit`, `head`, a change list, `merge_aborted`, `discarded_tree`, `recover`. |
-| `branch create` | `project`, `branch`, `head`, `workspace`. |
+| `branch create` | `project`, `branch`, `head`, `workspace`, `notes`. |
 | `branch list` | Per branch: `project` and a branch. |
 | `branch delete` | `project`, `branch`, `merged`, `ref`, `tombstone`, `trash`, `notes`. |
 | `merge` | `project`, `from`, `into`, `from_commit`, `outcome` (`up_to_date`, `fast_forward`, `merged` or `conflict`), `dry_run`, `previous`, `head`, a change list, and for a conflict `conflicts`: `[{path, kind, message}]` and `workspace`. |

@@ -136,12 +136,25 @@ func (s *Store) Restore(ctx context.Context, opts Options, project string, input
 	}
 	result.AlreadyAt = !missing && !result.NewCommit && len(result.Summary.Changes) == 0 && merge == nil
 	if !missing && !result.AlreadyAt {
-		if err := s.checkIgnoredObstructions(ctx, project, branch, tree, targetTree, "restore"); err != nil {
+		if err := s.checkIgnoredObstructions(ctx, s.Executor(), project, branch, tree, targetTree, "restore"); err != nil {
 			return RestoreResult{}, err
 		}
 	}
 	if input.DryRun || result.AlreadyAt {
 		return result, nil
+	}
+	if message == "" {
+		message = "Restore to " + target[:12]
+	}
+	// Written first: it changes nothing anyone sees until the ref points at it.
+	var newHead string
+	if result.NewCommit {
+		if newHead, err = s.writeCommit(ctx, opts, commitInput{Tree: targetTree, Parent: head, Message: message, Op: "restore", Branch: branch, RestoredFrom: target}); err != nil {
+			return RestoreResult{}, err
+		}
+	}
+	if ctx, err = noReturn(ctx); err != nil {
+		return RestoreResult{}, err
 	}
 	// Delete the merge state before touching files: an interrupted restore
 	// then leaves a plain dirty workspace, never a half-aborted merge.
@@ -149,9 +162,6 @@ func (s *Store) Restore(ctx context.Context, opts Options, project string, input
 		if err := s.removeMergeState(project, branch); err != nil {
 			return RestoreResult{}, err
 		}
-	}
-	if message == "" {
-		message = "Restore to " + target[:12]
 	}
 	workspace, index := s.BranchWorkspace(project, branch), s.BranchIndexPath(project, branch)
 	if missing {
@@ -176,10 +186,6 @@ func (s *Store) Restore(ctx context.Context, opts Options, project string, input
 		return RestoreResult{}, restoreRecovery(project, branch, git.Failure(err))
 	}
 	if result.NewCommit {
-		newHead, err := s.writeCommit(ctx, opts, commitInput{Tree: targetTree, Parent: head, Message: message, Op: "restore", Branch: branch, RestoredFrom: target})
-		if err != nil {
-			return RestoreResult{}, restoreRecovery(project, branch, err)
-		}
 		if err := s.Executor().UpdateRef(ctx, s.BranchRef(project, branch), newHead, head, "restore", opts.Actor.String()); err != nil {
 			return RestoreResult{}, restoreRecovery(project, branch, err)
 		}
@@ -222,5 +228,6 @@ func dirtyWorkspace(project, branch, revision string, summary ChangeSummary) *cl
 func restoreRecovery(project, branch string, err error) error {
 	result := *clierr.From(err)
 	result.Hints = append(append([]clierr.Hint(nil), result.Hints...), branchCommand("", "restore", project, branch, "--rev", "HEAD", "--discard"))
+	result.Final = true
 	return &result
 }

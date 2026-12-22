@@ -305,7 +305,7 @@ dry run: restore apps/sales-dash to ac66bd64d50f would make a new commit
 
 - Uncommitted changes fail with `DIRTY_WORKSPACE` unless `--discard`. Discarded work stays recoverable for at least two weeks.
 - `--rev HEAD --discard` drops uncommitted changes with **no new commit** (`workspace reset to HEAD (no new commit)`), aborts a merge in progress, or recreates a missing workspace.
-- If a workspace update is interrupted, the ref is unchanged. Recover with `restore --rev HEAD --discard`.
+- An interrupt stops `restore` before it changes anything, or it finishes. If the command is killed or fails in the middle of the workspace update, the ref is unchanged. Recover with `restore --rev HEAD --discard`.
 - Ignored files are untouched. A file the target adds on top of an ignored file is `IGNORED_FILES_IN_THE_WAY`.
 
 Errors: `DIRTY_WORKSPACE`, `HEAD_MOVED`, `IGNORED_FILES_IN_THE_WAY`, `WORKSPACE_MISSING`, `REVISION_NOT_FOUND`, `ACTOR_REQUIRED`.

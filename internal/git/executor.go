@@ -38,7 +38,9 @@ type Config struct {
 	Alternates []string
 	// Env is extra KEY=VALUE entries for the process, set by trusted code only:
 	// the settings the remote helper's git processes need to reach a server
-	// (CLADE_TOKEN, CLADE_CA_FILE, proxy variables). No other code sets it.
+	// (CLADE_TOKEN, CLADE_CA_FILE, proxy variables), and
+	// GIT_NO_REPLACE_OBJECTS for reading a clone a push comes from. No other
+	// code sets it.
 	Env []string
 }
 

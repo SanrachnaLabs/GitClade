@@ -31,7 +31,9 @@ head: d9b2a676f116f1d920f4777854dfba92c31ac94b
 workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
 ```
 
-Edit files in the printed workspace, then commit with `-b`. Errors: `INVALID_BRANCH_NAME`, `BRANCH_EXISTS` (also for `main`), `BRANCH_NAME_CONFLICT`, `REVISION_NOT_FOUND`, `PROJECT_NOT_FOUND`.
+Edit files in the printed workspace, then commit with `-b`.
+
+If a folder with files but no branch is already where the workspace goes (left by an interrupted command, or made by hand), it is moved to `.store/trash/`, where it is kept for 7 days, and a note gives its path. `undelete` does the same. Errors: `INVALID_BRANCH_NAME`, `BRANCH_EXISTS` (also for `main`), `BRANCH_NAME_CONFLICT`, `REVISION_NOT_FOUND`, `PROJECT_NOT_FOUND`.
 
 
 ## `clade branch list`

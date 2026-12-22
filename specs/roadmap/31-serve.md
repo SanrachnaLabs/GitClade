@@ -121,7 +121,7 @@ edits:
 |---|---|
 | `GET /v1/projects/<project>/refs` | Branch list, as the helper's `list`. Upstream: `?upstream=1`. |
 | `POST /v1/projects/<project>/fetch` | Body: wants and haves. Response: a pack from `pack-objects --revs`, containing **only** objects reachable from the wants. Every want must be reachable from this project's refs or its upstream branch: this is where isolation is enforced. |
-| `POST /v1/projects/<project>/push` | Body: ref updates (old, new, name) plus a pack. The server indexes the pack into a **quarantine** directory, runs every spec 30 check, and only then moves the objects into the store and applies the ref updates. A refused push leaves no objects behind. |
+| `POST /v1/projects/<project>/push` | Body: ref updates (old, new, name) plus a pack. The server indexes the pack into a **quarantine** directory, runs every spec 30 check, and only then, under each ref's locks and after its last check, moves the objects into the store and applies the ref update. A refused push leaves no objects behind; a crash or an I/O error may. |
 
 Fetching pays for objects once: a remote clone has no alternates, so its
 first clone downloads the project's full history (including the template's).

@@ -23,9 +23,12 @@ func runBranchCreate(ctx context.Context, inv invocation) error {
 		return err
 	}
 	if inv.output.json {
-		return inv.output.JSON(branchCreateJSON{Schema: schemaVersion, Project: result.Project, Branch: result.Branch, Head: result.Head, Workspace: result.Workspace})
+		return inv.output.JSON(branchCreateJSON{Schema: schemaVersion, Project: result.Project, Branch: result.Branch, Head: result.Head, Workspace: result.Workspace, Notes: result.Notes})
 	}
 	inv.output.Result("created branch %s of %s at %s\nhead: %s\nworkspace: %s\n", result.Branch, result.Project, shortSHA(result.Head), result.Head, result.Workspace)
+	for _, note := range result.Notes {
+		inv.output.Note("%s", note)
+	}
 	return nil
 }
 

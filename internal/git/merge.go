@@ -131,9 +131,8 @@ func rank(kind string) int {
 // deleted meanwhile, and main may move freely.
 func (e *Executor) CreateBranchRef(ctx context.Context, ref, head, actor string) error {
 	input := "create " + ref + "\x00" + head + "\x00"
-	_, err := e.Run(ctx, []string{"update-ref", "-m", "clade branch-create " + actor, "--stdin", "-z"}, RunOptions{
-		Stdin: strings.NewReader(input), ConfigOverrides: []string{"reftable.lockTimeout=30000"},
-	})
+	_, err := e.writeRefs(ctx, []string{"update-ref", "-m", "clade branch-create " + actor, "--stdin", "-z"}, input,
+		[]refChange{{Ref: ref, New: head}})
 	return Failure(err)
 }
 

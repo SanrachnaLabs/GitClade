@@ -109,6 +109,9 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 		deletions = append(deletions, git.RefDeletion{Ref: s.BranchRef(project, branch.Name), Deleted: deleted.Ref, Tombstone: tombstone, Head: branch.Head})
 		missing = append(missing, isMissing)
 	}
+	if ctx, err = noReturn(ctx); err != nil {
+		return DeleteResult{}, err
+	}
 	container := filepath.Join(s.Root, ".store", "trash", strings.ReplaceAll(project, "/", "%2F")+"-"+stamp)
 	// Mkdir is exclusive: never replace an earlier deletion's workspace.
 	if err := os.Mkdir(container, 0755); err != nil {
@@ -120,9 +123,7 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 		for i := len(moved) - 1; i >= 0; i-- {
 			b := result.Branches[moved[i]]
 			if rollbackErr := os.Rename(b.Trash, s.BranchWorkspace(project, b.Branch)); rollbackErr != nil {
-				wrapped := *clierr.From(failure)
-				wrapped.Hints = append(append([]clierr.Hint(nil), wrapped.Hints...), clierr.Say("Move "+b.Trash+" back to "+s.BranchWorkspace(project, b.Branch)+" to recover the workspace."))
-				failure = &wrapped
+				failure = leftBehind(failure, clierr.Say("Move "+b.Trash+" back to "+s.BranchWorkspace(project, b.Branch)+" to recover the workspace."))
 			}
 		}
 		return failure
@@ -143,6 +144,13 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 		s.beforeDeleteRefs()
 	}
 	if err := s.Executor().DeleteRefs(ctx, deletions, opts.Actor.String()); err != nil {
+		if errors.Is(err, git.ErrRefStateUnknown) {
+			for _, i := range moved {
+				b := result.Branches[i]
+				err = leftBehind(err, clierr.Say("If clade list still shows "+project+", move "+b.Trash+" back to "+s.BranchWorkspace(project, b.Branch)+"."))
+			}
+			return DeleteResult{}, err
+		}
 		return DeleteResult{}, rollback(err)
 	}
 	main := result.Branches[0]

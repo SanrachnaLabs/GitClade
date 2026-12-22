@@ -183,7 +183,8 @@ fetch of a commit that isn't this project's is `INVALID_ARGUMENT` whether or not
 `CROSS_PROJECT_HISTORY` has a second reason through a server: a pushed pack that doesn't
 carry every object the new commits need that the project doesn't already have (a
 delta against, or a tree pointing at, an object only in the store). The error names one
-such object, as the client wrote it, and the push leaves nothing in the store. An object
+such object, as the client wrote it, and the push leaves nothing in the store (no refused
+push does, 02 "Applying a push"; only a crash or an I/O error may leave objects). An object
 that another project has and one that nobody has give the identical error: the answer
 never says which. The fix is a
 pack that stands alone, which the helper always sends. A remote that can't be reached is
@@ -206,7 +207,7 @@ name is `INVALID_BRANCH_NAME`. Both checks happen before any process starts.
 | Code | Retry | When | Hint |
 |---|---|---|---|
 | `LOCKED` | **yes** | A lock wasn't acquired within `--lock-timeout` | "Another clade command is running on `<project>@<branch>`. Retry in a few seconds." |
-| `INTERRUPTED` | **yes** (exit 130) | Interrupted by `SIGINT` or `SIGTERM` | "Interrupted before completing. Nothing was committed." |
+| `INTERRUPTED` | **yes** (exit 130) | Interrupted by `SIGINT` or `SIGTERM` before the point of no return (04 §6); a later interrupt lets the write finish | "Interrupted before completing. Nothing was committed." |
 
 ### Store and environment
 
@@ -222,7 +223,12 @@ name is `INVALID_BRANCH_NAME`. Both checks happen before any process starts.
 
 ## Atomicity guarantee for errors
 
-If any write command fails, **every ref is unchanged**. Workspaces are also
-unchanged, except for one documented case: an interrupted workspace update in
-`restore` or `merge`. The recovery for that is `restore --rev HEAD --discard`.
-Callers never have to check whether a failed commit "half happened".
+If any write command fails, **every ref is unchanged**, and so are workspaces.
+An interrupt never leaves a write half done (04 §6). Callers never have to
+check whether a failed commit "half happened". Two failures are different, and
+their error says so:
+
+- git or the disk fails in the middle of a workspace update (`restore`,
+  `merge`, `update`, a push). The recovery is `restore --rev HEAD --discard`.
+- A ref update fails and the refs can't be read back, so it may or may not
+  have happened. Nothing is undone or deleted; run `clade verify`.

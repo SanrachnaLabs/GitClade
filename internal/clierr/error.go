@@ -118,6 +118,9 @@ type Error struct {
 	Data      map[string]any
 	Retryable bool
 	Cause     error
+	// Final marks an error that says what was left behind: it is the answer
+	// even when the command was also interrupted.
+	Final bool
 }
 
 // Hint is one next step. Text is the line printed after "hint: ". Argv, when
@@ -193,6 +196,19 @@ func Usage(message string) error {
 func IsUsage(err error) bool {
 	var usage *UsageError
 	return errors.As(err, &usage)
+}
+
+// Final marks err as one that says what was left behind (Error.Final).
+func Final(err error) error {
+	result := *From(err)
+	result.Final = true
+	return &result
+}
+
+// IsFinal reports whether err must be shown even after an interrupt.
+func IsFinal(err error) bool {
+	var result *Error
+	return errors.As(err, &result) && result.Final
 }
 
 // From hides unexpected implementation errors and raw subprocess diagnostics.
