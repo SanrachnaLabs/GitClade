@@ -77,7 +77,8 @@ type ReceiveResult struct {
 func (r ReceiveResult) Changed() bool { return !r.DryRun && r.Outcome != ReceiveUpToDate }
 
 // Receive applies one pushed ref: ref rules, then the checks of every new
-// commit, then the objects, then the branch under clade's own locks.
+// commit, then, under clade's own locks, the checks of the branch, the objects
+// and the branch. A refused push so copies nothing into the store.
 func (s *Store) Receive(ctx context.Context, opts Options, req ReceiveRequest) (ReceiveResult, error) {
 	if err := validate.ProjectID(req.Project); err != nil {
 		return ReceiveResult{}, err
@@ -159,7 +160,9 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 	if req.Quarantine != nil {
 		clone = req.Quarantine.Overlay(s.storeConfig())
 	} else {
-		clone = git.New(git.Config{Root: s.Root, GitDir: req.CloneGitDir})
+		// The checks must read what will be copied: pack-objects ignores the
+		// clone's replace refs.
+		clone = git.New(git.Config{Root: s.Root, GitDir: req.CloneGitDir, Env: []string{"GIT_NO_REPLACE_OBJECTS=1"}})
 	}
 	refs, err := s.Executor().ProjectBranches(ctx, project)
 	if err != nil {
@@ -221,26 +224,32 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 	if req.DryRun {
 		return result, nil
 	}
-	if result.Commits > 0 {
-		copied, err := git.CopyObjects(ctx, clone, s.Executor(), tip, check.Exclude)
-		if err != nil {
-			return ReceiveResult{}, err
+	// Run under the branch's locks, after the last check that can refuse the
+	// push.
+	copyObjects := func(ctx context.Context) error {
+		if result.Commits > 0 {
+			copied, err := git.CopyObjects(ctx, clone, s.Executor(), tip, check.Exclude)
+			if err != nil {
+				return err
+			}
+			result.Objects, result.Packed = copied.Objects, copied.Packed
+			// The branch must never point at a history with a hole in it.
+			if err := s.Executor().RevListObjects(ctx, tip, check.Exclude); err != nil {
+				return err
+			}
 		}
-		result.Objects, result.Packed = copied.Objects, copied.Packed
-		// The branch must never point at a history with a hole in it.
-		if err := s.Executor().RevListObjects(ctx, tip, check.Exclude); err != nil {
-			return ReceiveResult{}, err
+		if s.afterReceiveObjects != nil {
+			return s.afterReceiveObjects()
 		}
-	}
-	if s.afterReceiveObjects != nil {
-		if err := s.afterReceiveObjects(); err != nil {
-			return ReceiveResult{}, err
-		}
+		return nil
 	}
 	if old == "" {
 		created, err := s.createBranch(ctx, opts, project, branch, branchStart{
 			Label: "push",
 			Resolve: func(ctx context.Context, _ git.Heads) (string, error) {
+				if err := copyObjects(ctx); err != nil {
+					return "", err
+				}
 				if ok, err := s.Executor().HasCommit(ctx, tip); err != nil || !ok {
 					if err == nil {
 						err = &clierr.Error{Code: clierr.Internal, Message: "pushed commit " + tip + " is not in the store"}
@@ -259,7 +268,7 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 		result.Notes = created.Notes
 		return result, nil
 	}
-	if err := s.advanceBranch(ctx, opts, project, branch, old, tip); err != nil {
+	if err := s.advanceBranch(ctx, opts, project, branch, old, tip, clone, copyObjects); err != nil {
 		return ReceiveResult{}, err
 	}
 	return result, nil
@@ -267,10 +276,11 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 
 // advanceBranch moves a branch from old to its descendant tip: the order of a
 // fast-forward merge (04 §6). Under the locks, the head is checked again, the
-// workspace must be clean and free of ignored files in the way, then the
+// workspace must be clean and free of ignored files in the way (read through
+// pushed, as tip isn't in the store yet), then copyObjects brings tip in, the
 // workspace is brought from old to tip, and the ref is compare-and-swapped,
 // last. A failed swap puts the workspace back (switchAndMove).
-func (s *Store) advanceBranch(ctx context.Context, opts Options, project, branch, old, tip string) error {
+func (s *Store) advanceBranch(ctx context.Context, opts Options, project, branch, old, tip string, pushed *git.Executor, copyObjects func(context.Context) error) error {
 	locks, err := s.workspaceLocks(ctx, opts, project, branch)
 	if err != nil {
 		return err
@@ -314,7 +324,10 @@ func (s *Store) advanceBranch(ctx context.Context, opts Options, project, branch
 		failure.Message += "; a push never mixes with uncommitted work"
 		return failure
 	}
-	if err := s.checkIgnoredObstructions(ctx, project, branch, head, tip, opReceive); err != nil {
+	if err := s.checkIgnoredObstructions(ctx, pushed, project, branch, head, tip, opReceive); err != nil {
+		return err
+	}
+	if err := copyObjects(ctx); err != nil {
 		return err
 	}
 	if ctx, err = noReturn(ctx); err != nil {

@@ -462,17 +462,17 @@ project's own refs or upstream, with no delta against anything it leaves out). T
    no count, and nothing below it (a foreign tree's contents) is read or shown. A ref's
    tip or `old` that is not a full object name is `INVALID_ARGUMENT`.
 3. Only then runs every check of "Applying a push" above for that ref, unchanged
-   (the same code, with the same errors in the same order), and installs the ref's
-   objects into the store with the same loose-or-pack rule (`transfer.unpackLimit`).
-   The quarantine is an overlay on the store while this runs, so a refused ref has
-   written nothing: of a push of several refs, only the accepted refs' objects reach
-   the store.
-4. Applies the ref (steps 2–6 of "Objects are copied, then the branch is updated"),
-   with the token's actor.
+   (the same code, with the same errors in the same order), with the quarantine as
+   an overlay on the store.
+4. Applies the ref (the steps of "The branch is checked, then the objects are
+   copied, then it is updated"), with the token's actor. The ref's objects reach
+   the store in step 5, after its last check, with the same loose-or-pack rule
+   (`transfer.unpackLimit`). So a refused ref has written nothing: of a push of
+   several refs, only the accepted refs' objects reach the store.
 
 The quarantine folder is removed in every case, even after a panic; a kill leaves a
 folder in `.store/tmp` that `maintain` removes once it is a day old. A refused push
-leaves **no** object in the store. A body over `--max-body` is `PAYLOAD_TOO_LARGE`
+leaves **no** object in the store (a crash or an I/O error may). A body over `--max-body` is `PAYLOAD_TOO_LARGE`
 (413), cut while reading. A malformed header, URL or JSON is `INVALID_ARGUMENT`;
 ref names are validated exactly as for a local push (`REF_NOT_ALLOWED`,
 `INVALID_BRANCH_NAME`). The project's pushes with `old` that no longer matches are
@@ -1011,24 +1011,30 @@ or `git reset --soft origin/<branch> && git rm --cached --ignore-unmatch -- <pat
 unpushed local history is the agent's business; the store only receives clean
 commits. A push brings at most 50 000 new commits.
 
-**Objects are copied, then the branch is updated.**
+**The branch is checked, then the objects are copied, then it is updated.**
 
-1. In the clone `git pack-objects --revs --stdout --thin` with `X` and `^<every
+1. Project lock shared and branch lock exclusive (04 §2); for a new branch,
+   the locks of `branch create`. They are held to the end.
+2. The expected old value is checked again (`HEAD_MOVED`); for a new branch,
+   that the name is still free (`HEAD_MOVED` when the branch now exists,
+   `BRANCH_NAME_CONFLICT`).
+3. The branch workspace must be there (`WORKSPACE_MISSING`) and clean against
+   the old head (`DIRTY_WORKSPACE`) with no merge in progress
+   (`MERGE_IN_PROGRESS`): someone's unsaved work in the clade CLI always wins,
+   and is never touched.
+4. `IGNORED_FILES_IN_THE_WAY` against the new tree (01 §8), read through the
+   clone or the quarantine: the store doesn't have it yet.
+5. In the clone `git pack-objects --revs --stdout --thin` with `X` and `^<every
    head and the upstream head>`. The pack's header says how many objects it has,
    and that decides, as in git's own `receive-pack` (`transfer.unpackLimit`, 100):
    **fewer than 100 objects** are written as loose objects by `git unpack-objects
    --strict` in the store, so many small pushes add no packs; **100 or more** are
    piped into `git index-pack --stdin --fix-thin --strict` and kept as one new
    pack. Both complete a thin pack from the store's own objects. Then a check
-   that `X` is complete in the store. Objects first is always safe: unreferenced
-   objects are protected for 2 weeks (04 §5).
-2. Project lock shared and branch lock exclusive (04 §2); for a new branch,
-   the locks of `branch create`.
-3. The expected old value is checked again (`HEAD_MOVED`).
-4. The branch workspace must be clean against the old head (`DIRTY_WORKSPACE`)
-   with no merge in progress (`MERGE_IN_PROGRESS`): someone's unsaved work in
-   the clade CLI always wins, and is never touched.
-5. `IGNORED_FILES_IN_THE_WAY` against the new tree (01 §8).
+   that `X` is complete in the store. Every check that can refuse the push is
+   before this, so **a refused push leaves no object in the store**. A crash or
+   an I/O error after this step may leave unreferenced objects, which are
+   protected for 2 weeks (04 §5).
 6. The workspace goes from old to new tree (`read-tree -m -u`), then the ref
    is compare-and-swapped, with reflog message `clade push <actor>`. If the swap
    fails the workspace is put back. A new branch is created exactly as `branch
@@ -1036,8 +1042,8 @@ commits. A push brings at most 50 000 new commits.
    as `branch delete`.
 
 This is the order of a fast-forward `merge` (04 §6), with the same recovery
-(`restore --rev HEAD --discard`). A kill after step 1 leaves unreferenced
-objects only; a retry is an ordinary push.
+(`restore --rev HEAD --discard`). A kill between step 5 and the workspace
+update leaves unreferenced objects only; a retry is an ordinary push.
 
 **Automatic maintenance.** When the helper has finished its session, and a push
 moved at least one ref (a dry run or an up-to-date push doesn't count), it runs

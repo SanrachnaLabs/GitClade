@@ -205,20 +205,21 @@ before pushing (for example
 older commits). Rewriting unpushed local history is the agent's business;
 the store only ever receives clean commits.
 
-### 3. Objects are copied, then the branch is updated
+### 3. The branch is checked, the objects are copied, the branch is updated
 
-1. Copy the new objects into the store: in the clone,
-   `git pack-objects --revs --stdout` with `X` and `^<every listed ref>`,
-   piped to `git unpack-objects` (under 100 objects) or
-   `git index-pack --stdin --fix-thin` (100 or more) in the store. Objects first
-   is always safe: unreferenced objects are protected for 2 weeks (04 §5).
-2. Take the project lock shared and the branch lock exclusive (04 §2).
-3. Check the expected old value again under the lock (`HEAD_MOVED`).
-4. The branch workspace must be clean against the old head
+1. Take the project lock shared and the branch lock exclusive (04 §2).
+2. Check the expected old value again under the lock (`HEAD_MOVED`).
+3. The branch workspace must be clean against the old head
    (`DIRTY_WORKSPACE`) with no merge in progress (`MERGE_IN_PROGRESS`).
    Someone may be using the `clade` CLI on the same branch; their unsaved
    work always wins.
-5. `IGNORED_FILES_IN_THE_WAY` check against the new tree (01 §8).
+4. `IGNORED_FILES_IN_THE_WAY` check against the new tree (01 §8).
+5. Copy the new objects into the store: in the clone,
+   `git pack-objects --revs --stdout` with `X` and `^<every listed ref>`,
+   piped to `git unpack-objects` (under 100 objects) or
+   `git index-pack --stdin --fix-thin` (100 or more) in the store. A refused
+   push copies nothing. A crash or an I/O error after the copy may leave
+   unreferenced objects, which are protected for 2 weeks (04 §5).
 6. Update the workspace from old to new tree (`read-tree -m -u`), then
    compare-and-swap (CAS) the ref, with reflog message
    `clade push <actor>`. On a CAS failure, put the workspace back. For a new

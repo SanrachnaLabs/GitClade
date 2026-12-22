@@ -645,7 +645,7 @@ func (s *Store) settleUpdate(ctx context.Context, project string, specs []pathSp
 		if settled, err = s.editTree(ctx, tree, edits); err != nil {
 			return MergeResult{}, err
 		}
-		if err := s.checkIgnoredObstructions(ctx, project, into, tree, settled, opUpdate); err != nil {
+		if err := s.checkIgnoredObstructions(ctx, s.Executor(), project, into, tree, settled, opUpdate); err != nil {
 			return MergeResult{}, err
 		}
 	}

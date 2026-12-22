@@ -136,7 +136,7 @@ func (s *Store) Restore(ctx context.Context, opts Options, project string, input
 	}
 	result.AlreadyAt = !missing && !result.NewCommit && len(result.Summary.Changes) == 0 && merge == nil
 	if !missing && !result.AlreadyAt {
-		if err := s.checkIgnoredObstructions(ctx, project, branch, tree, targetTree, "restore"); err != nil {
+		if err := s.checkIgnoredObstructions(ctx, s.Executor(), project, branch, tree, targetTree, "restore"); err != nil {
 			return RestoreResult{}, err
 		}
 	}

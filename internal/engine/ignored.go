@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
 const maxObstructionDetails = 20
@@ -20,9 +21,10 @@ const maxObstructionDetails = 20
 // file. Ignored files are never touched (01 §8), but read-tree --reset -u
 // overwrites them silently. A path new in target that already exists on disk
 // can only be ignored: the workspace was staged as current, so every
-// non-ignored file is in it.
-func (s *Store) checkIgnoredObstructions(ctx context.Context, project, branch, current, target, operation string) error {
-	added, err := s.Executor().AddedPaths(ctx, current, target)
+// non-ignored file is in it. trees reads both trees: a pushed one isn't in the
+// store yet.
+func (s *Store) checkIgnoredObstructions(ctx context.Context, trees *git.Executor, project, branch, current, target, operation string) error {
+	added, err := trees.AddedPaths(ctx, current, target)
 	if err != nil || len(added) == 0 {
 		return err
 	}
@@ -32,7 +34,7 @@ func (s *Store) checkIgnoredObstructions(ctx context.Context, project, branch, c
 		if tracked != nil {
 			return tracked, nil
 		}
-		entries, err := s.Executor().TreeEntries(ctx, current, "", true)
+		entries, err := trees.TreeEntries(ctx, current, "", true)
 		if err != nil {
 			return nil, err
 		}

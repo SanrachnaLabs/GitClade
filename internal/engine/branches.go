@@ -651,7 +651,7 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 		if result.Summary, err = s.CompareTrees(ctx, intoHead, fromHead); err != nil {
 			return MergeResult{}, err
 		}
-		if err := s.checkIgnoredObstructions(ctx, project, into, intoHead, fromHead, op); err != nil {
+		if err := s.checkIgnoredObstructions(ctx, s.Executor(), project, into, intoHead, fromHead, op); err != nil {
 			return MergeResult{}, err
 		}
 		if run.DryRun {
@@ -691,7 +691,7 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 	if result.Summary, err = s.CompareTrees(ctx, intoHead, merged.Tree); err != nil {
 		return MergeResult{}, err
 	}
-	if err := s.checkIgnoredObstructions(ctx, project, into, intoHead, merged.Tree, op); err != nil {
+	if err := s.checkIgnoredObstructions(ctx, s.Executor(), project, into, intoHead, merged.Tree, op); err != nil {
 		return MergeResult{}, err
 	}
 	if !merged.Clean {

@@ -183,7 +183,8 @@ fetch of a commit that isn't this project's is `INVALID_ARGUMENT` whether or not
 `CROSS_PROJECT_HISTORY` has a second reason through a server: a pushed pack that doesn't
 carry every object the new commits need that the project doesn't already have (a
 delta against, or a tree pointing at, an object only in the store). The error names one
-such object, as the client wrote it, and the push leaves nothing in the store. An object
+such object, as the client wrote it, and the push leaves nothing in the store (no refused
+push does, 02 "Applying a push"; only a crash or an I/O error may leave objects). An object
 that another project has and one that nobody has give the identical error: the answer
 never says which. The fix is a
 pack that stands alone, which the helper always sends. A remote that can't be reached is
