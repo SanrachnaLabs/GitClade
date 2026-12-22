@@ -31,7 +31,7 @@ hint: Retry with --expected-head d3eb0d5100a90e6fcaf4010f14e6da22e9c4205c.
 - The exit code is **3** for retryable codes, **130** for `INTERRUPTED`, **2** for usage errors, and **1** for everything else. See [exit codes](/reference/exit-codes/).
 - Raw git stderr is never printed, except under `GIT_FAILED` and the three remote codes of `clade push`, where it is shown as detail lines, cut to 2 KiB, with any token removed.
 - **A merge or update that hits conflicts is not an error.** It exits 4 and prints the conflicts to stdout. With `--json`, stderr gets a `MERGE_CONFLICT` object.
-- **If any write fails, every ref is unchanged.** Workspaces too, except for one documented case: an interrupted workspace update in `restore`, `merge` or `update`. Recover with `clade restore <project> -b <branch> --rev HEAD --discard`.
+- **If any write fails, every ref is unchanged**, and so are workspaces. An interrupt never leaves a write half done: it stops before anything changes, or the command finishes. If git or the disk fails in the middle of a workspace update, recover with `clade restore <project> -b <branch> --rev HEAD --discard`. If a ref update fails and clade can't read the refs back, it undoes nothing and says to run `clade verify`.
 
 In the tables, **Retry** means exit code 3 (the same command may succeed later).
 

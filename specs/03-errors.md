@@ -206,7 +206,7 @@ name is `INVALID_BRANCH_NAME`. Both checks happen before any process starts.
 | Code | Retry | When | Hint |
 |---|---|---|---|
 | `LOCKED` | **yes** | A lock wasn't acquired within `--lock-timeout` | "Another clade command is running on `<project>@<branch>`. Retry in a few seconds." |
-| `INTERRUPTED` | **yes** (exit 130) | Interrupted by `SIGINT` or `SIGTERM` | "Interrupted before completing. Nothing was committed." |
+| `INTERRUPTED` | **yes** (exit 130) | Interrupted by `SIGINT` or `SIGTERM` before the point of no return (04 §6); a later interrupt lets the write finish | "Interrupted before completing. Nothing was committed." |
 
 ### Store and environment
 
@@ -222,7 +222,12 @@ name is `INVALID_BRANCH_NAME`. Both checks happen before any process starts.
 
 ## Atomicity guarantee for errors
 
-If any write command fails, **every ref is unchanged**. Workspaces are also
-unchanged, except for one documented case: an interrupted workspace update in
-`restore` or `merge`. The recovery for that is `restore --rev HEAD --discard`.
-Callers never have to check whether a failed commit "half happened".
+If any write command fails, **every ref is unchanged**, and so are workspaces.
+An interrupt never leaves a write half done (04 §6). Callers never have to
+check whether a failed commit "half happened". Two failures are different, and
+their error says so:
+
+- git or the disk fails in the middle of a workspace update (`restore`,
+  `merge`, `update`, a push). The recovery is `restore --rev HEAD --discard`.
+- A ref update fails and the refs can't be read back, so it may or may not
+  have happened. Nothing is undone or deleted; run `clade verify`.

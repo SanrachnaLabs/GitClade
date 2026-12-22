@@ -266,7 +266,7 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 // fast-forward merge (04 §6). Under the locks, the head is checked again, the
 // workspace must be clean and free of ignored files in the way, then the
 // workspace is brought from old to tip, and the ref is compare-and-swapped,
-// last. A failed swap puts the workspace back.
+// last. A failed swap puts the workspace back (switchAndMove).
 func (s *Store) advanceBranch(ctx context.Context, opts Options, project, branch, old, tip string) error {
 	locks, err := s.workspaceLocks(ctx, opts, project, branch)
 	if err != nil {
@@ -314,28 +314,22 @@ func (s *Store) advanceBranch(ctx context.Context, opts Options, project, branch
 	if err := s.checkIgnoredObstructions(ctx, project, branch, head, tip, opReceive); err != nil {
 		return err
 	}
-	executor := s.BranchExecutor(project, branch)
-	if _, err := executor.Run(ctx, []string{"read-tree", "-m", "-u", head, tip}, git.RunOptions{}); err != nil {
-		return restoreRecovery(project, branch, git.Failure(err))
+	if ctx, err = noReturn(ctx); err != nil {
+		return err
 	}
-	updateErr := error(nil)
-	if s.beforeReceiveRef != nil {
-		updateErr = s.beforeReceiveRef()
-	}
-	if updateErr == nil {
-		updateErr = s.Executor().UpdateRef(ctx, s.BranchRef(project, branch), tip, head, opReceive, opts.Actor.String())
-	}
-	if updateErr == nil {
-		return nil
-	}
-	// The ref did not move: the workspace goes back to where it was.
-	if _, err := executor.Run(ctx, []string{"read-tree", "-m", "-u", tip, head}, git.RunOptions{}); err != nil {
-		return restoreRecovery(project, branch, updateErr)
-	}
-	if clierr.From(updateErr).Code == clierr.HeadMoved {
+	err = s.switchAndMove(ctx, project, branch, head, tip, []string{"read-tree", "-m", "-u", head, tip}, func() error {
+		if s.beforeReceiveRef != nil {
+			if err := s.beforeReceiveRef(); err != nil {
+				return err
+			}
+		}
+		return s.Executor().UpdateRef(ctx, s.BranchRef(project, branch), tip, head, opReceive, opts.Actor.String())
+	})
+	// The ref is elsewhere and the workspace is back where it was.
+	if err != nil && !clierr.IsFinal(err) && clierr.From(err).Code == clierr.HeadMoved {
 		return pushHeadMoved(project, branch, old, "")
 	}
-	return updateErr
+	return err
 }
 
 // pushHeadMoved is HEAD_MOVED for a push: the branch isn't where the client

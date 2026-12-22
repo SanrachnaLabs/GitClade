@@ -249,8 +249,9 @@ func (a *app) run(ctx context.Context, args []string) int {
 	}
 	err = cmd.handler(ctx, invocation{options: options, store: store, args: positional, flags: cmd.values, output: a.output, getenv: a.getenv, helperDir: a.helperDir})
 	failCtx := ctx
-	if cmd.name == "serve" && err == nil {
-		// SIGTERM is how a server is stopped: finishing in time is a success.
+	if err == nil && (cmd.write || cmd.name == "serve") {
+		// The command finished: an interrupt that came too late to stop a
+		// write, or the SIGTERM that stops a server, is not a failure.
 		failCtx = context.Background()
 	}
 	code := a.fail(failCtx, err, cmd)
@@ -265,7 +266,7 @@ func (a *app) run(ctx context.Context, args []string) int {
 }
 
 func (a *app) fail(ctx context.Context, err error, cmd *command) int {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && !clierr.IsFinal(err) {
 		err = ctx.Err()
 	}
 	if err == nil {

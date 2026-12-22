@@ -512,9 +512,11 @@ check:
 - The documented recovery command brings the project back to clean.
 - A leftover `.index.lock` doesn't block the next command.
 
-Cover every row of the table in 04 §6. Also cover `SIGINT` during each write:
-the command exits `INTERRUPTED`, every ref is unchanged, and no lock is left
-held.
+Cover every row of the table in 04 §6. Also cover interrupts during each write,
+at every git command it runs: either nothing changed (`INTERRUPTED`) or
+everything happened and the command says so, and no lock is left held. Cover a
+ref update that git reports as failed after it moved, one it refuses, and one
+whose refs can't be read back.
 
 ### Git-native view (clone and the `clade::` remote, roadmap 30)
 

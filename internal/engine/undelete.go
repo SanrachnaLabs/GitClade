@@ -276,6 +276,9 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 
 	// Install the workspaces, undoing every move if anything fails before the
 	// ref transaction commits.
+	if ctx, err = noReturn(ctx); err != nil {
+		return UndeleteResult{}, err
+	}
 	var undo []func()
 	committed := false
 	defer func() {
@@ -355,6 +358,10 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 		s.beforeUndeleteRefs()
 	}
 	if err := s.Executor().RestoreRefs(ctx, restores, opts.Actor.String()); err != nil {
+		if errors.Is(err, git.ErrRefStateUnknown) {
+			committed = true // nothing is undone
+			err = leftBehind(err, clierr.Say("The workspaces were left in place. If clade list doesn't show "+target+", move each back to "+container+"/<branch> and run clade undelete again."))
+		}
 		return UndeleteResult{}, err
 	}
 	committed = true

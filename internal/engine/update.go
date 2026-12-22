@@ -640,22 +640,27 @@ func (s *Store) settleUpdate(ctx context.Context, project string, specs []pathSp
 		left.Incoming = append(left.Incoming, path)
 	}
 	sort.Strings(left.Incoming)
-	// Recorded before the files appear, so an interruption can't leave one
-	// that the next snapshot drops as ignored.
-	if !dryRun && !slices.Equal(left.Incoming, state.Incoming) {
-		if err := s.writeMergeState(project, into, left); err != nil {
-			return MergeResult{}, err
-		}
-	}
+	var settled string
 	if len(edits) > 0 {
-		settled, err := s.editTree(ctx, tree, edits)
-		if err != nil {
+		if settled, err = s.editTree(ctx, tree, edits); err != nil {
 			return MergeResult{}, err
 		}
 		if err := s.checkIgnoredObstructions(ctx, project, into, tree, settled, opUpdate); err != nil {
 			return MergeResult{}, err
 		}
-		if !dryRun {
+	}
+	if !dryRun {
+		if ctx, err = noReturn(ctx); err != nil {
+			return MergeResult{}, err
+		}
+		// Recorded before the files appear, so a kill can't leave one that
+		// the next snapshot drops as ignored.
+		if !slices.Equal(left.Incoming, state.Incoming) {
+			if err := s.writeMergeState(project, into, left); err != nil {
+				return MergeResult{}, err
+			}
+		}
+		if len(edits) > 0 {
 			// The index holds exactly the workspace just staged, so read-tree
 			// changes only the named files, safely inside the workspace.
 			if _, err := s.BranchExecutor(project, into).Run(ctx, []string{"read-tree", "--reset", "-u", settled}, git.RunOptions{}); err != nil {

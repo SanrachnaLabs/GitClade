@@ -170,11 +170,28 @@ Every write is ordered so that a crash or kill at any step leaves a state
 that is either valid, or detectable by `clade verify` and fixable with a
 documented command. **The ref update is always the commit point.**
 
+**Interrupts** (`SIGINT`, `SIGTERM`, a server time limit). Everything slow or
+harmless (reading, staging, writing commit objects, building in `tmp/`) stops at
+once. The **point of no return** is just before the first change to files that
+others can see. From there to the end of the ref update git runs without
+cancellation: the command finishes and reports its result, so an interrupted
+write either happened or didn't. Where the ref update is the only such change
+(`commit`, `update --skip`, `emancipate`, `rejoin`), and in `create`, whose new
+folder is removed again, the ref update itself is that point. A ref update is
+never killed: it has 60 s, above git's 30 s wait for the reftable lock. A second
+signal ends `clade` at once; that is a kill, as in the table.
+
+**A failed ref update** is judged by the refs, read back. With every ref at its
+new value it is a success. Otherwise the command fails and puts the files back;
+`restore` leaves its recovery hint instead, as it can be run again. If the refs
+can't be read, nothing is undone or deleted, and the error says to run
+`clade verify`.
+
 | Command | Order | If killed before the ref update |
 |---|---|---|
 | `commit` | stage → write commit → CAS ref → (if merging) delete state file | Ref and workspace unchanged. Running `commit` again redoes it. A kill after the CAS but before the state file is deleted is handled by the stale-merge-state check below. |
-| `restore` | stage → discard check → delete merge state → update workspace files → commit → CAS ref | Ref unchanged, but the workspace may be partly restored. `status` shows it as dirty. Run `restore --rev HEAD --discard`. |
-| `merge` (fast-forward or clean) | stage → update workspace files → (commit) → CAS ref | The same: the workspace may be partly merged. Run `restore --rev HEAD --discard`, then merge again. |
+| `restore` | stage → discard check → write commit → delete merge state → update workspace files → CAS ref | Ref unchanged, but the workspace may be partly restored. `status` shows it as dirty. Run `restore --rev HEAD --discard`. |
+| `merge` (fast-forward or clean) | stage → (write commit) → update workspace files → CAS ref | The same: the workspace may be partly merged. Run `restore --rev HEAD --discard`, then merge again. |
 | `merge` (conflict) | stage → write state file → update workspace files | No ref changes at all. The state exists, so `status` shows `merging`. Abort with `restore --rev HEAD --discard`, or resolve and commit. |
 | `update` | as `merge`, with the owned-path and `--take-upstream`/`--keep-own` edits applied to the merge result before the workspace changes; `--skip`: write commit → CAS ref | As `merge`; the state says `updating`. A `--skip` that is killed before the CAS changes nothing. Settling paths of an update in progress (`--take-upstream`/`--keep-own`): stage → update the named workspace files → rewrite the state file; if killed in between, the files are settled and `status` still lists them only while they hold markers. |
 | `update --all-forks-of` | per project, as `update`; the record is rewritten after each project | Each finished project is updated (its ref update was the commit point) and every other one is untouched; a project killed mid-update is as for `update`. The record lists the finished projects and has no `finishedAt`. Run the same command again: finished projects are up to date. |
