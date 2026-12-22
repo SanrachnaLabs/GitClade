@@ -31,8 +31,9 @@ const (
 	DefaultShutdownGrace = 30 * time.Second
 )
 
-// maxSmallBody bounds the JSON bodies (a fetch's wants and haves).
-const maxSmallBody = 1 << 20
+// maxSmallBody bounds the JSON bodies (a fetch's wants and haves). It is what
+// the client accepts of an answer: room for some million commits.
+const maxSmallBody = 64 << 20
 
 // Config is everything a server is made from.
 type Config struct {

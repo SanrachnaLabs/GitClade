@@ -25,12 +25,10 @@ func (s *Store) storeConfig() git.Config { return git.Config{Root: s.Root, GitDi
 // QuarantineDir is the folder pushed packs are indexed in, one per request.
 func (s *Store) quarantineParent() string { return filepath.Join(s.Root, ".store", "tmp") }
 
-// maxServeWants and maxServeHaves bound one fetch request's lists.
-const (
-	maxServeWants = 1024
-	maxServeHaves = 256
-	maxServeRefs  = 100
-)
+// maxServeHaves is how many haves of a fetch are looked at; the rest are
+// ignored, which only costs a larger pack. Wants and pushed refs have no count
+// limit: the server bounds the size of the request instead.
+const maxServeHaves = 256
 
 // ServeUpstream is the branch a project follows, as a client sees it.
 type ServeUpstream struct {
@@ -121,8 +119,8 @@ func (s *Store) ServeFetch(ctx context.Context, project string, wants, haves []s
 	if err := validate.ProjectID(project); err != nil {
 		return 0, err
 	}
-	if len(wants) == 0 || len(wants) > maxServeWants {
-		return 0, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("a fetch names 1 to %d commits", maxServeWants)}
+	if len(wants) == 0 {
+		return 0, &clierr.Error{Code: clierr.InvalidArgument, Message: "a fetch names at least one commit"}
 	}
 	if len(haves) > maxServeHaves {
 		haves = haves[:maxServeHaves]
@@ -252,8 +250,8 @@ func (s *Store) ServePush(ctx context.Context, opts Options, project string, upd
 	if err := validate.ProjectID(project); err != nil {
 		return nil, err
 	}
-	if len(updates) == 0 || len(updates) > maxServeRefs {
-		return nil, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("a push updates 1 to %d refs", maxServeRefs)}
+	if len(updates) == 0 {
+		return nil, &clierr.Error{Code: clierr.InvalidArgument, Message: "a push updates at least one ref"}
 	}
 	for _, u := range updates {
 		if (u.New != "" && !git.ValidObjectName(u.New)) || (u.Old != "" && !git.ValidObjectName(u.Old)) {

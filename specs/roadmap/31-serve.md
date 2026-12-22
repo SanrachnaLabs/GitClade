@@ -130,6 +130,8 @@ first clone downloads the project's full history (including the template's).
 
 - `--max-body` (default 512 MiB) per push; `--max-concurrent` (default 32)
   requests; per-request timeout 10 min.
+- No limit on how many commits a fetch names or refs a push updates. Their
+  lists are bounded by size: 64 MiB for a fetch body and for a push's header.
 - Fetch and push of one project serialize only where the CLI would (branch
   locks); different projects run in parallel.
 

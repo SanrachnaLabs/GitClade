@@ -375,7 +375,9 @@ running push that is cut off leaves only unreferenced objects, 04 §6).
   read), `shutting_down`, `stopped` and, if the grace period ran out, `shutdown_forced`.
 - **Limits.** `--max-body` (default 512 MiB; `KiB`, `MiB`, `GiB` or bytes) bounds a push body,
   counted while it is read, so a body that lies about its length is cut off at the
-  limit. `--max-concurrent` (default 32) bounds requests in flight; the one over the
+  limit. A fetch or a push may name any number of commits and refs: there is no count
+  limit, only a size one (64 MiB for a fetch's lists and for a push's list of refs).
+  `--max-concurrent` (default 32) bounds requests in flight; the one over the
   limit gets `SERVER_BUSY` (HTTP 503, `Retry-After`). A request may take 10 minutes.
   Fetch and push of one project serialize only where the CLI does (branch locks);
   different projects run in parallel.

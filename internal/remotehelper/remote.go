@@ -177,8 +177,34 @@ func (h *helper) haves(wants []string) ([]string, error) {
 
 // pushSpec is one parsed "push" line.
 type pushSpec struct {
-	dst, commit, old string
-	err              error
+	src, dst, commit, old string
+	err                   error
+}
+
+// resolveAll names the commits of srcs with one git process, as a push may name
+// thousands of refs. A source that is not a commit has no entry.
+func (h *helper) resolveAll(srcs []string) (map[string]string, error) {
+	commits := map[string]string{}
+	if len(srcs) == 0 || h.gitDir == "" {
+		return commits, nil
+	}
+	var input strings.Builder
+	for _, src := range srcs {
+		input.WriteString(src + "^{commit}\n")
+	}
+	out, err := h.cloneExecutor().Run(h.ctx, []string{"cat-file", "--batch-check=%(objectname) %(objecttype)"},
+		git.RunOptions{ReadOnly: true, Stdin: strings.NewReader(input.String())})
+	if err != nil {
+		return nil, git.Failure(err)
+	}
+	// One line for each line of input, in order.
+	for i, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+		sha, kind, _ := strings.Cut(line, " ")
+		if i < len(srcs) && kind == "commit" && git.ValidObjectName(sha) && !strings.HasPrefix(srcs[i], "-") {
+			commits[srcs[i]] = sha
+		}
+	}
+	return commits, nil
 }
 
 func (h *helper) remotePush(reader *bufio.Reader, first string) error {
@@ -193,14 +219,13 @@ func (h *helper) remotePush(reader *bufio.Reader, first string) error {
 	}
 	refs := h.remote.refs
 	var specs []*pushSpec
-	var updates []serveproto.Update
-	var tips []string
+	var srcs []string
 	for _, line := range lines {
 		spec := &pushSpec{}
 		specs = append(specs, spec)
 		line = strings.TrimPrefix(line, "+")
 		src, dst, ok := strings.Cut(line, ":")
-		spec.dst = dst
+		spec.src, spec.dst = src, dst
 		switch {
 		case !ok || dst == "":
 			spec.dst = line
@@ -212,19 +237,33 @@ func (h *helper) remotePush(reader *bufio.Reader, first string) error {
 			spec.err = &clierr.Error{Code: clierr.ReadOnlyToken, Message: "this token can clone and fetch, not push",
 				Hints: []clierr.Hint{clierr.Say("Ask the operator for a token that can write.")}}
 		}
+		if spec.err == nil && spec.src != "" {
+			srcs = append(srcs, spec.src)
+		}
+	}
+	commits, err := h.resolveAll(srcs)
+	if err != nil {
+		return err
+	}
+	var updates []serveproto.Update
+	var tips []string
+	for _, spec := range specs {
 		if spec.err != nil {
 			continue
 		}
-		if name, ok := strings.CutPrefix(dst, "refs/heads/"); ok {
+		if name, ok := strings.CutPrefix(spec.dst, "refs/heads/"); ok {
 			spec.old = h.listed[name]
 		}
-		if src != "" {
-			if spec.commit, spec.err = h.resolve(src); spec.err != nil {
-				continue
+		if spec.src != "" {
+			if spec.commit = commits[spec.src]; spec.commit == "" {
+				// Not in the batch's answer: asking about it alone says why.
+				if spec.commit, spec.err = h.resolve(spec.src); spec.err != nil {
+					continue
+				}
 			}
 			tips = append(tips, spec.commit)
 		}
-		updates = append(updates, serveproto.Update{Ref: dst, Old: spec.old, New: spec.commit})
+		updates = append(updates, serveproto.Update{Ref: spec.dst, Old: spec.old, New: spec.commit})
 	}
 	var results []serveproto.Result
 	if len(updates) > 0 {
