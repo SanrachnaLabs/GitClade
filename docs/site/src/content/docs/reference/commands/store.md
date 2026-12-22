@@ -137,6 +137,8 @@ lineage refreshed: 1
 took: 200ms
 ```
 
+Expired trash and temporary entries are removed even when they hold read-only folders. What can't be removed stays, with a `note:` that says why; the rest of the run carries on and the exit code is 0.
+
 The default is an incremental geometric repack. `--full` recompresses all objects with a 250-object window and depth 50. Recent discarded workspace trees stay recoverable, and deleted project history stays reachable.
 
 It takes only the maintenance lock and fails **at once** with `LOCKED` (exit 3) if another run holds it. Successful `create`, `fork`, `commit`, `restore` and `delete` run the default maintenance automatically above about 6700 loose objects, after releasing their locks. A busy maintenance lock skips that run. Set `CLADE_AUTO_MAINTAIN=0` to disable it.

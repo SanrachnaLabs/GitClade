@@ -95,6 +95,10 @@ return**.
 - Tombstones capture uncommitted changes on every branch.
 - The deleted refs exist, and the path can be reused immediately.
 - Deleted objects survive `maintain`.
+- `maintain` removes expired trash and tmp entries with read-only or unreadable
+  folders, never changing anything through a link or a recent entry's modes.
+  One it can't remove gets a note and doesn't stop the rest of the run, the
+  same for a stuck snapshot or rollout record. Cancellation still stops it.
 
 **`stats` / `verify`**
 - `stats` counts projects, branches, deleted projects and branches, merges in

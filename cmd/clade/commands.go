@@ -609,6 +609,9 @@ workspace trees remain recoverable. Deleted project history stays reachable.
 
 Remove trash entries older than seven days and temporary entries older than
 24 hours, preserving the Git version cache and entries with newer contents.
+Read-only folders in an expired entry are made writable so it can be removed.
+What still can't be inspected or removed stays, a note says why, and the rest
+of the cleanup carries on.
 Takes only the maintenance lock and fails immediately with LOCKED (exit 3)
 if it is held. Runs alongside readers and writers. No actor is required.
 
