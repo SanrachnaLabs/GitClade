@@ -28,10 +28,10 @@ const ExportStdout = "-"
 
 const (
 	// exportTempMarker joins the target name and a random suffix. The temporary
-	// path is a sibling of the target, outside the store, so maintain never
-	// sees it; a later export to the same target removes stale ones.
+	// path is a sibling of the target, in the user's folder. An export removes
+	// only the one it created: a killed export leaves its own behind, because
+	// a name alone can't tell it from the user's files.
 	exportTempMarker = ".clade-tmp-"
-	exportStaleAfter = 24 * time.Hour
 	// maxSymlinkTarget bounds a symlink blob read into memory.
 	maxSymlinkTarget = 64 * 1024
 )
@@ -219,7 +219,6 @@ func (s *Store) exportDir(ctx context.Context, entries []git.TreeEntry, target s
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return storeIOError("create export parent directory", parent, err)
 	}
-	removeStaleExportTemps(parent, filepath.Base(target))
 	tmp, err := os.MkdirTemp(parent, filepath.Base(target)+exportTempMarker+"*")
 	if err != nil {
 		return storeIOError("create temporary export directory", parent, err)
@@ -270,7 +269,6 @@ func (s *Store) exportArchive(ctx context.Context, entries []git.TreeEntry, targ
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return storeIOError("create export parent directory", parent, err)
 	}
-	removeStaleExportTemps(parent, filepath.Base(target))
 	file, err := os.CreateTemp(parent, filepath.Base(target)+exportTempMarker+"*")
 	if err != nil {
 		return storeIOError("create temporary export file", parent, err)
@@ -522,24 +520,6 @@ func (t *tarSink) Symlink(rel, target string) error {
 }
 
 func (t *tarSink) Close() error { return t.tw.Close() }
-
-// removeStaleExportTemps deletes leftovers of earlier exports to the same
-// target that were killed before they could clean up.
-func removeStaleExportTemps(parent, base string) {
-	names, err := os.ReadDir(parent)
-	if err != nil {
-		return
-	}
-	prefix := base + exportTempMarker
-	for _, name := range names {
-		if !strings.HasPrefix(name.Name(), prefix) {
-			continue
-		}
-		if info, err := name.Info(); err == nil && time.Since(info.ModTime()) > exportStaleAfter {
-			_ = os.RemoveAll(filepath.Join(parent, name.Name()))
-		}
-	}
-}
 
 type RefResult struct {
 	Project, Branch, Ref, Head string

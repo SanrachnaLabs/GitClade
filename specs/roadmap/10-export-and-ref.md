@@ -36,7 +36,8 @@ workspace and clade internals are never included.
   Anything else is `EXPORT_TARGET_EXISTS`. Files are written to a sibling
   temporary directory (`<to>.clade-tmp-<random>`) and renamed into place, so
   a reader never sees half an export. On failure the temporary directory is
-  removed.
+  removed. Export removes only the temporary it created itself, never another
+  sibling of `--to`, even one with a similar name.
 - `--format tar` / `tgz`: `--to <file>` must not exist (`EXPORT_TARGET_EXISTS`),
   or is `-` for stdout. With `-`, the archive is the only thing on stdout and
   the result summary goes to stderr; `--json` with `--to -` is
@@ -114,8 +115,9 @@ refs/heads/projects/apps/sales-dash/_b/main
 - Target exists and isn't empty: `EXPORT_TARGET_EXISTS`, and nothing is written.
 - Kill during a dir export: no `--to` directory appears. The temporary
   `<to>.clade-tmp-*` folder is left beside it (it's outside the store, so
-  `maintain` can't see it), and a later export to the same `--to` removes
-  stale ones older than 24 h.
+  `maintain` can't see it). Clade never deletes it; the user removes it.
+- Old and new siblings of `--to` named like temporaries, folders and files,
+  survive a directory export and an archive export.
 - `tar` to stdout round-trips byte for byte against `git ls-tree` content.
 - `ref` output works with `git archive` and `git fetch` from a scratch repo.
 

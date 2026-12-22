@@ -198,9 +198,10 @@ exported commit so a deploy can record it. Takes no lock and needs no actor.
 --format dir (the default) needs --to to be absent or an empty directory;
 anything else fails with EXPORT_TARGET_EXISTS. Files are written to a sibling
 <path>.clade-tmp-<random> folder and moved into place, so a reader never sees
-half an export. A killed export can leave that folder behind; the next export
-to the same path removes ones older than 24 hours. --format tar or tgz writes
-one archive file, which must not exist; --to - writes the archive to stdout and
+half an export. --format tar or tgz writes one archive file, which must not
+exist; it goes through a sibling <path>.clade-tmp-<random> file in the same
+way. A killed export can leave that folder or file behind: clade never deletes
+it, and you can remove it yourself. --to - writes the archive to stdout and
 the summary to stderr (--json cannot be combined with --to -). Any other --to
 must be outside the store root: a path inside it would land in a project
 workspace or in clade's own folder, and is refused with INVALID_ARGUMENT.
