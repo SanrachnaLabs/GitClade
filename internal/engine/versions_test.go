@@ -120,13 +120,13 @@ func TestStagingDoesNotWalkIgnoredDependencies(t *testing.T) {
 	if walks != 0 {
 		t.Fatalf("normal staging walked ignored dependencies %d times", walks)
 	}
-	// A corrupt index still exercises diagnostic checking and then recovery.
+	// A corrupt index is rebuilt before git add runs, so it needs no walk.
 	putFile(t, s.IndexPath(p.Project), "corrupt")
 	if _, err := s.Status(context.Background(), projectOptions(), p.Project); err != nil {
 		t.Fatal(err)
 	}
-	if walks != 1 {
-		t.Fatalf("failed add diagnostic walks = %d, want 1", walks)
+	if walks != 0 {
+		t.Fatalf("corrupt index recovery walked the workspace %d times", walks)
 	}
 }
 

@@ -628,6 +628,9 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 		if src.Update != nil {
 			state.Op, state.Source = opUpdate, &MergeSource{Project: src.Update.Project, Branch: src.Update.Branch}
 		}
+		if state.Incoming, err = s.Executor().AddedPaths(ctx, intoHead, merged.Tree); err != nil {
+			return MergeResult{}, err
+		}
 		if err := s.writeMergeState(project, into, state); err != nil {
 			return MergeResult{}, err
 		}

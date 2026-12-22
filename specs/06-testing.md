@@ -43,6 +43,16 @@ return**.
 - `.store/ignore` wins: an app `.gitignore` with `!.env`, or with
   `!node_modules/` against a rule the operator added, still commits neither,
   also when that rule arrives through a merge.
+- A snapshot never depends on an earlier command (01 §7): `status`, then a new
+  ignore rule, then `commit` leaves the file out; after a refused symlink,
+  oversized file or nested repository, ignoring it unblocks `status`, `commit`
+  and `restore --discard`.
+- A file the head tracks and `.gitignore` matches stays tracked, also after it
+  is deleted, seen by `status` and written again.
+- During a merge or update: a file the other side tracks and `.gitignore`
+  matches is in the merge commit (also with a lost or corrupt index); a new
+  ignore rule applies to a file seen before it; the restore preview matches the
+  abort, which leaves no merged-in file.
 - Executable-bit changes and deletions are detected.
 - `--expected-head` mismatch gives `HEAD_MOVED` with exit 3.
 - `--meta` and the actor round-trip through `log --full`.
