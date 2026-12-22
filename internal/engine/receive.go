@@ -94,14 +94,14 @@ func (s *Store) Receive(ctx context.Context, opts Options, req ReceiveRequest) (
 	if err := ValidateSession(opts.Session); err != nil {
 		return ReceiveResult{}, err
 	}
+	if (req.Commit != "" && !git.ValidObjectName(req.Commit)) || (req.Expected != "" && !git.ValidObjectName(req.Expected)) {
+		return ReceiveResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "a push names commits by their full object name"}
+	}
 	if req.Commit == "" {
 		return s.receiveDelete(ctx, opts, req, branch)
 	}
 	if req.CloneGitDir == "" && req.Quarantine == nil {
 		return ReceiveResult{}, &clierr.Error{Code: clierr.Internal, Message: "a push needs the clone it comes from"}
-	}
-	if !git.ValidObjectName(req.Commit) || (req.Expected != "" && !git.ValidObjectName(req.Expected)) {
-		return ReceiveResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "a push names commits by their full object name"}
 	}
 	return s.receiveUpdate(ctx, opts, req, branch)
 }
@@ -130,12 +130,22 @@ func (s *Store) receiveDelete(ctx context.Context, opts Options, req ReceiveRequ
 	if err != nil {
 		return ReceiveResult{}, err
 	}
+	// A network client lists before it pushes, so no expected head from it
+	// means it saw no such branch: this one was made since. The local helper
+	// may not have listed at all, so there an empty one means unknown.
+	if req.Expected == "" && req.Quarantine != nil && branch != MainBranch {
+		return ReceiveResult{}, pushHeadMoved(project, branch, "", head)
+	}
 	result := ReceiveResult{Project: project, Branch: branch, Previous: head, Outcome: ReceiveDeleted, DryRun: req.DryRun}
 	if req.DryRun && branch != MainBranch {
+		// DeleteBranch isn't run, so its check of the expected head is made here.
+		if req.Expected != "" && req.Expected != head {
+			return ReceiveResult{}, pushHeadMoved(project, branch, req.Expected, head)
+		}
 		return result, nil
 	}
 	// branch delete, soft, with a tombstone; main is CANNOT_DELETE_MAIN.
-	if _, err := s.DeleteBranch(ctx, opts, project, branch, BranchDeleteOptions{Confirm: branch}); err != nil {
+	if _, err := s.DeleteBranch(ctx, opts, project, branch, BranchDeleteOptions{Confirm: branch, ExpectedHead: req.Expected}); err != nil {
 		return ReceiveResult{}, err
 	}
 	return result, nil

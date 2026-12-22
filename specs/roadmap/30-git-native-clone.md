@@ -180,6 +180,8 @@ ref is applied on its own. There is no all-or-nothing `--atomic` push.
 - **Expected old value:** the head the helper listed. If the store moved
   since then, the push fails with `HEAD_MOVED` (retryable) and the hint
   `git pull`, then push again. Same guarantee as `--expected-head`.
+  A delete is held to it as well, under the branch lock: a branch that advanced
+  since the listing is not deleted (02 "Applying a push").
 
 ### 2. New commits are checked
 

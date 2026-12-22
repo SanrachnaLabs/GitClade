@@ -84,8 +84,10 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 ```text
 deleted branch region-filter of apps/sales-dash (merged into main)
 ref: refs/clade/deleted/apps/sales-dash/_b/region-filter/1797678149775626000
-trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1797678149775626000
+trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1797678149775626000/region-filter
 ```
+
+The `trash:` folder holds the workspace as it was, ignored files such as `.env` included, for 7 days after the delete (`clade maintain` removes older ones).
 
 If the branch was not merged, the first line ends `(NOT merged into main)`. If a tombstone was written, a `tombstone: <sha>` line is added. Errors: `CANNOT_DELETE_MAIN`, `CONFIRMATION_REQUIRED`, `BRANCH_NOT_FOUND`.
 
