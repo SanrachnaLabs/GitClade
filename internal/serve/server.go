@@ -71,6 +71,10 @@ type Server struct {
 
 	scopeMu    sync.Mutex
 	scopeCache map[string]bool
+
+	// maintain is the store's AutoMaintain; tests put their own here.
+	maintain    func(context.Context) string
+	maintenance maintenance
 }
 
 // ListenIsLoopback reports whether addr (host:port) binds only to this
@@ -114,7 +118,7 @@ func New(cfg Config) (*Server, error) {
 	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
 		return nil, &clierr.Error{Code: clierr.InvalidArgument, Message: "--tls-cert and --tls-key go together"}
 	}
-	s := &Server{cfg: cfg, sem: make(chan struct{}, cfg.MaxConcurrent), scopeCache: map[string]bool{}}
+	s := &Server{cfg: cfg, sem: make(chan struct{}, cfg.MaxConcurrent), scopeCache: map[string]bool{}, maintain: cfg.Store.AutoMaintain}
 	// Requests run on a context of their own, so that SIGTERM lets them finish;
 	// it is cancelled when the grace period is over.
 	s.base, s.stop = context.WithCancel(context.Background())
@@ -147,8 +151,8 @@ func (s *Server) Listen() (net.Listener, error) {
 }
 
 // Serve answers requests on ln until ctx is done. Then it stops accepting
-// connections, lets running requests finish for at most the grace period, and
-// returns.
+// connections, lets running requests and maintenance finish for at most the
+// grace period, and returns.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	defer s.stop()
 	srv := &http.Server{
@@ -167,6 +171,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	go func() { done <- srv.Serve(ln) }()
 	select {
 	case err := <-done:
+		grace, cancel := context.WithTimeout(context.Background(), s.cfg.ShutdownGrace)
+		defer cancel()
+		s.endMaintenance(grace)
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
@@ -176,14 +183,18 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.event("shutting_down", map[string]any{"grace_seconds": s.cfg.ShutdownGrace.Seconds()})
 	grace, cancel := context.WithTimeout(context.Background(), s.cfg.ShutdownGrace)
 	defer cancel()
+	// A push that finishes while the server drains starts no maintenance.
+	s.maintenance.close()
 	err := srv.Shutdown(grace)
 	if err != nil {
 		// Out of time: stop what is left.
 		s.stop()
 		_ = srv.Close()
+		s.endMaintenance(grace)
 		s.event("shutdown_forced", nil)
 		return nil
 	}
+	s.endMaintenance(grace)
 	s.event("stopped", nil)
 	return nil
 }
@@ -624,10 +635,9 @@ func (s *Server) push(ctx context.Context, w http.ResponseWriter, rec *request, 
 	}
 	writeJSON(w, response)
 	if moved && s.cfg.AutoMaintain {
-		// After the answer: whatever maintenance finds can't change the push.
-		if note := s.cfg.Store.AutoMaintain(ctx); note != "" {
-			s.event("maintenance", map[string]any{"note": note})
-		}
+		// Outside the request, which sends the answer as soon as it returns:
+		// whatever maintenance finds can't change the push.
+		s.startMaintenance()
 	}
 }
 

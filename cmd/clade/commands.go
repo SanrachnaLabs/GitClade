@@ -708,8 +708,10 @@ operation, result code and duration; tokens are never logged. --max-body (defaul
 (more get SERVER_BUSY, which is retryable), and --request-timeout (default 1h)
 the time of one request, its whole transfer included: a clone or push that
 takes longer is cut off, and its log line says so.
-On SIGTERM the server stops accepting connections, lets running requests finish
-for up to 30 seconds, and exits 0.
+A push is answered before the automatic maintenance it may call for, which the
+server runs in the background, one at a time.
+On SIGTERM the server stops accepting connections, lets running requests and
+maintenance finish for up to 30 seconds, and exits 0.
 
 Clients: export CLADE_TOKEN=<token>; clade clone clade+https://host:port/<project> <dir>.`,
 			examples: []string{"clade --root /srv/clade serve --listen 127.0.0.1:8417", "clade --root /srv/clade serve --listen 0.0.0.0:8417 --tls-cert cert.pem --tls-key key.pem --max-body 1GiB"},

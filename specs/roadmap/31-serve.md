@@ -86,8 +86,10 @@ clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
   never logged.
 - Every operation runs the same engine code as the CLI, with the same locks.
   The server holds no state of its own beyond open connections.
-- `SIGTERM`: stop accepting connections, let running requests finish
-  (at most 30 s), exit.
+- `SIGTERM`: stop accepting connections, let running requests and
+  maintenance finish (at most 30 s), exit.
+- Automatic maintenance after a push runs in the background, one at a time,
+  so the push is answered at once.
 
 ## Authentication and scope
 

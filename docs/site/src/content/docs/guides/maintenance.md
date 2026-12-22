@@ -57,7 +57,7 @@ Soft-deleted history stays reachable, so it is never pruned. A deleted branch's 
 
 ### Automatic repacking
 
-After a successful `create`, `fork`, `commit`, `restore` or `delete`, and after a push that moved a ref, clade runs the default maintenance when the estimated loose-object count passes **6700** (or, for pushes, there are more than 50 packs). It happens after locks are released, and a busy maintenance lock skips it. Failures appear only as notes. Disable it with `CLADE_AUTO_MAINTAIN=0`.
+After a successful `create`, `fork`, `commit`, `restore` or `delete`, and after a push that moved a ref, clade runs the default maintenance when the estimated loose-object count passes **6700** (or, for pushes, there are more than 50 packs). It happens after locks are released, and a busy maintenance lock skips it. `clade serve` answers a push first and runs it in the background, one at a time. Failures appear only as notes. Disable it with `CLADE_AUTO_MAINTAIN=0`.
 
 ## `clade verify`: is it healthy?
 

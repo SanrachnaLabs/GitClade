@@ -213,6 +213,8 @@ clade serve token remove <id>
 | `--max-concurrent <n>` | Requests in flight. Default 32. The next one gets `SERVER_BUSY`. |
 | `--request-timeout <duration>` | Longest one request may take, the whole transfer included, such as `90m` or `2h`. Default 1 hour. A request that runs out of it is cut off, and its log line says so. |
 
+A push is answered before the automatic maintenance it may call for, which the server runs in the background, one at a time. `SIGTERM` lets running requests and maintenance finish for up to 30 seconds.
+
 A clone or push may name any number of branches. Only size is limited: `--max-body` for a push, and 64 MiB for a request's lists of commits and refs.
 
 Token commands:
