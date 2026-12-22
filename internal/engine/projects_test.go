@@ -123,7 +123,7 @@ func TestCreateAndCommitEncoding(t *testing.T) {
 	// Git can resolve its synthetic empty tree even when no object exists;
 	// fsck must see a physically stored tree reachable from the empty commit.
 	runGit(t, s.Executor(), "fsck", "--strict")
-	result := createProject(t, s, "apps/adopt", map[string]string{"src/app.txt": "hello\n", "node_modules/dep/file": "ignored", ".env": "secret", ".env.example": "example", ".clade-pending": "old marker", ".gitignore": "!.clade-pending\n"})
+	result := createProject(t, s, "apps/adopt", map[string]string{"src/app.txt": "hello\n", "node_modules/dep/file": "ignored", ".env": "secret", ".env.example": "example", ".clade-pending": "old marker", ".gitignore": "!.clade-pending\nnode_modules/\n"})
 	if got := runGit(t, s.Executor(), "ls-tree", "-r", "--name-only", result.Head); got != ".env.example\n.gitignore\nsrc/app.txt" {
 		t.Fatalf("committed files = %q", got)
 	}
@@ -148,6 +148,41 @@ func TestCreateAndCommitEncoding(t *testing.T) {
 	}
 	if reflog := runGit(t, s.Executor(), "reflog", "show", "--format=%gs", s.MainRef("apps/adopt")); reflog != "clade create agent:builder-7" {
 		t.Fatalf("reflog = %q", reflog)
+	}
+}
+
+// A new store leaves out only .env files. Everything else is each project's
+// choice, made in its .gitignore.
+func TestDefaultStoreIgnoreLeavesTheRestToProjects(t *testing.T) {
+	s := projectStore(t)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name      string
+		files     []string
+		gitignore string
+		want      string
+	}{
+		{name: "build output and logs", files: []string{"build/x", "dist/x", "coverage/x", "app.log", ".env"}, want: "app.log\nbuild/x\ncoverage/x\ndist/x"},
+		{name: "project gitignore", files: []string{"node_modules/x", "dist/x", "src/app.js"}, gitignore: "node_modules/\ndist/\n", want: ".gitignore\nsrc/app.js"},
+		{name: "env files", files: []string{".env.example", ".env.local", "src/app.js"}, want: ".env.example\nsrc/app.js"},
+		{name: "gitignore re-includes env", files: []string{".env", "src/app.js"}, gitignore: "!.env\n", want: ".gitignore\nsrc/app.js"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := createProject(t, s, "apps/"+strings.ReplaceAll(tc.name, " ", "-"), nil)
+			if tc.gitignore != "" {
+				putFile(t, filepath.Join(p.Workspace, ".gitignore"), tc.gitignore)
+			}
+			for _, file := range tc.files {
+				putFile(t, filepath.Join(p.Workspace, file), "x\n")
+			}
+			result, err := s.Commit(ctx, projectOptions(), p.Project, CommitOptions{Message: "Add files"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := runGit(t, s.Executor(), "ls-tree", "-r", "--name-only", result.Head); got != tc.want {
+				t.Fatalf("committed files = %q; want %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -270,7 +305,7 @@ func TestStagingErrorsPreserveAdoptedFiles(t *testing.T) {
 func TestIndexRecoveryAndIgnoredRepositories(t *testing.T) {
 	s := projectStore(t)
 	p := "apps/recovery"
-	result := createProject(t, s, p, map[string]string{"data": "original"})
+	result := createProject(t, s, p, map[string]string{"data": "original", ".gitignore": "node_modules/\n"})
 	putFile(t, filepath.Join(result.Workspace, "node_modules/dep/.git/hooks/pre-commit"), "ignored")
 	for _, kind := range []string{"missing", "corrupt", "lock"} {
 		t.Run(kind, func(t *testing.T) {

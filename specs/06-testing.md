@@ -36,9 +36,13 @@ return**.
 
 **`commit`**
 - "nothing to commit" with exit 0 on a clean workspace.
-- Ignored files are never committed (`node_modules/`, `.env`).
-- `.store/ignore` wins: an app `.gitignore` with `!.env` or `!node_modules/`
-  still commits neither, also when that rule arrives through a merge.
+- Ignored files are never committed (`.env` by default, and whatever the
+  app's `.gitignore` lists, such as `node_modules/`).
+- A new store commits `build/`, `dist/`, `coverage/` and `*.log` files, and
+  `.env.example`.
+- `.store/ignore` wins: an app `.gitignore` with `!.env`, or with
+  `!node_modules/` against a rule the operator added, still commits neither,
+  also when that rule arrives through a merge.
 - Executable-bit changes and deletions are detected.
 - `--expected-head` mismatch gives `HEAD_MOVED` with exit 3.
 - `--meta` and the actor round-trip through `log --full`.

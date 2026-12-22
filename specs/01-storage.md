@@ -472,8 +472,13 @@ included, ignores it. So an app's `.gitignore` can add ignores but can never
 re-include what the store ignores: a `!.env` line has no effect. This
 matters because `.gitignore` files are versioned content. They arrive through
 merges, forks and later pulls, and must not be able to expose a local
-secret or a dependency folder. Ignore policy belongs to whoever runs the
-store: to version a file the store ignores, edit `.store/ignore`.
+secret. Ignore policy for the store belongs to whoever runs it: to version a
+file the store ignores, edit `.store/ignore`.
+
+The store's own defaults cover only `.env` files, because history is never
+rewritten and a committed secret can't be taken back. Which other files
+belong in a project (dependencies, build output, logs) is the project's
+choice, made in its `.gitignore`.
 
 git itself gives `.gitignore` precedence over `core.excludesFile`, so
 staging adds a step: after `git add -A`, `git ls-files --cached --ignored
@@ -491,23 +496,12 @@ The sources:
    these defaults:
 
    ```gitignore
-   node_modules/
-   .pnpm-store/
-   dist/
-   build/
-   .next/
-   .nuxt/
-   .svelte-kit/
-   .turbo/
-   .cache/
-   .vercel/
-   coverage/
-   *.log
-   .DS_Store
    .env
    .env.*
    !.env.example
    ```
+
+   It writes the file once. clade never changes it afterwards.
 
 3. `repo.git/info/exclude`, which is internal and fixed. It contains only
    `.clade-pending`, the file left by an interrupted create or fork
@@ -532,7 +526,7 @@ A file the store ignores that a commit still tracks is dropped from the next
 snapshot: `status` shows it as deleted, and the file stays on disk, ignored.
 This happens when a rule is added to `.store/ignore` after the file was
 committed, and when a project comes from a store whose rules differ (a pull
-or a fork of a project that versioned `dist/`). This is intended: the local
+or a fork of a project that versioned `.env.test`). This is intended: the local
 store's ignore policy applies to every snapshot it makes, whatever earlier
 commits tracked. Until the deletion is committed the workspace counts as
 dirty, so `merge` into that branch fails with `DIRTY_WORKSPACE`; `restore

@@ -16,20 +16,10 @@ import (
 
 const DefaultPattern = "apps/*/"
 
-const defaultIgnore = `node_modules/
-.pnpm-store/
-dist/
-build/
-.next/
-.nuxt/
-.svelte-kit/
-.turbo/
-.cache/
-.vercel/
-coverage/
-*.log
-.DS_Store
-.env
+// defaultIgnore holds only what protects someone: history is never rewritten,
+// so a committed secret can't be taken back. Which other files belong in a
+// project is its own choice, made in its .gitignore.
+const defaultIgnore = `.env
 .env.*
 !.env.example
 `

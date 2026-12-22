@@ -74,8 +74,8 @@ Each workspace has its **own git index**, kept as a cache under `.store/indexes/
 
 A commit snapshots every file in the workspace **except ignored files**. The ignore rules come from three places, and the store's rules win:
 
-1. `.store/ignore`, the store-wide file. `clade init` writes: `node_modules/`, `.pnpm-store/`, `dist/`, `build/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.cache/`, `.vercel/`, `coverage/`, `*.log`, `.DS_Store`, `.env`, `.env.*` and `!.env.example`.
-2. The project's own `.gitignore` files. They can add ignores but can **never bring back** what the store ignores: a `!.env` line has no effect. `.gitignore` files are versioned content that travels through merges and forks, so one arriving from someone else's branch must not be able to expose your local secrets.
+1. `.store/ignore`, the store-wide file. `clade init` writes only `.env`, `.env.*` and `!.env.example`, because history is never rewritten and a committed secret can't be taken back.
+2. The project's own `.gitignore` files. This is where you leave out dependencies, build output and logs, such as `node_modules/` or `dist/`. npm puts symlinks in `node_modules`, so a project that uses it has to ignore it, or the commit is refused. These files can add ignores but can **never bring back** what the store ignores: a `!.env` line has no effect. `.gitignore` files are versioned content that travels through merges and forks, so one arriving from someone else's branch must not be able to expose your local secrets.
 3. An internal rule for `.clade-pending`, the marker left by an interrupted `create` or `fork`.
 
 To version something the store ignores, edit `.store/ignore`.

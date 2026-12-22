@@ -79,7 +79,7 @@ func TestInitLayout(t *testing.T) {
 			if err != nil || !strings.HasSuffix(createdAt, "Z") || created.Before(before) || created.After(time.Now()) {
 				t.Fatalf("createdAt = %q, %v", createdAt, err)
 			}
-			wantIgnore := "node_modules/\n.pnpm-store/\ndist/\nbuild/\n.next/\n.nuxt/\n.svelte-kit/\n.turbo/\n.cache/\n.vercel/\ncoverage/\n*.log\n.DS_Store\n.env\n.env.*\n!.env.example\n"
+			wantIgnore := ".env\n.env.*\n!.env.example\n"
 			if got := readFile(t, store.IgnoreFile); got != wantIgnore {
 				t.Fatalf("ignore = %q; want %q", got, wantIgnore)
 			}
