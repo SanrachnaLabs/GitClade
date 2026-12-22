@@ -291,20 +291,41 @@ func (s *Store) exportArchive(ctx context.Context, entries []git.TreeEntry, targ
 		return err
 	}
 	// A hard link refuses to replace an existing file, so a target created
-	// meanwhile is never overwritten. Where links aren't supported, fall back
-	// to a rename after checking again.
-	if err := os.Link(file.Name(), target); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return exportTargetExists(target, "already exists")
-		}
-		if _, statErr := os.Lstat(target); statErr == nil {
-			return exportTargetExists(target, "already exists")
-		}
-		if err := os.Rename(file.Name(), target); err != nil {
-			return storeIOError("move export into place", target, err)
-		}
+	// meanwhile is never overwritten. Where links aren't supported, the target
+	// is created exclusively and filled; readers can see it grow.
+	link := s.linkArchive
+	if link == nil {
+		link = os.Link
+	}
+	err = link(file.Name(), target)
+	if err != nil && linkUnavailable(err) {
+		err = s.copyArchive(ctx, file.Name(), target)
+	}
+	if errors.Is(err, fs.ErrExist) {
+		return exportTargetExists(target, "already exists")
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	if err != nil {
+		return storeIOError("move export into place", target, err)
 	}
 	return nil
+}
+
+// copyArchive is how a finished archive gets its name without a hard link. A
+// rename would replace a file that appeared after the checks.
+func (s *Store) copyArchive(ctx context.Context, from, target string) error {
+	file, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	var source io.Reader = file
+	if s.archiveFallback != nil {
+		source = s.archiveFallback(source)
+	}
+	return copyNewFile(ctx, target, source, 0o644)
 }
 
 func (s *Store) writeArchive(ctx context.Context, entries []git.TreeEntry, out io.Writer, compress bool, mtime time.Time, result *ExportResult) error {

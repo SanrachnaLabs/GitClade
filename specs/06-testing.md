@@ -73,6 +73,11 @@ return**.
 - `--from WORKSPACE` is rejected.
 - Diffs across branches work (`--from @main`).
 
+**`export`**
+- Where hard links fail (`internal/engine/export_link_test.go`): the archive is
+  the same, a target created just before the copy is unchanged, and a copy that
+  fails or is cancelled partway leaves no target.
+
 **`cat`**
 - `--offset` and `--max-bytes` windows don't split a UTF-8 character.
 - Binary files aren't printed without `--binary`.

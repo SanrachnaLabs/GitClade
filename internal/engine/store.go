@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,11 @@ type Store struct {
 	// just before the ref is swapped. An error is the failure; tests only.
 	afterReceiveObjects func() error
 	beforeReceiveRef    func() error
+	// Failure-injection points of an archive export (tests only): the link that
+	// moves it into place, and a call before the copy made where links fail,
+	// which returns what to copy.
+	linkArchive     func(oldname, newname string) error
+	archiveFallback func(io.Reader) io.Reader
 	// Called with each project's name as a rollout starts it (tests only).
 	rolloutHook func(project string)
 	// Parsed rollout records by path, valid while the file is unchanged.

@@ -281,6 +281,8 @@ exported apps/sales-dash@main (7fd51b73d17142f6124d2fc670bec2568025d0f8) to /dep
 128 files, 1.4 MiB
 ```
 
+An export never overwrites an existing file. On a file system without hard links, an archive is copied into a newly created file, so a reader there can see it grow.
+
 The summary names the commit in full so a deploy can record it. With `--to -`, the archive goes to stdout and the summary to stderr (`--json` can not be combined with `--to -`).
 
 Errors: `EXPORT_TARGET_EXISTS`, `INVALID_ARGUMENT` (a target inside the store root, `--format dir` with `--to -`), `REVISION_NOT_FOUND`, `NESTED_REPOSITORY` (a gitlink in the commit).

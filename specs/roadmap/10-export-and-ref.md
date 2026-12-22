@@ -41,7 +41,11 @@ workspace and clade internals are never included.
 - `--format tar` / `tgz`: `--to <file>` must not exist (`EXPORT_TARGET_EXISTS`),
   or is `-` for stdout. With `-`, the archive is the only thing on stdout and
   the result summary goes to stderr; `--json` with `--to -` is
-  `INVALID_ARGUMENT`, because stdout is taken.
+  `INVALID_ARGUMENT`, because stdout is taken. The archive is written to a
+  sibling temporary file and hard-linked to `<file>`, which never replaces a
+  file. Where links don't work, `<file>` is created exclusively and filled
+  from the temporary, so only there can a reader see it grow, and a kill leave
+  it partial.
 - Content is read with `ls-tree -r -z` and `cat-file --batch`, and the
   archive is written by clade itself (Go `archive/tar`). `git archive` is
   **not** used, because it applies in-tree `.gitattributes` (`export-ignore`,
@@ -118,6 +122,9 @@ refs/heads/projects/apps/sales-dash/_b/main
   `maintain` can't see it). Clade never deletes it; the user removes it.
 - Old and new siblings of `--to` named like temporaries, folders and files,
   survive a directory export and an archive export.
+- Without hard links: an archive export writes the same file, leaves a target
+  created meanwhile unchanged, and leaves none when the copy fails or is
+  cancelled.
 - `tar` to stdout round-trips byte for byte against `git ls-tree` content.
 - `ref` output works with `git archive` and `git fetch` from a scratch repo.
 

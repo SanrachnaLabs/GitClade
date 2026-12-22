@@ -808,8 +808,12 @@ internals are never included, and uncommitted changes are never exported.
 - `--format tar` / `tgz`: `--to <file>` must not exist
   (`EXPORT_TARGET_EXISTS`); the file is written to a sibling temporary file
   (`<to>.clade-tmp-<random>`) and linked into place, so an existing file is
-  never overwritten. A failed export removes the temporary file; a killed one
-  can leave it behind, as above. `--to -` writes the archive to stdout, and
+  never overwritten. Where the file system can't link it (exFAT, some network
+  shares), `<file>` is created only if it doesn't exist and the archive is
+  copied into it. Only then can a reader see a file that is still growing, and
+  a killed export leave a partial `<file>`. A failed or cancelled export
+  removes what it created; a killed one can leave the temporary file behind, as
+  above. `--to -` writes the archive to stdout, and
   then the archive is the only thing on stdout and the summary goes to
   stderr. `--json` with `--to -` is `INVALID_ARGUMENT`, as is `--format dir`
   with `--to -`.

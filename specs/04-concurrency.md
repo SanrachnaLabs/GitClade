@@ -191,6 +191,9 @@ documented command. **The ref update is always the commit point.**
   a file, `.git` first, so of two clones into one `<dir>` only one gets further.
   A kill leaves that folder, and if it came during the move, part of the clone.
   `maintain` can't see it; the user deletes it (02, `clade clone`).
+- **Export:** `export` takes no lock. It never replaces a file: a folder is
+  renamed into place, and an archive is hard-linked, or where links don't work
+  created exclusively and copied (02, `clade export`).
 - **Index cache:** every snapshot starts from the branch head, or from the
   merge in progress, never from what an earlier command left in the index (01
   §7), so a command that was killed or refused affects no later one. A kill can leave a half-written `<branch>.index.lock`. Git
