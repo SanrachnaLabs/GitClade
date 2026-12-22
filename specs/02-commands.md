@@ -818,8 +818,12 @@ internals are never included, and uncommitted changes are never exported.
 - `--format tar` / `tgz`: `--to <file>` must not exist
   (`EXPORT_TARGET_EXISTS`); the file is written to a sibling temporary file
   (`<to>.clade-tmp-<random>`) and linked into place, so an existing file is
-  never overwritten. A failed export removes the temporary file; a killed one
-  can leave it behind, as above. `--to -` writes the archive to stdout, and
+  never overwritten. Where the file system can't link it (exFAT, some network
+  shares), `<file>` is created only if it doesn't exist and the archive is
+  copied into it. Only then can a reader see a file that is still growing, and
+  a killed export leave a partial `<file>`. A failed or cancelled export
+  removes what it created; a killed one can leave the temporary file behind, as
+  above. `--to -` writes the archive to stdout, and
   then the archive is the only thing on stdout and the summary goes to
   stderr. `--json` with `--to -` is `INVALID_ARGUMENT`, as is `--format dir`
   with `--to -`.
@@ -864,7 +868,18 @@ boundary: anyone with file access to the store can read all of it.
   and must not be the store root or inside it (`CLONE_TARGET_NOT_ALLOWED`; a
   clone inside a project folder would be versioned as a nested repository).
   Real paths are compared, as for `export`, and this is checked before
-  anything is created. A failed clone removes what it made.
+  anything is created.
+- **A clone never deletes or overwrites a file it didn't make.** It is built in
+  a private folder, `<dir>/.clade-tmp-<random>`, and then moved up into
+  `<dir>`, `.git` first, replacing nothing. If a name is taken by then (another
+  clone finished first, or someone put a file there), the clone takes back what
+  it moved and fails with `CLONE_TARGET_EXISTS`, so of two clones into one
+  `<dir>` at most one succeeds. A file with any other name put there meanwhile
+  stays beside the clone, untracked. A failed or cancelled clone removes its
+  private folder, and `<dir>` itself if it made it and it is empty; everything
+  else stays. A killed clone can leave `.clade-tmp-*` in `<dir>` (and, if it
+  was killed while moving, part of the clone). A new clone there is
+  `CLONE_TARGET_EXISTS` until you delete what was left.
 - `git init`, then `<dir>/.git/objects/info/alternates` is written with
   `<root>/.store/repo.git/objects`. **No objects are copied**: the clone reads
   the store's objects directly, so it is instant for any size and holds no
@@ -899,8 +914,8 @@ boundary: anyone with file access to the store can read all of it.
 - With a `clade+https://` (or loopback `clade+http://`) address instead of a
   project, the clone is made through a server (`clade serve`) and has no
   store: see "The client" under `clade serve`. Everything above about
-  `<dir>`, `-b` and the failed-clone cleanup holds; there are no alternates and no
-  `clade.root`, and `PROJECT_NOT_FOUND` is also what a project the token can't
+  `<dir>` and `-b` holds, including what a failed clone removes; there are no
+  alternates and no `clade.root`, and `PROJECT_NOT_FOUND` is also what a project the token can't
   see gets.
 
 Output:

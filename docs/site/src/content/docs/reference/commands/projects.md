@@ -281,6 +281,8 @@ exported apps/sales-dash@main (7fd51b73d17142f6124d2fc670bec2568025d0f8) to /dep
 128 files, 1.4 MiB
 ```
 
+An export never overwrites an existing file. On a file system without hard links, an archive is copied into a newly created file, so a reader there can see it grow.
+
 The summary names the commit in full so a deploy can record it. With `--to -`, the archive goes to stdout and the summary to stderr (`--json` can not be combined with `--to -`).
 
 Errors: `EXPORT_TARGET_EXISTS`, `INVALID_ARGUMENT` (a target inside the store root, `--format dir` with `--to -`), `REVISION_NOT_FOUND`, `NESTED_REPOSITORY` (a gitlink in the commit).
@@ -314,6 +316,8 @@ upstream clade::templates/react
 ```
 
 `origin` is `clade::<project>`. A fork that follows its parent also gets a read-only `upstream`. If an actor is given (`--actor` or `CLADE_ACTOR`), the clone's `user.name` and `user.email` are set so commits there have a valid author.
+
+`<dir>` must not exist or be empty. A clone never deletes or overwrites a file it did not make: if it fails or is cancelled, it removes only what it made, and if a name it needs was taken meanwhile it fails with `CLONE_TARGET_EXISTS`. It is built in `<dir>/.clade-tmp-<random>` first. A killed clone can leave that folder behind (or, if killed at the very end, part of the clone); delete it yourself before cloning there again.
 
 A `clade+https://host:port/<project>` address in place of `<project>` clones from a [`clade serve`](/reference/commands/store/#clade-serve) server instead. That form needs no store, no `--root` and no `--actor`, and reads the token from `CLADE_TOKEN`.
 

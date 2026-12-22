@@ -186,6 +186,14 @@ documented command. **The ref update is always the commit point.**
 | `branch delete` / `delete` | stage → tombstones → new folder in `trash/` → rename workspaces into it → ref transaction | If the transaction fails, the renames are undone and the empty folder removed. On a kill between the rename and the transaction: `missing_workspace`, with the files in that folder (`trash/<project>@<branch>-<stamp>/<branch>` for a branch). Recovery is manual (operator README). |
 | `undelete` | rebuild missing workspaces in `tmp/` → move workspaces and records out of trash → ref transaction | If the transaction fails, every move is undone. On a kill between the moves and the transaction, the folders are in place but the deleted refs are unchanged, so a retry stops at `WORKSPACE_EXISTS`: move each folder back to `trash/<project>-<stamp>/<branch>` and run it again. |
 
+- **Clone:** `clone` writes nothing in the store and takes no lock. It builds
+  in `<dir>/.clade-tmp-<random>` and moves the result up without ever replacing
+  a file, `.git` first, so of two clones into one `<dir>` only one gets further.
+  A kill leaves that folder, and if it came during the move, part of the clone.
+  `maintain` can't see it; the user deletes it (02, `clade clone`).
+- **Export:** `export` takes no lock. It never replaces a file: a folder is
+  renamed into place, and an archive is hard-linked, or where links don't work
+  created exclusively and copied (02, `clade export`).
 - **Index cache:** every snapshot starts from the branch head, or from the
   merge in progress, never from what an earlier command left in the index (01
   §7), so a command that was killed or refused affects no later one. A kill can leave a half-written `<branch>.index.lock`. Git

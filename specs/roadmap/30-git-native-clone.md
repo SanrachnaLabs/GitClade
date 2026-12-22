@@ -107,7 +107,11 @@ clade clone <project> <dir> [-b <branch>]
 
 1. `<dir>` must not exist or be empty (`CLONE_TARGET_EXISTS`), and must not
    be inside the store root (`CLONE_TARGET_NOT_ALLOWED`): a clone inside a
-   project folder would be versioned as a nested repo.
+   project folder would be versioned as a nested repo. Steps 2 and later run
+   in a private folder `<dir>/.clade-tmp-<random>`, whose entries are moved up
+   into `<dir>` at the end, `.git` first, replacing nothing. A name taken by
+   then is `CLONE_TARGET_EXISTS`. A failure removes only what the clone made
+   (02, `clade clone`).
 2. `git init <dir>`, then write `<dir>/.git/objects/info/alternates`
    containing `<root>/.store/repo.git/objects`. **No objects are copied.**
    The clone reads the store's objects directly.
@@ -241,7 +245,7 @@ recovery: `restore --rev HEAD --discard`.
 
 | Code | Retry | When | Hint |
 |---|---|---|---|
-| `CLONE_TARGET_EXISTS` | | `<dir>` exists and isn't empty | "Choose a new folder." |
+| `CLONE_TARGET_EXISTS` | | `<dir>` exists and isn't empty, or a name the clone needs was taken in it during the clone | "Choose a new folder." |
 | `CLONE_TARGET_NOT_ALLOWED` | | `<dir>` is inside the store root | "Clone outside `<root>`, for example `~/work/<name>`." |
 | `NON_FAST_FORWARD` | | Push isn't a fast-forward | "Run `git pull`, then push again. clade never rewrites history." |
 | `UPSTREAM_READ_ONLY` | | Push to `upstream` | "`upstream` is the template and is read-only here. Change it in its own project." |
@@ -287,5 +291,7 @@ has no JSON); the store side is visible in `changes` and `log`.
 - Same merge changing an owned path: `OWNED_PATH_CHANGED`.
 - Dirty clade workspace on that branch: push refused, workspace untouched.
 - Kill during push after object copy, before CAS: ref unchanged; retry works.
+- Two clones into one folder: exactly one succeeds. A file put in the folder
+  during a clone survives, whether the clone fails or succeeds.
 - `git gc` in the clone and `clade maintain` in the store: the clone keeps
   working.

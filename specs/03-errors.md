@@ -146,7 +146,7 @@ hints, is on the helper's stderr. Besides the codes above (`HEAD_MOVED`,
 
 | Code | Retry | When | Hint |
 |---|---|---|---|
-| `CLONE_TARGET_EXISTS` | | `<dir>` exists and isn't an empty folder | "Choose a new folder." |
+| `CLONE_TARGET_EXISTS` | | `<dir>` exists and isn't an empty folder, or a name the clone needs was taken in it during the clone | "Choose a new folder." |
 | `CLONE_TARGET_NOT_ALLOWED` | | `<dir>` is the store root or inside it (real paths) | "Clone outside `<root>`, for example `~/work/<name>`." |
 | `NON_FAST_FORWARD` | | The push isn't a fast-forward, even with `+` or `--force` | "Run `git pull --no-rebase`, then push again. clade never rewrites history." |
 | `UPSTREAM_READ_ONLY` | | Any push to `upstream` (a URL that isn't the clone's project) | "`upstream` is the template and is read-only here. Change it in its own project." |

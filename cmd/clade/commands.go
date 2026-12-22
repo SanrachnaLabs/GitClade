@@ -204,7 +204,9 @@ anything else fails with EXPORT_TARGET_EXISTS. Files are written to a sibling
 <path>.clade-tmp-<random> folder and moved into place, so a reader never sees
 half an export. --format tar or tgz writes one archive file, which must not
 exist; it goes through a sibling <path>.clade-tmp-<random> file in the same
-way. A killed export can leave that folder or file behind: clade never deletes
+way. On a file system without hard links the archive is copied into <path>
+instead, so a reader can see it grow and a killed export can leave it partial.
+A killed export can also leave that folder or file behind: clade never deletes
 it, and you can remove it yourself. --to - writes the archive to stdout and
 the summary to stderr (--json cannot be combined with --to -). Any other --to
 must be outside the store root: a path inside it would land in a project
@@ -221,6 +223,10 @@ export-ignore and export-subst attributes are not applied.`,
 			description: `Make <dir> a git repository of a project, for tools and agents that work
 with plain git: git status, git diff, git commit, git push all work in it.
 <dir> must not exist, or be an empty folder, and must not be inside the store.
+A clone never deletes or overwrites a file it did not make: a failed one removes
+only what it made. It is built in <dir>/.clade-tmp-<random> and moved into <dir>;
+a killed clone can leave that folder (or part of the clone) behind, and you can
+delete it.
 
 The clone copies no objects: it reads the store's own through git alternates,
 so it is instant whatever the project's size. Its remote origin is

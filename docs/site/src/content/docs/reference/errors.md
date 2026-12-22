@@ -116,7 +116,7 @@ The detail lines list the offending paths.
 
 | Code | When | Typical hint |
 |---|---|---|
-| `CLONE_TARGET_EXISTS` | `<dir>` exists and is not an empty folder. | "Choose a new folder." |
+| `CLONE_TARGET_EXISTS` | `<dir>` exists and is not an empty folder, or a name the clone needs was taken in it during the clone. | "Choose a new folder." |
 | `CLONE_TARGET_NOT_ALLOWED` | `<dir>` is the store root or inside it. | "Clone outside `<root>`, for example `~/work/<name>`." |
 | `NON_FAST_FORWARD` | The push is not a fast-forward, even with `+` or `--force`. | "Run `git pull --no-rebase`, then push again. clade never rewrites history." |
 | `UPSTREAM_READ_ONLY` | Any push to `upstream`. | "`upstream` is the template and is read-only here. Change it in its own project." |
