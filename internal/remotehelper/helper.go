@@ -386,6 +386,9 @@ func (h *helper) pushOne(spec string) (dst string, moved bool, err error) {
 		req.Commit = commit
 	}
 	result, err := h.store.Receive(h.ctx, h.opts, req)
+	for _, note := range result.Notes {
+		fmt.Fprintf(h.Err, "note: %s\n", note)
+	}
 	return dst, err == nil && result.Changed(), err
 }
 

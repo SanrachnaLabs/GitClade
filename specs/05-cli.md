@@ -262,7 +262,7 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `cat` | `path`, `size`, `offset`, `end`, `truncated` (continue with `--offset <end>`), `binary`, and unless a binary file was left out (no `--binary`), `encoding` and `content`. `encoding` is `utf-8` when the bytes are valid UTF-8 and `base64` otherwise. |
 | `ls` | Per entry: `path` (no trailing `/`), `type` (`blob`, `tree` or `commit`), `mode`, `sha`, `size` (files only), `executable`. `-l` changes nothing. Then `next_cursor`. |
 | `restore` | `project`, `branch`, `target`, `outcome` (`already_at`, `restored`: a new commit, or `reset`: the workspace went back to the head without a commit), `dry_run`, `new_commit`, `head` (the branch's head afterwards; unchanged by a dry run), a change list, `merge_aborted`, `discarded_tree` and `recover` (the command that gets the discarded files back). |
-| `branch create` | `project`, `branch`, `head`, `workspace`. |
+| `branch create` | `project`, `branch`, `head`, `workspace`, `notes` (left out when there are none). |
 | `branch list` | Per branch: `project` and a branch. `--full` changes nothing. |
 | `branch delete` | `project`, `branch`, `merged`, `ref`, `tombstone`, `trash`, `notes`. |
 | `merge` | `project`, `from`, `into`, `from_commit`, `outcome` (`up_to_date`, `fast_forward`, `merged` or `conflict`), `dry_run`, `previous`, `head`, a change list for a fast-forward or merge, and for a conflict `conflicts`: `[{path, kind, message}]` and `workspace`. A conflict exits 4, with the `MERGE_CONFLICT` error object on stderr. |

@@ -69,6 +69,8 @@ type ReceiveResult struct {
 	Objects int
 	Packed  bool
 	DryRun  bool
+	// Notes are what creating a new branch had to say.
+	Notes []string
 }
 
 // Changed reports whether the push moved a ref.
@@ -236,7 +238,7 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 		}
 	}
 	if old == "" {
-		_, err := s.createBranch(ctx, opts, project, branch, branchStart{
+		created, err := s.createBranch(ctx, opts, project, branch, branchStart{
 			Label: "push",
 			Resolve: func(ctx context.Context, _ git.Heads) (string, error) {
 				if ok, err := s.Executor().HasCommit(ctx, tip); err != nil || !ok {
@@ -254,6 +256,7 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 			}
 			return ReceiveResult{}, err
 		}
+		result.Notes = created.Notes
 		return result, nil
 	}
 	if err := s.advanceBranch(ctx, opts, project, branch, old, tip); err != nil {

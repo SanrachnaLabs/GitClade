@@ -749,8 +749,9 @@ Brings back one deletion of `<project>`, under its own ID or under `--as`.
    was already missing at delete time), the tombstone's tree is checked out
    into `tmp/` with a fresh index.
 5. Move each workspace into place, and move its kept merge state and branch
-   creation record back. Leftover index caches are dropped, so staging
-   rebuilds them.
+   creation record back. A leftover folder where a branch workspace goes is
+   moved to trash and noted, as in `branch create`. Leftover index caches are
+   dropped, so staging rebuilds them.
 6. In one ref transaction: for each branch, create its head at the old head
    and delete its deleted ref, checked against the tombstone. If the
    transaction fails, every move is undone and the deleted refs are
@@ -1476,9 +1477,12 @@ clade branch create <project> <branch> [--from <rev>] [--meta <key=value>]...
    is a group containing this name, or this name is a group containing it,
    fail with `BRANCH_NAME_CONFLICT`.
 5. Build the workspace in `.store/tmp/`, then rename it to
-   `.store/branches/<project>/_b/<branch>`. A leftover directory at the target
-   with no ref is replaced, since `.store/branches/` is fully owned by
-   GitClade.
+   `.store/branches/<project>/_b/<branch>`. A leftover folder at the target
+   with no ref may hold someone's only copy of a file, so it is not deleted:
+   it moves to a new folder `.store/trash/leftover@<n>/`, where `maintain`
+   keeps it 7 days, and a note gives its path. An empty one is just removed. If
+   the command then fails, the folder goes back. `.store/branches/` is fully
+   owned by GitClade.
 6. `create` the branch ref (fails if it exists). main is not checked: the
    shared project lock already keeps the project from being deleted, and
    commits to main may go on meanwhile.
@@ -1498,6 +1502,9 @@ created branch region-filter of apps/sales-dash at 5d0e7b19c2aa
 head: 5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e
 workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
 ```
+
+A push through git that creates a branch shows the note on stderr; a push to a
+server does not show it.
 
 ### `clade branch list <project>`
 

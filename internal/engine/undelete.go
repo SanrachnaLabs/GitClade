@@ -170,7 +170,7 @@ type UndeletedBranch struct {
 // every workspace (from trash, or else from its tombstone), and the merge
 // states and branch records that were kept in trash. The deleted refs are
 // removed in the same ref transaction that recreates the heads.
-func (s *Store) Undelete(ctx context.Context, opts Options, source string, input UndeleteOptions) (UndeleteResult, error) {
+func (s *Store) Undelete(ctx context.Context, opts Options, source string, input UndeleteOptions) (_ UndeleteResult, failure error) {
 	if err := validate.ProjectID(source); err != nil {
 		return UndeleteResult{}, err
 	}
@@ -302,10 +302,17 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 				}
 			})
 		} else {
-			// .store/branches is GitClade's: a folder there without a ref is
-			// left over from an interrupted create or delete.
-			if err := os.RemoveAll(workspace); err != nil {
-				return UndeleteResult{}, storeIOError("remove leftover branch workspace", workspace, err)
+			kept, putBack, err := s.setAsideLeftover(target, b.Branch)
+			if err != nil {
+				return UndeleteResult{}, err
+			}
+			if kept != "" {
+				result.Notes = append(result.Notes, leftoverNote(kept))
+				undo = append(undo, func() {
+					if putBack() != nil {
+						failure = leftBehind(failure, clierr.Say("The folder that was at "+workspace+" is in "+kept+"."))
+					}
+				})
 			}
 			if err := os.MkdirAll(filepath.Dir(workspace), 0755); err != nil {
 				return UndeleteResult{}, storeIOError("create branch workspace directory", workspace, err)
@@ -360,6 +367,9 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 	if err := s.Executor().RestoreRefs(ctx, restores, opts.Actor.String()); err != nil {
 		if errors.Is(err, git.ErrRefStateUnknown) {
 			committed = true // nothing is undone
+			for _, note := range result.Notes {
+				err = leftBehind(err, clierr.Say(note))
+			}
 			err = leftBehind(err, clierr.Say("The workspaces were left in place. If clade list doesn't show "+target+", move each back to "+container+"/<branch> and run clade undelete again."))
 		}
 		return UndeleteResult{}, err
