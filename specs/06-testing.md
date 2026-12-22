@@ -220,6 +220,9 @@ return**.
   a template's `.clade-own` never arrives; the file is read from the branch
   head, not the workspace; `INVALID_OWN_FILE` names the line; the parser has
   its own table of patterns (`internal/ownfile`).
+- Pattern matching: hostile patterns (many `*` or `**`, huge classes) finish
+  quickly; random and fuzzed patterns give the same answers as a plain
+  recursive matcher; the server's owned-path check stops when its request ends.
 - `--take-upstream` and `--keep-own` change those paths (files and `dir/`)
   and nothing else; the longest name wins and beats `.clade-own`; the same path
   in both, an invalid path and `--skip` with them are `INVALID_ARGUMENT` or

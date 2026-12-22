@@ -15,6 +15,7 @@ package ownfile
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -44,7 +45,28 @@ type rule struct {
 	negate   bool
 	dirOnly  bool
 	anchored bool
-	segments []string // the glob split on "/"
+	segments []segment // the glob split on "/"
+}
+
+// segment is one part of a pattern between slashes, ready to match.
+type segment struct {
+	deep     bool // the part is "**"
+	elements []element
+}
+
+// element is "*", or something that takes exactly one character: "?", a class
+// or a given character.
+type element struct {
+	kind  byte   // '*', '?', '[', or 0 for the character r
+	r     rune   // for kind 0
+	class *class // for kind '['
+}
+
+// class is a bracket expression such as [!a-c[:digit:]], read once.
+type class struct {
+	negate bool
+	ranges [][2]rune // a single character is a range of one
+	posix  []string
 }
 
 // Parse reads the file's content. The error, if any, is a *ParseError naming
@@ -97,11 +119,11 @@ func parseLine(number int, text string) (rule, bool, error) {
 	if strings.Contains(line, "/") {
 		r.anchored = true
 	}
-	r.segments = strings.Split(line, "/")
-	for _, segment := range r.segments {
-		if err := checkGlob(segment); err != "" {
+	for _, glob := range strings.Split(line, "/") {
+		if err := checkGlob(glob); err != "" {
 			return fail(err)
 		}
+		r.segments = append(r.segments, compileSegment(glob))
 	}
 	return r, true, nil
 }
@@ -122,6 +144,7 @@ func trimTrailingSpaces(line string) string {
 
 // checkGlob reports what is malformed in one segment, or "".
 func checkGlob(glob string) string {
+	found := 0
 	for i := 0; i < len(glob); i++ {
 		switch glob[i] {
 		case '\\':
@@ -130,7 +153,7 @@ func checkGlob(glob string) string {
 			}
 			i++
 		case '[':
-			end := classEnd(glob, i)
+			end := classEnd(glob, i, &found)
 			if end < 0 {
 				return "unterminated [ in the pattern"
 			}
@@ -141,7 +164,8 @@ func checkGlob(glob string) string {
 }
 
 // classEnd returns the index of the ] closing the class that opens at glob[open], or -1.
-func classEnd(glob string, open int) int {
+// found is nextColon's, shared by the calls for one glob.
+func classEnd(glob string, open int, found *int) int {
 	i := open + 1
 	if i < len(glob) && (glob[i] == '!' || glob[i] == '^') {
 		i++
@@ -155,8 +179,8 @@ func classEnd(glob string, open int) int {
 			i++
 		case '[':
 			if i+1 < len(glob) && glob[i+1] == ':' {
-				if end := strings.Index(glob[i+2:], ":]"); end >= 0 {
-					i += 2 + end + 1
+				if end := nextColon(glob, i+2, found); end < len(glob) {
+					i = end + 1
 				}
 			}
 		case ']':
@@ -164,6 +188,108 @@ func classEnd(glob string, open int) int {
 		}
 	}
 	return -1
+}
+
+// nextColon returns where the first ":]" at or after from starts, or len(glob).
+// found holds the last answer, so that for rising from the glob is read once,
+// however many "[:" it has.
+func nextColon(glob string, from int, found *int) int {
+	if *found < from {
+		if at := strings.Index(glob[from:], ":]"); at >= 0 {
+			*found = from + at
+		} else {
+			*found = len(glob)
+		}
+	}
+	return *found
+}
+
+// compileSegment reads one segment's * ? [...] and backslash escapes. A broken
+// class or escape, which checkGlob refuses, becomes a class that matches nothing.
+func compileSegment(glob string) segment {
+	s := segment{deep: glob == "**"}
+	never := element{kind: '[', class: &class{}}
+	found := 0
+	for i := 0; i < len(glob); {
+		var e element
+		switch glob[i] {
+		case '*':
+			i++
+			// Stars in a row mean what one does.
+			if n := len(s.elements); n > 0 && s.elements[n-1].kind == '*' {
+				continue
+			}
+			e.kind = '*'
+		case '?':
+			i++
+			e.kind = '?'
+		case '[':
+			end := classEnd(glob, i, &found)
+			if end < 0 {
+				s.elements = append(s.elements, never)
+				return s
+			}
+			e = element{kind: '[', class: compileClass(glob[i : end+1])}
+			i = end + 1
+		default:
+			if glob[i] == '\\' {
+				if i++; i == len(glob) {
+					s.elements = append(s.elements, never)
+					return s
+				}
+			}
+			r, size := utf8.DecodeRuneInString(glob[i:])
+			e.r = r
+			i += size
+		}
+		s.elements = append(s.elements, e)
+	}
+	return s
+}
+
+// compileClass reads a bracket expression, brackets included.
+func compileClass(text string) *class {
+	body := []rune(text[1 : len(text)-1])
+	c := &class{}
+	if len(body) > 0 && (body[0] == '!' || body[0] == '^') {
+		c.negate, body = true, body[1:]
+	}
+	colon := 0 // where the next ":]" was last found; len(body) once there is none
+	for i := 0; i < len(body); i++ {
+		r := body[i]
+		switch {
+		case r == '[' && i+1 < len(body) && body[i+1] == ':':
+			if colon < i+2 {
+				for colon = i + 2; colon < len(body); colon++ {
+					if body[colon] == ':' && colon+1 < len(body) && body[colon+1] == ']' {
+						break
+					}
+				}
+			}
+			if colon < len(body) {
+				name := string(body[i+2 : colon])
+				if slices.Contains(posixNames, name) && !slices.Contains(c.posix, name) {
+					c.posix = append(c.posix, name)
+				}
+				i = colon + 1
+				continue
+			}
+		case r == '\\' && i+1 < len(body):
+			i++
+			r = body[i]
+		}
+		hi := r
+		if i+2 < len(body) && body[i+1] == '-' {
+			hi = body[i+2]
+			if hi == '\\' && i+3 < len(body) {
+				hi = body[i+3]
+				i++
+			}
+			i += 2
+		}
+		c.ranges = append(c.ranges, [2]rune{r, hi})
+	}
+	return c
 }
 
 // Patterns lists the rules as written, without comments, for display.
@@ -181,153 +307,119 @@ func (m *Matcher) Owned(path string) bool {
 	if path == FileName {
 		return true
 	}
-	segments := strings.Split(path, "/")
+	var names [][]rune
+	for _, name := range strings.Split(path, "/") {
+		names = append(names, []rune(name))
+	}
 	owned := false
 	for _, r := range m.rules {
 		// A rule that matches a folder matches what is in it; a later rule
 		// decides, so a re-include after a folder rule wins for its own path.
-		for n := 1; n <= len(segments); n++ {
-			if r.matches(segments[:n], n < len(segments)) {
-				owned = !r.negate
-				break
-			}
+		if r.matches(names) {
+			owned = !r.negate
 		}
 	}
 	return owned
 }
 
-// matches reports whether the rule matches the path made of segments, which is
-// a folder when dir is set.
-func (r rule) matches(segments []string, dir bool) bool {
-	if r.dirOnly && !dir {
-		return false
+// matches reports whether the rule matches the file made of names, or one of
+// the folders it is in.
+func (r rule) matches(names [][]rune) bool {
+	if r.dirOnly {
+		names = names[:len(names)-1] // the folders only
 	}
 	if !r.anchored {
-		return globSegment(r.segments[0], segments[len(segments)-1])
+		return slices.ContainsFunc(names, func(name []rune) bool { return matchElements(r.segments[0].elements, name) })
 	}
-	return matchSegments(r.segments, segments)
+	return matchPrefix(r.segments, names)
 }
 
-// matchSegments matches glob segments against path segments. "**" matches any
-// number of whole segments, but at the end of a pattern at least one.
-func matchSegments(glob, path []string) bool {
-	if len(glob) == 0 {
-		return len(path) == 0
-	}
-	if glob[0] == "**" {
-		if len(glob) == 1 {
-			return len(path) > 0
-		}
-		for skip := 0; skip <= len(path); skip++ {
-			if matchSegments(glob[1:], path[skip:]) {
-				return true
-			}
-		}
-		return false
-	}
-	if len(path) == 0 || !globSegment(glob[0], path[0]) {
-		return false
-	}
-	return matchSegments(glob[1:], path[1:])
-}
-
-// globSegment matches one path segment with * ? [...] and backslash escapes.
-func globSegment(glob, name string) bool {
-	g, n := []rune(glob), []rune(name)
-	return globRunes(g, n)
-}
-
-func globRunes(g, n []rune) bool {
-	for len(g) > 0 {
-		switch g[0] {
-		case '*':
-			for len(g) > 0 && g[0] == '*' {
-				g = g[1:]
-			}
-			if len(g) == 0 {
-				return true
-			}
-			for i := 0; i <= len(n); i++ {
-				if globRunes(g, n[i:]) {
-					return true
-				}
-			}
-			return false
-		case '?':
-			if len(n) == 0 {
-				return false
-			}
-			g, n = g[1:], n[1:]
-		case '[':
-			if len(n) == 0 {
-				return false
-			}
-			text := string(g)
-			end := classEnd(text, 0) // a byte index into text
-			if end < 0 {
-				return false
-			}
-			if !classMatches(text[:end+1], n[0]) {
-				return false
-			}
-			g, n = g[utf8.RuneCountInString(text[:end+1]):], n[1:]
-		case '\\':
-			if len(g) < 2 || len(n) == 0 || g[1] != n[0] {
-				return false
-			}
-			g, n = g[2:], n[1:]
-		default:
-			if len(n) == 0 || g[0] != n[0] {
-				return false
-			}
-			g, n = g[1:], n[1:]
-		}
-	}
-	return len(n) == 0
-}
-
-// classMatches tests r against a bracket expression such as [!a-c[:digit:]].
-func classMatches(class string, r rune) bool {
-	body := []rune(class[1 : len(class)-1])
-	negate := false
-	if len(body) > 0 && (body[0] == '!' || body[0] == '^') {
-		negate, body = true, body[1:]
-	}
-	matched := false
-	for i := 0; i < len(body); i++ {
-		c := body[i]
+// matchPrefix reports whether glob segments match the first one or more path
+// segments. "**" matches any number of whole segments, but at the end of a
+// pattern at least one.
+//
+// Only the last "**" is ever gone back to: what stands between two of them
+// takes a fixed number of segments, so its earliest place is the best one. That
+// keeps the time from growing with the number of "**".
+func matchPrefix(glob []segment, path [][]rune) bool {
+	g, p := 0, 0
+	deep, from := -1, 0 // the last "**", and where what follows it was tried
+	for p < len(path) {
 		switch {
-		case c == '[' && i+1 < len(body) && body[i+1] == ':':
-			if end := strings.Index(string(body[i+2:]), ":]"); end >= 0 {
-				name := string(body[i+2:])[:end]
-				if posixClass(name, r) {
-					matched = true
-				}
-				i += 2 + len([]rune(name)) + 1
-				continue
+		case g == len(glob):
+			return true
+		case glob[g].deep:
+			if g == len(glob)-1 {
+				return true
 			}
-		case c == '\\' && i+1 < len(body):
-			i++
-			c = body[i]
-		}
-		if i+2 < len(body) && body[i+1] == '-' {
-			hi := body[i+2]
-			if hi == '\\' && i+3 < len(body) {
-				hi = body[i+3]
-				i++
-			}
-			if c <= r && r <= hi {
-				matched = true
-			}
-			i += 2
-			continue
-		}
-		if c == r {
-			matched = true
+			deep, from = g, p
+			g++
+		case matchElements(glob[g].elements, path[p]):
+			g++
+			p++
+		case deep >= 0:
+			from++
+			g, p = deep+1, from
+		default:
+			return false
 		}
 	}
-	return matched != negate
+	return g == len(glob) && len(path) > 0
 }
+
+// matchElements matches one path segment. Everything but "*" takes exactly one
+// character, so going back to the last "*" alone finds any match there is, in
+// time bounded by the name's length squared plus the pattern's.
+func matchElements(glob []element, name []rune) bool {
+	g, n := 0, 0
+	star, from := -1, 0 // the last "*", and where what follows it was tried
+	for n < len(name) {
+		switch {
+		case g < len(glob) && glob[g].kind == '*':
+			star, from = g, n
+			g++
+		case g < len(glob) && glob[g].takes(name[n]):
+			g++
+			n++
+		case star >= 0:
+			from++
+			g, n = star+1, from
+		default:
+			return false
+		}
+	}
+	for g < len(glob) && glob[g].kind == '*' {
+		g++
+	}
+	return g == len(glob)
+}
+
+// takes reports whether an element other than "*" matches r.
+func (e element) takes(r rune) bool {
+	switch e.kind {
+	case '?':
+		return true
+	case '[':
+		return e.class.has(r)
+	}
+	return e.r == r
+}
+
+func (c *class) has(r rune) bool {
+	for _, b := range c.ranges {
+		if b[0] <= r && r <= b[1] {
+			return !c.negate
+		}
+	}
+	for _, name := range c.posix {
+		if posixClass(name, r) {
+			return !c.negate
+		}
+	}
+	return c.negate
+}
+
+var posixNames = []string{"alpha", "digit", "alnum", "upper", "lower", "space", "punct", "xdigit"}
 
 func posixClass(name string, r rune) bool {
 	switch name {
