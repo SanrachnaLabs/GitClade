@@ -1538,14 +1538,18 @@ Soft-deletes one branch other than `main`.
   at the head. Otherwise a tombstone commit captures the workspace first, as
   in `clade delete`.
 - The workspace goes to trash, and the ref is moved in one transaction. The
-  merge state file and index cache are removed.
+  merge state file and index cache are removed. It goes to
+  `.store/trash/<project>@<branch>-<unixNano>/<branch>` (`/` written as `%2F`
+  in both names): the outer folder is made at the delete, so `clade maintain`
+  keeps the files, ignored ones included, for 7 days from then, however old
+  they are. A missing workspace makes no trash entry.
 
 Output:
 
 ```text
 deleted branch region-filter of apps/sales-dash (merged into main)
 ref: refs/clade/deleted/apps/sales-dash/_b/region-filter/1765443292000000000
-trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1765443292000000000
+trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1765443292000000000/region-filter
 ```
 
 If the branch wasn't merged, the first line ends `(NOT merged into main)`
