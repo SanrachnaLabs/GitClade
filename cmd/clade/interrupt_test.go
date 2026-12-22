@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
 // A real Ctrl-C to the real binary while it merges. A git in front of the real
@@ -149,4 +151,27 @@ func TestSigintDuringAMerge(t *testing.T) {
 			t.Fatalf("exit = %v\n%s", err, m.stderr)
 		}
 	})
+}
+
+// A write that finished although Ctrl-C arrived reports success, and doesn't
+// go on to maintain the store.
+func TestFinishedWriteStartsNoMaintenanceAfterCtrlC(t *testing.T) {
+	t.Setenv("CLADE_AUTO_MAINTAIN", "1")
+	root, run := projectCLI(t)
+	if code, _, stderr := run("create", "apps/auto"); code != 0 {
+		t.Fatal(stderr)
+	}
+	seedAutoObjects(t, root)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	observed := git.WithInvocationObserver(ctx, func(args []string) {
+		if slices.Contains(args, "update-ref") {
+			cancel()
+		}
+	})
+	env := map[string]string{"CLADE_ROOT": root, "CLADE_ACTOR": "agent:auto"}
+	code, stdout, stderr := runCLI(observed, []string{"commit", "apps/auto", "-m", "Empty", "--allow-empty"}, env)
+	if code != 0 || !strings.Contains(stdout, "committed ") || stderr != "" {
+		t.Errorf("code %d, %q, %q", code, stdout, stderr)
+	}
 }

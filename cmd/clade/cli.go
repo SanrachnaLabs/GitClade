@@ -257,7 +257,8 @@ func (a *app) run(ctx context.Context, args []string) int {
 	code := a.fail(failCtx, err, cmd)
 	// Engine handlers have returned, releasing all command locks. Maintenance
 	// errors (including cancellation during maintenance) cannot undo this result.
-	if code == 0 && cmd.write && !cmd.values.dryRun && a.getenv("CLADE_AUTO_MAINTAIN") != "0" {
+	// After a Ctrl-C that the write finished through, don't start more work.
+	if code == 0 && ctx.Err() == nil && cmd.write && !cmd.values.dryRun && a.getenv("CLADE_AUTO_MAINTAIN") != "0" {
 		if note := store.AutoMaintain(ctx); note != "" {
 			a.Note("%s", note)
 		}
