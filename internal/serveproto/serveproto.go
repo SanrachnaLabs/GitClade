@@ -88,8 +88,8 @@ type PushHeader struct {
 	DryRun  bool     `json:"dry_run,omitempty"`
 }
 
-// MaxHeader bounds a push's JSON header.
-const MaxHeader = 1 << 20
+// MaxHeader bounds a push's JSON header, and what the client reads of an error.
+const MaxHeader = 64 << 20
 
 // WritePush writes the header of a push in front of its pack: a 4-byte
 // big-endian length, then the JSON.
@@ -118,9 +118,14 @@ func ReadPushHeader(r io.Reader) (PushHeader, error) {
 	if n == 0 || n > MaxHeader {
 		return PushHeader{}, fmt.Errorf("push header of %d bytes", n)
 	}
-	data := make([]byte, n)
-	if _, err := io.ReadFull(r, data); err != nil {
+	// The length is only the client's word so far: the buffer grows with what
+	// arrives.
+	data, err := io.ReadAll(io.LimitReader(r, int64(n)))
+	if err != nil {
 		return PushHeader{}, err
+	}
+	if len(data) < int(n) {
+		return PushHeader{}, io.ErrUnexpectedEOF
 	}
 	var h PushHeader
 	if err := json.Unmarshal(data, &h); err != nil {

@@ -207,7 +207,7 @@ name is `INVALID_BRANCH_NAME`. Both checks happen before any process starts.
 | Code | Retry | When | Hint |
 |---|---|---|---|
 | `LOCKED` | **yes** | A lock wasn't acquired within `--lock-timeout` | "Another clade command is running on `<project>@<branch>`. Retry in a few seconds." |
-| `INTERRUPTED` | **yes** (exit 130) | Interrupted by `SIGINT` or `SIGTERM` before the point of no return (04 §6); a later interrupt lets the write finish | "Interrupted before completing. Nothing was committed." |
+| `INTERRUPTED` | **yes** (exit 130) | Interrupted by `SIGINT` or `SIGTERM` before the point of no return (04 §6; a later interrupt lets the write finish), or a `clade serve` request that ran out of `--request-timeout` | "Interrupted before completing. Nothing was committed." |
 
 ### Store and environment
 

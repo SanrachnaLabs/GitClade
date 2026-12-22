@@ -354,6 +354,7 @@ about 52 ms per poll.
 ```text
 clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
             [--max-body <size>] [--max-concurrent <n>]
+            [--request-timeout <duration>]
 clade serve token add <id> --actor <kind>:<id> --project <pattern>... [--read-only] [--expires <time>]
 clade serve token list
 clade serve token remove <id>
@@ -370,8 +371,9 @@ same `git-remote-clade` helper, reached through `clade clone clade+https://…`
 server holds no state beyond open connections and a short cache of what a token
 may see; every operation is the engine code of the CLI, under the same locks
 (04 §2). `SIGTERM` (or Ctrl-C) stops accepting connections, lets running
-requests finish for at most 30 s, then closes what is left and exits 0 (a
-running push that is cut off leaves only unreferenced objects, 04 §6).
+requests and maintenance finish for at most 30 s, then closes and cancels what
+is left and exits 0 (a running push that is cut off leaves only unreferenced
+objects, 04 §6).
 
 - **TLS is required** unless `--listen` is a loopback address (`127.0.0.0/8`,
   `::1` or `localhost`; an empty host, `0.0.0.0` and `::` are not). Without it, serve
@@ -385,8 +387,15 @@ running push that is cut off leaves only unreferenced objects, 04 §6).
   read), `shutting_down`, `stopped` and, if the grace period ran out, `shutdown_forced`.
 - **Limits.** `--max-body` (default 512 MiB; `KiB`, `MiB`, `GiB` or bytes) bounds a push body,
   counted while it is read, so a body that lies about its length is cut off at the
-  limit. `--max-concurrent` (default 32) bounds requests in flight; the one over the
-  limit gets `SERVER_BUSY` (HTTP 503, `Retry-After`). A request may take 10 minutes.
+  limit. A fetch or a push may name any number of commits and refs: there is no count
+  limit, only a size one (64 MiB for a fetch's lists and for a push's list of refs).
+  `--max-concurrent` (default 32) bounds requests in flight; the one over the
+  limit gets `SERVER_BUSY` (HTTP 503, `Retry-After`). `--request-timeout` (default
+  1 h, a duration such as `90m`; zero or less is a usage error) bounds one request,
+  its whole transfer included. A request that runs out of it is answered
+  `INTERRUPTED` if nothing was sent yet, and otherwise cut off; either way its log
+  line has a `cause` that names `--request-timeout`. A push cut off this way may
+  already have moved some of its refs.
   Fetch and push of one project serialize only where the CLI does (branch locks);
   different projects run in parallel.
 
@@ -494,7 +503,11 @@ project path (01 §4) is `INVALID_ARGUMENT` before it touches the disk.
 
 The result per ref is `{ref, ok, outcome, commits, error}` with outcome `updated`, `created`,
 `deleted` or `up-to-date`, and the error object as above. After a push that moved a
-ref the server runs the automatic maintenance of every write command.
+ref the server runs the automatic maintenance of every write command, once the
+push is answered and in the background: it holds no request slot and isn't held
+to `--request-timeout`. A server runs one at a time; pushes that land during a
+run lead to at most one more check after it. Its note, or its failure, is a
+`maintenance` event in the log and never changes a push's result.
 
 **The client.** `clade clone clade+https://host:port/<project> <dir> [-b <branch>]`
 (`clade+http://` is accepted only for a loopback host). It needs no store, no `--root`

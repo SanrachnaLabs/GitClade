@@ -76,6 +76,7 @@ this version (see Open questions).
 ```text
 clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
             [--max-body <size>] [--max-concurrent <n>]
+            [--request-timeout <duration>]
 ```
 
 - **TLS is required** unless `--listen` is a loopback address. Behind a TLS
@@ -85,8 +86,10 @@ clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
   never logged.
 - Every operation runs the same engine code as the CLI, with the same locks.
   The server holds no state of its own beyond open connections.
-- `SIGTERM`: stop accepting connections, let running requests finish
-  (at most 30 s), exit.
+- `SIGTERM`: stop accepting connections, let running requests and
+  maintenance finish (at most 30 s), exit.
+- Automatic maintenance after a push runs in the background, one at a time,
+  so the push is answered at once.
 
 ## Authentication and scope
 
@@ -129,7 +132,10 @@ first clone downloads the project's full history (including the template's).
 ## Limits
 
 - `--max-body` (default 512 MiB) per push; `--max-concurrent` (default 32)
-  requests; per-request timeout 10 min.
+  requests; `--request-timeout` (default 1 h) per request, the whole transfer
+  included.
+- No limit on how many commits a fetch names or refs a push updates. Their
+  lists are bounded by size: 64 MiB for a fetch body and for a push's header.
 - Fetch and push of one project serialize only where the CLI would (branch
   locks); different projects run in parallel.
 

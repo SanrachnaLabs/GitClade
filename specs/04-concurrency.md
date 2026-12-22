@@ -12,7 +12,8 @@ adds no lock and no state of its own: every request takes the locks the CLI
 command would, in the same order (§2), so a server and CLI processes on the same
 store coordinate exactly like two CLI processes. What it adds is bounded work: at
 most `--max-concurrent` requests in flight (the next gets `SERVER_BUSY` at once, it
-doesn't queue), a body of at most `--max-body`, a request time of 10 minutes
+doesn't queue), a body of at most `--max-body`, a request time of at most
+`--request-timeout` (default 1 h)
 (a request that waits longer for a lock is `LOCKED`, retryable, as with
 `--lock-timeout`), and a pushed pack goes to a private quarantine folder before
 it may touch the store (§6). The token file is rewritten under its own lock

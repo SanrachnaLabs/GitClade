@@ -1173,8 +1173,8 @@ func TestPayloadTooLarge(t *testing.T) {
 	}
 	f.noQuarantine()
 	// A huge fetch body is refused too.
-	r = f.do("POST", "/v1/projects/apps/mine/fetch", tok, io.MultiReader(strings.NewReader(`{"wants":["`+strings.Repeat("a", 2<<20)+`"]}`)))
-	if r.status != 413 {
+	r = f.do("POST", "/v1/projects/apps/mine/fetch", tok, io.MultiReader(strings.NewReader(`{"wants":["`+strings.Repeat("a", maxSmallBody)+`"]}`)))
+	if r.status != 413 || r.code(t) != "PAYLOAD_TOO_LARGE" {
 		t.Errorf("fetch body: %d", r.status)
 	}
 }

@@ -201,6 +201,7 @@ Serve the same push and fetch rules as the [`clade::` remote](/guides/plain-git/
 ```text
 clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
             [--max-body <size>] [--max-concurrent <n>]
+            [--request-timeout <duration>]
 clade serve token add <id> --actor <kind>:<id> --project <pattern>... [--read-only] [--expires <time>]
 clade serve token list
 clade serve token remove <id>
@@ -212,6 +213,11 @@ clade serve token remove <id>
 | `--tls-cert <file>`, `--tls-key <file>` | PEM certificate and key. They go together. TLS 1.2 or newer. |
 | `--max-body <size>` | Largest push body (`KiB`, `MiB`, `GiB` or bytes). Default 512 MiB. |
 | `--max-concurrent <n>` | Requests in flight. Default 32. The next one gets `SERVER_BUSY`. |
+| `--request-timeout <duration>` | Longest one request may take, the whole transfer included, such as `90m` or `2h`. Default 1 hour. A request that runs out of it is cut off, and its log line says so. |
+
+A push is answered before the automatic maintenance it may call for, which the server runs in the background, one at a time. `SIGTERM` lets running requests and maintenance finish for up to 30 seconds.
+
+A clone or push may name any number of branches. Only size is limited: `--max-body` for a push, and 64 MiB for a request's lists of commits and refs.
 
 Token commands:
 
