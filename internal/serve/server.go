@@ -27,7 +27,7 @@ import (
 const (
 	DefaultMaxBody       = 512 << 20
 	DefaultMaxConcurrent = 32
-	DefaultTimeout       = 10 * time.Minute
+	DefaultTimeout       = time.Hour
 	DefaultShutdownGrace = 30 * time.Second
 )
 
@@ -45,8 +45,8 @@ type Config struct {
 	// MaxBody bounds a push's body; MaxConcurrent the requests in flight.
 	MaxBody       int64
 	MaxConcurrent int
-	// Timeout bounds one request; ShutdownGrace is how long running requests may
-	// finish after SIGTERM.
+	// Timeout bounds one request, the whole transfer included (--request-timeout);
+	// ShutdownGrace is how long running requests may finish after SIGTERM.
 	Timeout, ShutdownGrace time.Duration
 	// LockTimeout is how long an operation waits for a store lock.
 	LockTimeout time.Duration
@@ -162,7 +162,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		ErrorLog:          nil,
 	}
 	s.event("listening", map[string]any{"addr": ln.Addr().String(), "tls": s.tls != nil, "tokens": s.cfg.Tokens.Count(),
-		"max_body": s.cfg.MaxBody, "max_concurrent": s.cfg.MaxConcurrent})
+		"max_body": s.cfg.MaxBody, "max_concurrent": s.cfg.MaxConcurrent, "request_timeout": s.cfg.Timeout.String()})
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	select {
@@ -422,9 +422,25 @@ func (w *statusWriter) Flush() {
 	}
 }
 
+// ranOutOfTime says whether err is the request's time limit: its context's
+// deadline, or the connection's while the body was still arriving.
+func ranOutOfTime(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded)
+}
+
+// timeoutCause is what the log says of a request that ran out of time.
+func (s *Server) timeoutCause() string {
+	return fmt.Sprintf("the request ran out of --request-timeout (%s)", s.cfg.Timeout)
+}
+
 // fail answers a request with the error object of 05 §7.
 func (s *Server) fail(w http.ResponseWriter, rec *request, project string, err error) {
 	e := clierr.From(err)
+	if ranOutOfTime(err) {
+		rec.cause = s.timeoutCause()
+		e = &clierr.Error{Code: clierr.Interrupted, Message: fmt.Sprintf("the request did not finish within the server's time limit of %s", s.cfg.Timeout), Retryable: true,
+			Hints: []clierr.Hint{clierr.Say("Ask the operator to raise --request-timeout.")}}
+	}
 	// One answer for a project that is not there, however it was found missing.
 	if e.Code == clierr.ProjectNotFound && project != "" {
 		e = notFound(project)
@@ -545,6 +561,9 @@ func (s *Server) fetch(ctx context.Context, w http.ResponseWriter, rec *request,
 	// Half a pack has been sent: the only honest answer is to cut the
 	// connection, which the client sees as a truncated body.
 	rec.code = clierr.From(err).Code
+	if ranOutOfTime(err) {
+		rec.cause = s.timeoutCause()
+	}
 	panic(http.ErrAbortHandler)
 }
 

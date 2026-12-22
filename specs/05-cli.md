@@ -248,7 +248,7 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `serve token add` | `id`, `actor`, `projects` (the patterns), `write`, `expires` (left out when it never does), `token` (the secret, the only time it is shown). |
 | `serve token list` | Per token: `id`, `actor`, `projects`, `write`, `expires`. Never a secret or hash. |
 | `serve token remove` | `id`, `removed`: `true`. |
-| `serve` | Prints no result. With `--json` stderr carries the events (`listening`, `shutting_down`, `stopped`) and the per-request log as one JSON object each; they are always JSON, with or without `--json`. |
+| `serve` | Prints no result. With `--json` stderr carries the events (`listening`, `shutting_down`, `stopped`) and the per-request log as one JSON object each; they are always JSON, with or without `--json`. `listening` carries the limits (`max_body`, `max_concurrent`, `request_timeout`), and a request that ran out of `--request-timeout` says so in the `cause` of its line. |
 | `ref` | `project`, `branch`, `ref`, `head`; with `--git-dir`: `git_dir` only. |
 | `push` | `project`, `branch`, `remote` (the URL as shown: no password, and for https no user), `as`, `outcome` (`pushed` or `up_to_date`), `head` (full SHA), `previous_remote_head` (full SHA, or `null` on a first push), `commits_sent` (0 when up to date), `actor`. A rejected, unreachable or unauthorised push is an error object on stderr (03). |
 | `emancipate` | `project`, `outcome` (`emancipated` or `already`), `head` (full SHA), `parent` `{project, branch}`, `reason`, `since`, `actor` (the emancipation's own, also for `already`), `notes`. |

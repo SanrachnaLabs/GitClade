@@ -401,8 +401,9 @@ cd ~/work/sales-dash && git checkout -b fix && …edit… && git commit -am "Fix
   `clade+http://` works only for a loopback server.
 - **Limits.** Any number of branches in one clone or push. Pushes up to
   `--max-body` (512 MiB), 32 requests at a time (`--max-concurrent`; the next gets
-  the retryable `SERVER_BUSY`, which the helper retries itself), 10 minutes a
-  request. `SIGTERM` lets running requests finish (up to 30 s) and exits.
+  the retryable `SERVER_BUSY`, which the helper retries itself), 1 hour a request,
+  the whole transfer included (`--request-timeout`). `SIGTERM` lets running
+  requests finish (up to 30 s) and exits.
 - **Logs.** One JSON line per request on stderr (time, token id, actor, app,
   operation, status, duration). Tokens are never logged.
 

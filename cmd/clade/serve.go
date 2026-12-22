@@ -44,6 +44,9 @@ func runServe(ctx context.Context, inv invocation) error {
 	if v.maxConcurrent < 1 {
 		return clierr.Usage("--max-concurrent must be at least 1")
 	}
+	if v.requestTimeout <= 0 {
+		return clierr.Usage("--request-timeout must be more than 0, such as 90m or 2h")
+	}
 	tokens, err := serve.NewTokenFile(inv.store.Root)
 	if err != nil {
 		return &clierr.Error{Code: clierr.InvalidArgument, Message: "the token file is invalid: " + err.Error(), Cause: err,
@@ -51,7 +54,7 @@ func runServe(ctx context.Context, inv invocation) error {
 	}
 	server, err := serve.New(serve.Config{
 		Store: inv.store, Tokens: tokens, Listen: v.listen, TLSCert: v.tlsCert, TLSKey: v.tlsKey,
-		MaxBody: maxBody, MaxConcurrent: v.maxConcurrent, LockTimeout: inv.options.LockTimeout,
+		MaxBody: maxBody, MaxConcurrent: v.maxConcurrent, Timeout: v.requestTimeout, LockTimeout: inv.options.LockTimeout,
 		Log: inv.output.stderr, Now: inv.options.Now, AutoMaintain: inv.getenv("CLADE_AUTO_MAINTAIN") != "0",
 	})
 	if err != nil {

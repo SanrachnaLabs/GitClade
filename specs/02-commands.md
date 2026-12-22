@@ -344,6 +344,7 @@ about 52 ms per poll.
 ```text
 clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
             [--max-body <size>] [--max-concurrent <n>]
+            [--request-timeout <duration>]
 clade serve token add <id> --actor <kind>:<id> --project <pattern>... [--read-only] [--expires <time>]
 clade serve token list
 clade serve token remove <id>
@@ -378,7 +379,12 @@ running push that is cut off leaves only unreferenced objects, 04 §6).
   limit. A fetch or a push may name any number of commits and refs: there is no count
   limit, only a size one (64 MiB for a fetch's lists and for a push's list of refs).
   `--max-concurrent` (default 32) bounds requests in flight; the one over the
-  limit gets `SERVER_BUSY` (HTTP 503, `Retry-After`). A request may take 10 minutes.
+  limit gets `SERVER_BUSY` (HTTP 503, `Retry-After`). `--request-timeout` (default
+  1 h, a duration such as `90m`; zero or less is a usage error) bounds one request,
+  its whole transfer included. A request that runs out of it is answered
+  `INTERRUPTED` if nothing was sent yet, and otherwise cut off; either way its log
+  line has a `cause` that names `--request-timeout`. A push cut off this way may
+  already have moved some of its refs.
   Fetch and push of one project serialize only where the CLI does (branch locks);
   different projects run in parallel.
 

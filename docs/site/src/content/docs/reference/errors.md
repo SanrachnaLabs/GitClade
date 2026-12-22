@@ -157,7 +157,7 @@ A URL, `--as` or token that is not allowed is `INVALID_ARGUMENT` or `INVALID_BRA
 | Code | Retry | When | Typical hint |
 |---|---|---|---|
 | `LOCKED` | **yes** | A lock was not acquired within `--lock-timeout`. | "Another clade command is running on `<project>@<branch>`. Retry in a few seconds." |
-| `INTERRUPTED` | **yes** (exit 130) | Interrupted by `SIGINT` or `SIGTERM`. | "Interrupted before completing. Nothing was committed." |
+| `INTERRUPTED` | **yes** (exit 130) | Interrupted by `SIGINT` or `SIGTERM`, or a `clade serve` request that ran out of `--request-timeout`. | "Interrupted before completing. Nothing was committed." |
 
 ## Store and environment
 

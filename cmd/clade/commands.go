@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/serve"
 )
 
 type command struct {
@@ -70,6 +71,7 @@ type commandFlags struct {
 	// serve (roadmap spec 31)
 	listen, tlsCert, tlsKey, maxBody, expires string
 	maxConcurrent                             int
+	requestTimeout                            time.Duration
 	readOnly                                  bool
 	// set names the flags that were given on the command line.
 	set map[string]bool
@@ -686,7 +688,7 @@ Takes no lock and needs no actor.`,
 		},
 		{
 			name: "serve", summary: "Serve the store over HTTPS, so remote agents can clone and push.",
-			usage: "clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]\n            [--max-body <size>] [--max-concurrent <n>]", minArgs: 0, maxArgs: 0,
+			usage: "clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]\n            [--max-body <size>] [--max-concurrent <n>]\n            [--request-timeout <duration>]", minArgs: 0, maxArgs: 0,
 			requiredFlags: []string{"listen"},
 			description: `Run in the foreground and answer the API of git-remote-clade (clone, fetch
 and push of projects) for clients that can't read the store's disk. Every
@@ -703,7 +705,9 @@ effect on the next request.
 One JSON line per request goes to stderr: time, token id, actor, project,
 operation, result code and duration; tokens are never logged. --max-body (default
 512MiB) bounds a push, --max-concurrent (default 32) the requests in flight
-(more get SERVER_BUSY, which is retryable), and a request may take 10 minutes.
+(more get SERVER_BUSY, which is retryable), and --request-timeout (default 1h)
+the time of one request, its whole transfer included: a clone or push that
+takes longer is cut off, and its log line says so.
 On SIGTERM the server stops accepting connections, lets running requests finish
 for up to 30 seconds, and exits 0.
 
@@ -982,6 +986,7 @@ func registerFlags(cmd *command) {
 		f.StringVar(&v.tlsKey, "tls-key", "", "PEM private key file for TLS; needs --tls-cert.")
 		f.StringVar(&v.maxBody, "max-body", "512MiB", "Largest push body; bytes, or KiB, MiB or GiB.")
 		f.IntVar(&v.maxConcurrent, "max-concurrent", 32, "Most requests in flight; more get SERVER_BUSY (retryable).")
+		f.DurationVar(&v.requestTimeout, "request-timeout", serve.DefaultTimeout, "Longest one request may take, the whole transfer included, such as 90m or 2h.")
 	case "serve token add":
 		f.Var(&v.projects, "project", "Required gitignore-style pattern of projects the token may see, such as apps/sales-*; repeatable.")
 		f.BoolVar(&v.readOnly, "read-only", false, "The token can clone and fetch, not push.")
@@ -1158,6 +1163,8 @@ func flagPlaceholder(command, name string) string {
 		return "size"
 	case "max-concurrent":
 		return "n"
+	case "request-timeout":
+		return "duration"
 	case "expires":
 		return "time"
 	case "wait":
