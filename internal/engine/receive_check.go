@@ -408,6 +408,10 @@ func (s *Store) checkUpstreamMerges(ctx context.Context, clone *git.Executor, c 
 			return nil, err
 		}
 		for _, path := range changed {
+			// Many rules against many paths take a while (both come from the push).
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if matcher.Owned(path) {
 				found = append(found, violation{clierr.OwnedPathChanged, commit.SHA, path})
 			}

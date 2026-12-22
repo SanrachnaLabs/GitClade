@@ -583,7 +583,8 @@ func (s *Store) scanSnapshots(ctx context.Context) (map[string]*snapshotNode, in
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err != nil {
+		// A file that can't be read names no base here, but it still ages out.
+		if err != nil && !errors.Is(err, os.ErrPermission) {
 			return nil, 0, storeIOError("read change snapshot", path, err)
 		}
 		nodes[id] = &snapshotNode{id: id, size: info.Size(), mtime: info.ModTime(), parent: parent, used: info.ModTime()}
@@ -609,6 +610,8 @@ func (s *Store) scanSnapshots(ctx context.Context) (map[string]*snapshotNode, in
 type snapshotPrune struct {
 	Removed int
 	Bytes   int64
+	// Notes name the files that couldn't be removed.
+	Notes []string
 }
 
 // pruneSnapshots serializes eviction with writers. The lock is limited to
@@ -660,7 +663,9 @@ func (s *Store) pruneSnapshotFiles(ctx context.Context, cutoff time.Time, capByt
 		}
 		path := s.snapshotPath(n.id)
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return result, storeIOError("remove change snapshot", path, err)
+			// One stuck file must not stop the rest of the cleanup.
+			result.Notes = append(result.Notes, fmt.Sprintf("could not remove change snapshot: %v", err))
+			continue
 		}
 		result.Removed++
 		result.Bytes += n.size

@@ -53,6 +53,8 @@ It:
 - removes rollout records older than 90 days,
 - rewrites missing or wrong lineage caches.
 
+Read-only folders, such as Go's module cache, don't block the cleanup: `maintain` makes them writable inside an expired entry and removes it. Links are never followed. If something still can't be inspected or removed, `maintain` leaves it, prints a `note:` with the path and the reason, carries on with the rest and exits 0. `--json` lists these under `notes`. The automatic run only says how many there are.
+
 Soft-deleted history stays reachable, so it is never pruned. A deleted branch's or app's workspace, ignored files such as `.env` included, stays in trash for 7 days from the delete, however old its files are. `maintain` fails at once with `LOCKED` (exit 3) if another run holds the maintenance lock. Snapshot eviction shares a separate lock with snapshot writes.
 
 ### Automatic repacking

@@ -172,7 +172,16 @@ summary and shown as one `… and <n> more not listed` line.
 - `--full`: `git repack -a -d -f --window=250 --depth=50`, then prune the same
   way.
 - Removes trash entries older than 7 days and `.store/tmp/` entries older
-  than 24 hours.
+  than 24 hours, judged by the newest time inside. An entry that fails to go
+  for lack of permission (Go's module cache makes its folders read-only) gets
+  owner read, write and search permission on its folders, and one more try.
+  Links are never followed. If part of an entry can't be read, the same is
+  done to look at it, but only when everything in sight is old. If it then
+  turns out to hold something recent, the old permissions go back.
+- What still can't be inspected or removed, among these and the snapshots and
+  rollout records below, stays. A note names it and says why, the rest of the
+  run carries on, and the exit code is 0. The counts cover only what was
+  removed. The automatic run adds only the number of notes to its own note.
 - Removes change-feed snapshots (`.store/changes/*.snap`, see `clade
   changes`) that were last written or used more than 7 days ago, then the
   least recently used ones until the folder is under 256 MiB. A snapshot that
@@ -191,7 +200,8 @@ summary and shown as one `… and <n> more not listed` line.
 
 Output: `stats`-style before and after figures, trash entries, temporary
 entries, snapshots and rollout records removed, lineage caches written, and
-the time taken:
+the time taken. Notes follow as `note:` lines on stderr, and `--json` has them
+in `notes`, left out when there are none:
 
 ```text
 maintained store (default)

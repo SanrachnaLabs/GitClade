@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha1"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,6 +40,47 @@ func TestMaintainCLI(t *testing.T) {
 	code, stdout, stderr := run("maintain", "--lock-timeout", "1h")
 	if code != 3 || stdout != "" || !strings.HasPrefix(stderr, "error: LOCKED:") || time.Since(started) > time.Second {
 		t.Fatalf("locked maintain: %d, %s, %s", code, stdout, stderr)
+	}
+}
+
+func TestMaintainCLIReportsWhatItCouldNotCleanUp(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: folder permissions don't stop anything")
+	}
+	root, run := projectCLI(t)
+	// An old folder nobody can look into, holding something recent.
+	entry := filepath.Join(root, ".store", "trash", "shut")
+	if err := os.MkdirAll(entry, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(entry, "new"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	if err := os.Chtimes(entry, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(entry, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(entry, 0755) })
+
+	code, stdout, stderr := run("maintain")
+	if code != 0 || !strings.Contains(stdout, "trash removed: 0\n") || !strings.HasPrefix(stderr, "note: kept ") || !strings.Contains(stderr, filepath.Join(".store", "trash", "shut")) {
+		t.Fatalf("maintain: %d, %s, %s", code, stdout, stderr)
+	}
+	code, stdout, stderr = run("maintain", "--json")
+	var out struct {
+		Notes []string `json:"notes"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil || code != 0 || stderr != "" || len(out.Notes) != 1 || !strings.Contains(out.Notes[0], "shut") {
+		t.Fatalf("maintain --json: %d, %s, %s, %v", code, stdout, stderr, err)
+	}
+	if err := os.Chmod(entry, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if code, stdout, stderr = run("maintain", "--json"); code != 0 || strings.Contains(stdout, `"notes"`) {
+		t.Fatalf("maintain without notes: %d, %s, %s", code, stdout, stderr)
 	}
 }
 

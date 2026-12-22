@@ -44,6 +44,8 @@ type Store struct {
 	snapshotTuning *snapshotTuning
 	// Set before use in tests; nil makes changes --wait re-check every second.
 	changesPoll time.Duration
+	// Set before use in tests; nil makes maintain delete with os.RemoveAll.
+	removeAll func(path string) error
 	// Failure-injection boundaries; tests still execute real git operations.
 	beforeDeleteRefs       func()
 	beforeUndeleteRefs     func()
