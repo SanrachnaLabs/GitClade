@@ -172,9 +172,13 @@ type MergeState struct {
 	Conflicts  []MergeConflict `json:"conflicts"`
 	// Incoming are the files the merge brought in that Base doesn't have.
 	// Staging tracks them like the head's own files (01 §7).
-	Incoming  []string `json:"incoming,omitempty"`
-	StartedAt string   `json:"startedAt"`
-	Actor     struct {
+	Incoming []string `json:"incoming,omitempty"`
+	// FilesPending is set until the merge's files are in the workspace. If it
+	// is still there afterwards, the command was killed: the files hold no
+	// conflict markers, and a commit would record the merge without them.
+	FilesPending bool   `json:"filesPending,omitempty"`
+	StartedAt    string `json:"startedAt"`
+	Actor        struct {
 		Kind string `json:"kind"`
 		ID   string `json:"id"`
 	} `json:"actor"`

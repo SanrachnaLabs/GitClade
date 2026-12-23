@@ -85,7 +85,7 @@ In the tables, **Retry** means exit code 3 (the same command may succeed later).
 | Code | When | Typical hint |
 |---|---|---|
 | `MERGE_CONFLICT` | `merge` or `update` stopped with conflicts. **Not a failure**: exit 4, nothing printed as `error:`. | "Resolve the markers, then `clade commit …`; to abort: `clade restore … --rev HEAD --discard`." |
-| `MERGE_IN_PROGRESS` | `merge`, `update`, `emancipate` or `rejoin` on a branch with an unfinished merge or update. | "Resolve the conflicts and `clade commit`, or abort." For an update: "an update from `<upstream>` is in progress since `<time>`, started by `<actor>`." |
+| `MERGE_IN_PROGRESS` | `merge`, `update`, `emancipate` or `rejoin` on a branch with an unfinished merge or update. Also `commit`, if the merge was killed before its files were all in the workspace: abort it and merge again. | "Resolve the conflicts and `clade commit`, or abort." For an update: "an update from `<upstream>` is in progress since `<time>`, started by `<actor>`." |
 | `UNRESOLVED_CONFLICTS` | `commit` while conflicted files still contain markers. | Lists the files: "Remove the `<<<<<<<`/`=======`/`>>>>>>>` markers, then commit again." |
 | `IGNORED_FILES_IN_THE_WAY` | `merge`, `update` or `restore` would write a file over an ignored local file. | Lists up to 20 files: "These files are ignored, so clade never saves or replaces them. Move or delete them, then run the command again." |
 

@@ -679,7 +679,7 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 	if state, err := s.loadMergeState(ctx, project, into, intoHead, false); err != nil {
 		return MergeResult{}, err
 	} else if state != nil {
-		if run.Resume != nil && state.IsUpdate() {
+		if run.Resume != nil && state.IsUpdate() && !state.FilesPending {
 			return run.Resume(ctx, intoHead, src, state, MergeResult{Project: project, Into: into, Previous: intoHead, Head: intoHead,
 				Workspace: s.BranchWorkspace(project, into), DryRun: run.DryRun})
 		}
@@ -795,11 +795,16 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 		if ctx, err = noReturn(ctx); err != nil {
 			return MergeResult{}, err
 		}
+		state.FilesPending = true
 		if err := s.writeMergeState(project, into, state); err != nil {
 			return MergeResult{}, err
 		}
 		if _, err := executor.Run(ctx, []string{"read-tree", "--reset", "-u", merged.Tree}, git.RunOptions{}); err != nil {
 			return MergeResult{}, restoreRecovery(project, into, git.Failure(err))
+		}
+		state.FilesPending = false
+		if err := s.writeMergeState(project, into, state); err != nil {
+			return MergeResult{}, restoreRecovery(project, into, err)
 		}
 		s.labelConflictMarkers(project, into, merged.Conflicts, intoHead, into, fromHead, from)
 		return result, nil
@@ -831,6 +836,9 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 	return result, nil
 }
 
+// filesPendingNote is what status and errors say of MergeState.FilesPending.
+const filesPendingNote = "it stopped before its files were all in the workspace, so it can't be committed"
+
 // mergeInProgress is MERGE_IN_PROGRESS: the target already holds an
 // unfinished merge, or an update.
 func mergeInProgress(project, into string, state *MergeState) error {
@@ -847,6 +855,10 @@ func mergeInProgress(project, into string, state *MergeState) error {
 		data["op"] = opUpdate
 		data["source"] = map[string]any{"project": state.Source.Project, "branch": state.Source.Branch}
 		hints = append(hints, clierr.Say("To settle a file during the update, take a side of it: clade update "+project+branchArgs(into)+" --take-upstream <path> or --keep-own <path>."))
+	}
+	if state.FilesPending {
+		details = append(details, filesPendingNote)
+		hints = []clierr.Hint{branchCommand("Abort it, then run it again: ", "restore", project, into, "--rev", "HEAD", "--discard")}
 	}
 	return &clierr.Error{Code: clierr.MergeInProgress, Message: message, Details: details, Data: data, Hints: hints}
 }

@@ -627,7 +627,7 @@ func (s *Store) emptyRolloutBranch(project string, ref git.BranchRef, mainHead s
 // it.
 func (s *Store) branchHasUpdate(ctx context.Context, project string, ref git.BranchRef, commit string) ([]git.Conflict, bool) {
 	ex := s.Executor()
-	if state, err := s.readMergeState(project, ref.Name); err == nil && state != nil && state.IsUpdate() && state.Base == ref.Head {
+	if state, err := s.readMergeState(project, ref.Name); err == nil && state != nil && state.IsUpdate() && !state.FilesPending && state.Base == ref.Head {
 		if ok, err := ex.IsAncestor(ctx, commit, state.FromCommit); err == nil && ok {
 			var conflicts []git.Conflict
 			for _, c := range state.Conflicts {

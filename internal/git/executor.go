@@ -286,13 +286,27 @@ func (e *Executor) environment(readOnly bool) []string {
 		env = append(env, "GIT_OBJECT_DIRECTORY="+e.config.ObjectDir)
 	}
 	if len(e.config.Alternates) > 0 {
-		env = append(env, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+strings.Join(e.config.Alternates, string(os.PathListSeparator)))
+		env = append(env, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+alternatesList(e.config.Alternates))
 	}
 	env = append(env, e.config.Env...)
 	if readOnly {
 		env = append(env, "GIT_OPTIONAL_LOCKS=0")
 	}
 	return env
+}
+
+// alternatesList joins folders as git reads them: a path that holds the
+// separator, or starts as a quoted one does, is quoted (git help git,
+// GIT_ALTERNATE_OBJECT_DIRECTORIES).
+func alternatesList(folders []string) string {
+	list := make([]string, len(folders))
+	for i, folder := range folders {
+		if strings.HasPrefix(folder, `"`) || strings.ContainsAny(folder, string(os.PathListSeparator)+"\n") {
+			folder = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(folder) + `"`
+		}
+		list[i] = folder
+	}
+	return strings.Join(list, string(os.PathListSeparator))
 }
 
 func (e *Executor) configArgs() []string {

@@ -85,9 +85,13 @@ func mergeHints(result engine.StatusResult) []clierr.Hint {
 		label = "resolve the markers, then: "
 	}
 	target := append([]string{result.Project}, branchArgv(result.Branch)...)
+	abort := clierr.Command("to abort: ", append(append([]string{"restore"}, target...), "--rev", "HEAD", "--discard")...)
+	if result.Merge.FilesPending {
+		return []clierr.Hint{abort}
+	}
 	return []clierr.Hint{
 		clierr.Command(label, append(append([]string{"commit"}, target...), "-m", result.Merge.CommitSubject(result.Branch))...),
-		clierr.Command("to abort: ", append(append([]string{"restore"}, target...), "--rev", "HEAD", "--discard")...),
+		abort,
 	}
 }
 

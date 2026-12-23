@@ -470,6 +470,13 @@ does not have, so staging (§7) keeps tracking them. It is left out when there
 are none. Settling a path of an update (`--take-upstream`, `--keep-own`)
 rewrites it.
 
+`"filesPending": true` is written before the workspace is updated and removed
+once all files are there. If a later command finds it, the merge was killed or
+failed in between: the workspace may lack what the merge brings, with no
+conflict markers to show it. So `commit` and settling a path then fail with
+`MERGE_IN_PROGRESS`, `status` says so, and a rollout doesn't count the branch
+as holding the update. Abort it and merge again.
+
 This file is GitClade's equivalent of git's `MERGE_HEAD`. It is written with
 write-to-temp, `fsync`, then `rename`. It is only read or written while
 holding the branch lock.

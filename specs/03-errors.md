@@ -83,7 +83,7 @@ hint: <next step>            # one or more lines
 
 | Code | When | Hint |
 |---|---|---|
-| `MERGE_IN_PROGRESS` | `merge`, `update`, `emancipate` or `rejoin` of a branch with an unfinished merge or update | "Resolve the conflicts and `clade commit`, or abort: `clade restore <project> -b <into> --rev HEAD --discard`." |
+| `MERGE_IN_PROGRESS` | `merge`, `update`, `emancipate` or `rejoin` of a branch with an unfinished merge or update; `commit` of one that was killed before its files were in the workspace (01 §6), where the only way on is to abort | "Resolve the conflicts and `clade commit`, or abort: `clade restore <project> -b <into> --rev HEAD --discard`." |
 | `UNRESOLVED_CONFLICTS` | `commit` while conflicted files still contain markers | Lists the files, then: "Remove the `<<<<<<<`/`=======`/`>>>>>>>` markers, then commit again." |
 | `IGNORED_FILES_IN_THE_WAY` | `merge`, `update` or `restore` would write a file over an ignored local file | Lists up to 20 files, then: "These files are ignored, so clade never saves or replaces them. Move or delete them, then run the command again." |
 

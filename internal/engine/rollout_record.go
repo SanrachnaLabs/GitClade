@@ -293,7 +293,7 @@ func (s *Store) updateBranch(ctx context.Context, project, rev string) (string, 
 	ex := s.Executor()
 	main := branches[0].Head
 	for _, b := range branches[1:] {
-		if state, err := s.readMergeState(project, b.Name); err == nil && state != nil && state.IsUpdate() && state.Base == b.Head {
+		if state, err := s.readMergeState(project, b.Name); err == nil && state != nil && state.IsUpdate() && !state.FilesPending && state.Base == b.Head {
 			if ok, err := ex.IsAncestor(ctx, rev, state.FromCommit); err != nil {
 				return "", err
 			} else if ok {
