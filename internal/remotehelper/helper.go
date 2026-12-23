@@ -280,19 +280,26 @@ func (h *helper) list() error {
 	if err := h.loadView(); err != nil {
 		return err
 	}
+	h.remember()
 	var out strings.Builder
-	h.listed = map[string]string{}
 	for _, ref := range h.view.Branches {
 		fmt.Fprintf(&out, "%s refs/heads/%s\n", ref.SHA, ref.Name)
-		h.listed[ref.Name] = ref.SHA
 	}
 	if h.view.Head != "" {
 		fmt.Fprintf(&out, "@refs/heads/%s HEAD\n", h.view.Head)
 	}
 	out.WriteString("\n")
-	h.didList = true
 	h.reply(out.String())
 	return nil
+}
+
+// remember records the refs of the view as what this session has seen.
+func (h *helper) remember() {
+	h.listed = map[string]string{}
+	for _, ref := range h.view.Branches {
+		h.listed[ref.Name] = ref.SHA
+	}
+	h.didList = true
 }
 
 // readBatch reads the lines of one command batch ("fetch <sha> <ref>" or
@@ -341,10 +348,13 @@ func (h *helper) push(reader *bufio.Reader, first string) error {
 	if err != nil {
 		return err
 	}
-	if h.view == nil {
+	// git lists before it pushes. Without that, list now, so that every push is
+	// held to what was there when it began.
+	if !h.didList {
 		if err := h.loadView(); err != nil {
 			return err
 		}
+		h.remember()
 	}
 	var out strings.Builder
 	var pushed []string
@@ -391,8 +401,8 @@ func (h *helper) pushOne(spec string) (dst string, moved bool, err error) {
 	if !ok || dst == "" {
 		return spec, false, &clierr.Error{Code: clierr.InvalidArgument, Message: "invalid push refspec " + fmt.Sprintf("%q", spec)}
 	}
-	req := engine.ReceiveRequest{Project: h.project, ReadOnly: h.view.ReadOnly, Dst: dst, CloneGitDir: h.gitDir, DryRun: h.dryRun}
-	if name, ok := strings.CutPrefix(dst, "refs/heads/"); ok && h.didList {
+	req := engine.ReceiveRequest{Project: h.project, ReadOnly: h.view.ReadOnly, Dst: dst, CloneGitDir: h.gitDir, DryRun: h.dryRun, Listed: h.didList}
+	if name, ok := strings.CutPrefix(dst, "refs/heads/"); ok {
 		req.Expected = h.listed[name]
 	}
 	if src != "" {

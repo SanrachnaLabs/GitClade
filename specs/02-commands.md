@@ -1073,10 +1073,10 @@ mistaken for `clade push` (spec 11), which sends a project the other way.
 - **Deletes name it too.** A delete (also with `--force`, and in a dry run) is
   `HEAD_MOVED` unless the branch is still at the head `list` showed; this is
   checked under the branch lock, and nothing changes. git lists again on every
-  push, so the next delete sees the new head. Through a server, a delete with no
-  old value means the client saw no such branch, so an existing branch is
-  `HEAD_MOVED`. With a local clone an empty value means unknown (the helper may
-  not have listed), and the delete goes ahead.
+  push, so the next delete sees the new head. A delete with no old value means
+  the client saw no such branch, so a branch that exists is `HEAD_MOVED`,
+  through a server and from a local clone alike. A local helper asked to push
+  before `list` takes its listing first.
 
 **New commits are checked, all of them.** "New commits" are those in
 `rev-list X --not <the heads of all this project's branches> <the upstream
