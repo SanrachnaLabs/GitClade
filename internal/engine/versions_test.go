@@ -321,6 +321,7 @@ func TestVersionWorkspaceBoundaries(t *testing.T) {
 			case "large":
 				code = clierr.FileTooLarge
 				s.stagingLimits = &stageLimits{bytes: 2}
+				putFile(t, filepath.Join(p.Workspace, "large"), "new content")
 			}
 			_, err := s.Status(context.Background(), projectOptions(), p.Project)
 			wantCode(t, err, code)
