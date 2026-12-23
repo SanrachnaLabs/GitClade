@@ -221,7 +221,7 @@ func printUpstreamChanges(out output, d *engine.UpdateDetails) {
 	}
 	out.Result("template changes (%d):\n", total)
 	for _, c := range d.Changes {
-		out.Result("  %s  %s\n", shortSHA(c.SHA), truncateSubject(c.Subject))
+		out.Result("  %s  %s\n", shortSHA(c.SHA), shownMessage(truncateSubject(c.Subject)))
 	}
 	if d.ChangesOmitted > 0 {
 		out.Result("  … and %d more\n", d.ChangesOmitted)

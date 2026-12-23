@@ -196,6 +196,10 @@ return**.
 - A dirty or merging workspace produces a tombstone.
 - A deleted workspace, however old its files, survives `maintain` with its
   ignored files for 7 days; a failed delete puts it back and leaves no trash.
+- `.store/config`: the defaults, both settings changed, `k`/`m`/`g`, a bad
+  file, value or key (`INVALID_CONFIG`, and `maintain` removes nothing), 0
+  days (also while a delete or undelete is running), and a running server
+  that picks up an edit.
 
 **`merge`**
 - Already up to date.
@@ -558,8 +562,9 @@ global and system config isolated. Covered:
   server.
 - Content: `.env` added in an old commit and deleted again is refused with the
   store's refs unchanged, and the hint's commands fix it; pushed `Clade-*`
-  trailers, authors that aren't actors, symlinks, files over 10 MiB, ignored
-  folders and empty subjects are refused.
+  trailers, empty author names, symlinks, files over the size limit, ignored
+  folders and empty subjects are refused. Any other author name is accepted,
+  and an existing repository merged into a clone can be pushed.
 - Lineage: a pushed `git merge upstream/main` is accepted and `forks --behind`
   and `--missing` see the fork up to date; the same merge changing an owned path
   is `OWNED_PATH_CHANGED` and the hint fixes it; a commit built on another

@@ -317,6 +317,33 @@ func TestCatUTF8CLINote(t *testing.T) {
 	}
 }
 
+// A commit message may come from anyone who can push, so it must not be able to
+// drive the terminal of whoever reads the log.
+func TestLogEscapesControlCharactersInMessages(t *testing.T) {
+	t.Parallel()
+	root, run := projectCLI(t)
+	if code, _, stderr := run("create", "apps/esc"); code != 0 {
+		t.Fatal(stderr)
+	}
+	cliFile(t, root, "apps/esc/a", "a")
+	message := "Red \x1b[31msubject\n\nbody\ttab \x1b]0;title\x07 \u202eend\r\nlast"
+	if code, _, stderr := run("commit", "apps/esc", "-m", message); code != 0 {
+		t.Fatal(stderr)
+	}
+	for _, args := range [][]string{{"log", "apps/esc"}, {"log", "apps/esc", "--full"}} {
+		code, out, stderr := run(args...)
+		if code != 0 || strings.ContainsAny(out, "\x1b\x07\r\u202e") || !strings.Contains(out, `Red \x1b[31msubject`) {
+			t.Errorf("%v: %d, %q, %q", args, code, out, stderr)
+		}
+		if len(args) == 3 && !strings.Contains(out, "    body\ttab \\x1b]0;title\\a \\u202eend\n    last\n") {
+			t.Errorf("full message: %q", out)
+		}
+	}
+	if code, out, stderr := run("log", "apps/esc", "--json"); code != 0 || !strings.Contains(out, `"subject":"Red \u001b[31msubject"`) {
+		t.Errorf("json: %d, %q, %q", code, out, stderr)
+	}
+}
+
 func TestLeadingDashDirectoryHintsAndPaging(t *testing.T) {
 	t.Parallel()
 	root, run := projectCLI(t)

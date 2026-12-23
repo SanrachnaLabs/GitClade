@@ -241,7 +241,7 @@ func TestCreateErrors(t *testing.T) {
 
 func TestStagingErrorsPreserveAdoptedFiles(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{"nested unborn", "nested committed", "symlink", "large", "newline", "tab", "count"} {
+	for _, kind := range []string{"nested unborn", "nested committed", "symlink", "large", "newline", "tab"} {
 		t.Run(kind, func(t *testing.T) {
 			s := projectStore(t)
 			project := "apps/bad"
@@ -274,7 +274,7 @@ func TestStagingErrorsPreserveAdoptedFiles(t *testing.T) {
 				}
 			case "large":
 				code = clierr.FileTooLarge
-				s.stagingLimits = &stageLimits{files: MaxFiles, bytes: 8}
+				s.stagingLimits = &stageLimits{bytes: 8}
 				putFile(t, filepath.Join(workspace, "large"), "more than eight bytes")
 			case "newline", "tab":
 				code = clierr.InvalidPath
@@ -283,10 +283,6 @@ func TestStagingErrorsPreserveAdoptedFiles(t *testing.T) {
 					separator = "\t"
 				}
 				putFile(t, filepath.Join(workspace, "bad"+separator+"name"), "data")
-			case "count":
-				code = clierr.TooManyFiles
-				s.stagingLimits = &stageLimits{files: 1, bytes: MaxFileBytes}
-				putFile(t, filepath.Join(workspace, "extra"), "data")
 			}
 			_, err := s.Create(context.Background(), projectOptions(), project, CreateOptions{Message: "Create project", Adopt: true})
 			wantCode(t, err, code)
@@ -600,12 +596,12 @@ func TestConcurrentCreates(t *testing.T) {
 
 func TestStagingDetailsBounded(t *testing.T) {
 	s := projectStore(t)
-	s.stagingLimits = &stageLimits{files: 1, bytes: MaxFileBytes}
+	s.stagingLimits = &stageLimits{bytes: 1}
 	for i := 0; i < 55; i++ {
 		putFile(t, filepath.Join(s.WorkspacePath("apps/many"), fmt.Sprintf("file-%02d", i)), "data")
 	}
 	_, err := s.Create(context.Background(), projectOptions(), "apps/many", CreateOptions{Message: "Create project", Adopt: true})
-	wantCode(t, err, clierr.TooManyFiles)
+	wantCode(t, err, clierr.FileTooLarge)
 	var output bytes.Buffer
 	clierr.Print(&output, err)
 	if !strings.Contains(output.String(), "  … and 5 more\n") || strings.Count(output.String(), "  file-") != 50 {

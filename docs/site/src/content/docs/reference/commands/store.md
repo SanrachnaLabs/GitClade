@@ -35,6 +35,15 @@ everything else: up to each project's .gitignore
 
 Patterns use gitignore folder syntax and **must end in `/`**, including exclusions such as `!apps/archive/`. Marker-file patterns are not supported in this version. With no `--pattern`, the default is `apps/*/`.
 
+`init` doesn't create `.store/config`. Add it to change the largest file the store accepts or how long trash is kept ([settings](/reference/storage-layout/#settings)):
+
+```ini
+[limits]
+	maxFileSize = 100m
+[trash]
+	keepDays = 7
+```
+
 Errors: `STORE_EXISTS` (the root is not empty), `INVALID_PATTERN_FILE` (a pattern that does not end in `/`, such as a marker-file pattern), `GIT_UNSUPPORTED` (Git older than 2.45). Every other command fails with `STORE_NOT_FOUND`, `UNSUPPORTED_FORMAT` or `GIT_UNSUPPORTED` if it can not open the store.
 
 
@@ -109,7 +118,7 @@ See [maintenance](/guides/maintenance/) for what each kind means and the fix.
 
 ## `clade maintain`
 
-Repack the shared object store, compact refs and prune unreachable objects older than two weeks. Also removes expired trash, temporary entries, change-feed snapshots and rollout records, and refreshes lineage caches. Needs no actor and runs alongside readers and writers.
+Repack the shared object store, compact refs and prune unreachable objects older than two weeks. Also removes expired trash (older than [`trash.keepDays`](/reference/storage-layout/#settings), 7 days by default), temporary entries, change-feed snapshots and rollout records, and refreshes lineage caches. Needs no actor and runs alongside readers and writers.
 
 ```text
 clade maintain [--full]

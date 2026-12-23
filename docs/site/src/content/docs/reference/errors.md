@@ -55,6 +55,7 @@ In the tables, **Retry** means exit code 3 (the same command may succeed later).
 | `PROJECT_NESTED` | The path is inside, or contains, an existing project. | "`<path>` is inside the project `<project>`. Choose a path outside it." |
 | `OUTER_MARKER` | An ancestor folder contains a marker file. Marker patterns are not supported in this version, so this code does not occur yet. | |
 | `INVALID_PATTERN_FILE` | `.cladeprojects` is unreadable or invalid. | "Fix line `<n>` of `<root>/.cladeprojects`." |
+| `INVALID_CONFIG` | [`.store/config`](/reference/storage-layout/#settings) can't be read, has an unknown key or an invalid value. | "Fix or remove `.store/config` in the store. Its keys are `limits.maxFileSize` and `trash.keepDays`." |
 
 ## Not found and conflicts
 
@@ -107,12 +108,11 @@ The detail lines list the offending paths.
 |---|---|---|
 | `NESTED_REPOSITORY` | A folder in the workspace contains a `.git`. | "Delete `<path>/.git`. Projects can't contain git repositories." |
 | `SYMLINK_NOT_ALLOWED` | A symlink in the workspace. | "Replace symlinks with regular files, or add them to `.gitignore`." |
-| `FILE_TOO_LARGE` | A file over 10 MiB. | "Add large or generated files to `.gitignore`." |
-| `TOO_MANY_FILES` | More than 20,000 files. | "A dependency or build folder is probably not ignored. Add it to `.gitignore`." |
+| `FILE_TOO_LARGE` | A file over `limits.maxFileSize` (100 MiB unless [`.store/config`](/reference/storage-layout/#settings) says otherwise). | "Add large or generated files to `.gitignore`, or raise `limits.maxFileSize` in the store's `.store/config`." |
 
 ## Git-native view: `clade clone` and the `clade::` remote
 
-`clone` uses `CLONE_TARGET_EXISTS` and `CLONE_TARGET_NOT_ALLOWED`, plus `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND` and `GIT_FAILED` (no `git-remote-clade`). A push through git reports each ref as `error <ref> <CODE>: <message>`, which git prints as `! [remote rejected] … (<CODE>: <message>)`. The full text, with detail lines and hints, is on the helper's stderr. Pushes also give `HEAD_MOVED`, `CANNOT_DELETE_MAIN`, `INVALID_BRANCH_NAME`, `DIRTY_WORKSPACE`, `MERGE_IN_PROGRESS`, `IGNORED_FILES_IN_THE_WAY`, `INVALID_ARGUMENT`, `INVALID_PATH`, `NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `INVALID_OWN_FILE`, `ACTOR_REQUIRED` and `LOCKED` as above, and:
+`clone` uses `CLONE_TARGET_EXISTS` and `CLONE_TARGET_NOT_ALLOWED`, plus `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND` and `GIT_FAILED` (no `git-remote-clade`). A push through git reports each ref as `error <ref> <CODE>: <message>`, which git prints as `! [remote rejected] … (<CODE>: <message>)`. The full text, with detail lines and hints, is on the helper's stderr. Pushes also give `HEAD_MOVED`, `CANNOT_DELETE_MAIN`, `INVALID_BRANCH_NAME`, `DIRTY_WORKSPACE`, `MERGE_IN_PROGRESS`, `IGNORED_FILES_IN_THE_WAY`, `INVALID_ARGUMENT`, `INVALID_PATH`, `NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `INVALID_OWN_FILE`, `ACTOR_REQUIRED` and `LOCKED` as above, and:
 
 | Code | When | Typical hint |
 |---|---|---|
@@ -122,7 +122,7 @@ The detail lines list the offending paths.
 | `UPSTREAM_READ_ONLY` | Any push to `upstream`. | "`upstream` is the template and is read-only here. Change it in its own project." |
 | `REF_NOT_ALLOWED` | A tag, note or any ref outside `refs/heads/`. | "Only branches can be pushed." |
 | `CROSS_PROJECT_HISTORY` | A new commit is another project's, or a merge makes the upstream its base, or (through a server) a pack lacks objects it needs. | "This commit builds on history from another project. Recreate the change on top of `origin/<branch>`." |
-| `INVALID_AUTHOR` | A new commit's author name is not `<kind>:<id>`. | "`git config user.name agent:<your-id>`, then `git commit --amend --reset-author`." |
+| `INVALID_AUTHOR` | A new commit's author name is empty. | "`git config user.name '<your name>'`, then `git commit --amend --reset-author`." |
 | `TRAILER_NOT_ALLOWED` | A `Clade-*` line in a pushed message. | "Remove the `Clade-…` lines from the commit message: `git commit --amend`." |
 | `IGNORED_FILE_PUSHED` | A new commit adds or changes a file the store ignores. | Lists commits and paths, then the local fix commands. |
 | `OWNED_PATH_CHANGED` | A pushed merge from the upstream changed owned paths. | "Keep your own version, then amend the merge: `git checkout HEAD^1 -- <paths> && git commit --amend --no-edit`." |

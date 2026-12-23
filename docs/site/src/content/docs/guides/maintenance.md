@@ -47,7 +47,7 @@ took: 200ms
 It:
 
 - repacks objects, compacts refs and prunes unreachable objects **older than two weeks**,
-- removes **trash** entries older than 7 days (after that, `undelete` rebuilds workspaces from history, without ignored files),
+- removes **trash** entries older than 7 days, or [`trash.keepDays`](/reference/storage-layout/#settings) (after that, `undelete` rebuilds workspaces from history, without ignored files),
 - removes temporary entries (`.store/tmp/`) older than 24 hours,
 - removes change-feed snapshots unused for 7 days and evicts the least recently used snapshots until they total at most 256 MiB. A cursor whose snapshot is gone returns `CURSOR_EXPIRED`,
 - removes rollout records older than 90 days,
@@ -55,7 +55,7 @@ It:
 
 Read-only folders, such as Go's module cache, don't block the cleanup: `maintain` makes them writable inside an expired entry and removes it. Links are never followed. If something still can't be inspected or removed, `maintain` leaves it, prints a `note:` with the path and the reason, carries on with the rest and exits 0. `--json` lists these under `notes`. The automatic run only says how many there are.
 
-Soft-deleted history stays reachable, so it is never pruned. A deleted branch's or app's workspace, ignored files such as `.env` included, stays in trash for 7 days from the delete, however old its files are. `maintain` fails at once with `LOCKED` (exit 3) if another run holds the maintenance lock. Snapshot eviction shares a separate lock with snapshot writes.
+Soft-deleted history stays reachable, so it is never pruned. A deleted branch's or app's workspace, ignored files such as `.env` included, stays in trash for 7 days (or `trash.keepDays`) from the delete, however old its files are. `maintain` fails at once with `LOCKED` (exit 3) if another run holds the maintenance lock. Snapshot eviction shares a separate lock with snapshot writes.
 
 ### Automatic repacking
 

@@ -596,12 +596,6 @@ func TestServePushesHitTheSameChecksAsALocalClone(t *testing.T) {
 		run func(c *clone) []string
 	}
 	scenarios := []scenario{
-		{"author", "apps/site", "INVALID_AUTHOR", []string{"git config user.name agent:"}, func(c *clone) []string {
-			c.write("a.txt", "a\n")
-			c.mustGit("add", "-A")
-			c.mustGit("commit", "-q", "-m", "Wrong author", "--author", "Some Body <body@example.invalid>")
-			return []string{"origin", "main"}
-		}},
 		{"trailer", "apps/site", "TRAILER_NOT_ALLOWED", []string{"Clade-Op: merge"}, func(c *clone) []string {
 			c.write("a.txt", "a\n")
 			c.mustGit("add", "-A")

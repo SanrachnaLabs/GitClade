@@ -502,18 +502,15 @@ func TestPushRefusesCladeTrailersAndAuthors(t *testing.T) {
 
 	c.write("b.txt", "b\n")
 	c.mustGit("add", "-A")
-	c.mustGit("commit", "-q", "-m", "Wrong author", "--author", "Some Body <body@example.invalid>")
-	r = c.git("push", "origin", "main")
-	mustContain(t, r.stderr, "INVALID_AUTHOR", "git config user.name agent:", "--reset-author")
-	c.mustGit("commit", "-q", "--amend", "--reset-author", "--no-edit")
+	c.mustGit("commit", "-q", "-m", "Other author", "--author", "Some Body <body@example.invalid>")
 	if r := c.git("push", "origin", "main"); r.code != 0 {
-		t.Fatalf("after reset-author: %d\n%s", r.code, r.stderr)
+		t.Fatalf("another author: %d\n%s", r.code, r.stderr)
 	}
 	if refSnapshot(t, root) == snapshot {
 		t.Error("nothing was pushed")
 	}
 	entries := jsonLines(t, mustRun(t, root, "--json", "log", "apps/site", "--limit", "2").stdout)
-	if entries[0]["actor"] != "agent:integration" || entries[0]["subject"] != "Wrong author" {
+	if entries[0]["actor"] != "Some Body" || entries[0]["subject"] != "Other author" {
 		t.Errorf("log = %v", entries[0])
 	}
 }
@@ -536,7 +533,7 @@ func TestPushContentRules(t *testing.T) {
 	}
 	c.mustGit("reset", "-q", "--hard", "origin/main")
 
-	big := strings.Repeat("x", 10*1024*1024+1)
+	big := strings.Repeat("x", 100<<20+1)
 	c.commit("big.bin", big, "Big")
 	if r := c.git("push", "origin", "main"); r.code == 0 || !strings.Contains(r.stderr, "FILE_TOO_LARGE") {
 		t.Errorf("big file: %d\n%s", r.code, r.stderr)

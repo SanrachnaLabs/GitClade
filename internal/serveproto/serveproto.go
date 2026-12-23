@@ -173,7 +173,7 @@ func Status(code clierr.Code) int {
 		return 503
 	case clierr.Locked, clierr.HeadMoved:
 		return 409
-	case clierr.Internal, clierr.GitFailed, clierr.GitUnsupported, clierr.StoreNotFound, clierr.UnsupportedFormat:
+	case clierr.Internal, clierr.GitFailed, clierr.GitUnsupported, clierr.StoreNotFound, clierr.UnsupportedFormat, clierr.InvalidConfig:
 		return 500
 	case clierr.Interrupted:
 		return 503

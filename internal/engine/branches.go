@@ -335,7 +335,7 @@ func (s *Store) checkDeletedRecords(ctx context.Context, project, branch string)
 // setAsideLeftover clears the place of a new branch workspace. .store/branches
 // is GitClade's, but a folder there that has no branch can hold someone's only
 // copy of a file, so it is moved to trash, not deleted. Its container there is
-// new, so maintain keeps it 7 days, and has a name no deletion has. An empty
+// new, so maintain keeps it as long as any trash, and has a name no deletion has. An empty
 // folder is just removed. kept is "" if there was nothing to keep; putBack is
 // for a command that then fails.
 func (s *Store) setAsideLeftover(project, branch string) (kept string, putBack func() error, err error) {
@@ -506,6 +506,7 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 			return BranchDeleteResult{}, storeIOError("create trash directory", container, err)
 		}
 		defer os.Remove(container) // Only removes an empty container after a failure.
+		defer holdTrash(container)()
 		result.Trash = filepath.Join(container, trashName(branch, maxName))
 		if err := os.Rename(workspace, result.Trash); err != nil {
 			return BranchDeleteResult{}, storeIOError("move branch workspace to trash", workspace, err)

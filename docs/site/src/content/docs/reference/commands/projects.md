@@ -36,7 +36,7 @@ eligible by: folder rule, line 1 "apps/*/"
 - With `--adopt`, the folder's files become the first commit. Ignored files are left out.
 - Use [`fork`](#clade-fork) to start from another project's history instead.
 
-Errors: `INVALID_PROJECT_ID`, `PROJECT_PATH_NOT_ALLOWED`, `PROJECT_NESTED`, `PROJECT_EXISTS`, `WORKSPACE_EXISTS`, `INVALID_PATTERN_FILE`, `ACTOR_REQUIRED`, `LOCKED`, and the workspace content errors (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`).
+Errors: `INVALID_PROJECT_ID`, `PROJECT_PATH_NOT_ALLOWED`, `PROJECT_NESTED`, `PROJECT_EXISTS`, `WORKSPACE_EXISTS`, `INVALID_PATTERN_FILE`, `ACTOR_REQUIRED`, `LOCKED`, and the workspace content errors (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`).
 
 
 ## `clade fork`
@@ -180,7 +180,7 @@ trash: /srv/clade/.store/trash/apps%2Fhr-portal-1797678170638314000/main
 
 With several branches the first line is `deleted apps/sales-dash (3 branches)`.
 
-`--confirm` must equal the project ID exactly (`CONFIRMATION_REQUIRED`). Workspaces stay in trash for 7 days. After that, `undelete` rebuilds them from the tombstone commits, without ignored files. Use `restore` to undo changes while keeping the project.
+`--confirm` must equal the project ID exactly (`CONFIRMATION_REQUIRED`). Workspaces stay in trash for 7 days, or [`trash.keepDays`](/reference/storage-layout/#settings). After that, `undelete` rebuilds them from the tombstone commits, without ignored files. Use `restore` to undo changes while keeping the project.
 
 A branch ref that plain git made with a name clade can not read is not deleted. A note names it, and [`verify`](/reference/commands/store/) reports it.
 
@@ -247,7 +247,7 @@ note: uncommitted changes from before the delete are back in the workspace of ma
 ```
 
 - No commit is written. The reflog records `clade undelete <actor>`.
-- If the trash copy is gone (removed by `maintain` after 7 days), the workspace is rebuilt from its tombstone commit, **without ignored files**. A `note:` says so.
+- If the trash copy is gone (removed by `maintain` after 7 days, or `trash.keepDays`), the workspace is rebuilt from its tombstone commit, **without ignored files**. A `note:` says so.
 - A path deleted more than once needs `--at` (`AMBIGUOUS_DELETION` lists each `--at` value). If the path is in use again, use `--as <project>` (`PROJECT_EXISTS` suggests it).
 
 Errors: `DELETION_NOT_FOUND`, `AMBIGUOUS_DELETION`, `PROJECT_EXISTS`, `WORKSPACE_EXISTS`, `PROJECT_PATH_NOT_ALLOWED`, `PROJECT_NESTED`.
@@ -317,7 +317,7 @@ origin clade::apps/sales-dash
 upstream clade::templates/react
 ```
 
-`origin` is `clade::<project>`. A fork that follows its parent also gets a read-only `upstream`. If an actor is given (`--actor` or `CLADE_ACTOR`), the clone's `user.name` and `user.email` are set so commits there have a valid author.
+`origin` is `clade::<project>`. A fork that follows its parent also gets a read-only `upstream`. If an actor is given (`--actor` or `CLADE_ACTOR`), the clone's `user.name` and `user.email` are set, so commits there have it as their author.
 
 `<dir>` must not exist or be empty. A clone never deletes or overwrites a file it did not make: if it fails or is cancelled, it removes only what it made, and if a name it needs was taken meanwhile it fails with `CLONE_TARGET_EXISTS`. It is built in `<dir>/.clade-tmp-<random>` first. A killed clone can leave that folder behind (or, if killed at the very end, part of the clone); delete it yourself before cloning there again.
 

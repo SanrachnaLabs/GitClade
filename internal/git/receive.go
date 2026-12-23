@@ -21,39 +21,35 @@ type PushedCommit struct {
 	SHA     string
 	Parents []string
 	Tree    string
-	// Author is the author's name, which must be a valid actor.
+	// Author is the author's name, as the commit has it.
 	Author string
 	// Message is the raw message, exactly as git shows %B.
 	Message string
 }
 
 // NewCommits lists the commits reachable from tip and from none of exclude,
-// parents before children. More than limit commits is reported by tooMany, with
-// the first limit of them (the newest) returned.
-func (e *Executor) NewCommits(ctx context.Context, tip string, exclude []string, limit int) (commits []PushedCommit, tooMany bool, err error) {
+// parents before children.
+func (e *Executor) NewCommits(ctx context.Context, tip string, exclude []string) (commits []PushedCommit, err error) {
 	var input strings.Builder
 	input.WriteString(tip + "\n--not\n")
 	for _, sha := range exclude {
 		input.WriteString(sha + "\n")
 	}
 	out, err := e.Run(ctx, []string{"log", "--stdin", "--topo-order", "--reverse", "--no-show-signature",
-		"--max-count=" + strconv.Itoa(limit+1), "--format=%H%x00%P%x00%T%x00%an%x00%B%x00"},
+		"--format=%H%x00%P%x00%T%x00%an%x00%B%x00"},
 		RunOptions{ReadOnly: true, Stdin: strings.NewReader(input.String())})
 	if err != nil {
-		return nil, false, Failure(err)
+		return nil, Failure(err)
 	}
 	fields := strings.Split(string(out), "\x00")
 	if (len(fields)-1)%5 != 0 || strings.TrimSpace(fields[len(fields)-1]) != "" {
-		return nil, false, fmt.Errorf("invalid commit record")
+		return nil, fmt.Errorf("invalid commit record")
 	}
 	for i := 0; i < len(fields)-1; i += 5 {
 		commits = append(commits, PushedCommit{SHA: strings.TrimSpace(fields[i]), Parents: strings.Fields(fields[i+1]),
 			Tree: fields[i+2], Author: fields[i+3], Message: fields[i+4]})
 	}
-	if len(commits) > limit {
-		return commits[:limit], true, nil
-	}
-	return commits, false, nil
+	return commits, nil
 }
 
 // RawChange is one line of git's raw diff output.

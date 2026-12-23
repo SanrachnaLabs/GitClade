@@ -291,7 +291,7 @@ func TestVersionErrorsAndLocks(t *testing.T) {
 }
 
 func TestVersionWorkspaceBoundaries(t *testing.T) {
-	for _, kind := range []string{"file", "workspace symlink", "ancestor symlink", "content symlink", "newline", "large", "count"} {
+	for _, kind := range []string{"file", "workspace symlink", "ancestor symlink", "content symlink", "newline", "large"} {
 		t.Run(kind, func(t *testing.T) {
 			s := projectStore(t)
 			p := createProject(t, s, "apps/bounds", map[string]string{"data": "before\n"})
@@ -320,11 +320,7 @@ func TestVersionWorkspaceBoundaries(t *testing.T) {
 				putFile(t, filepath.Join(p.Workspace, "bad\nname"), "data")
 			case "large":
 				code = clierr.FileTooLarge
-				s.stagingLimits = &stageLimits{files: MaxFiles, bytes: 2}
-			case "count":
-				code = clierr.TooManyFiles
-				s.stagingLimits = &stageLimits{files: 1, bytes: MaxFileBytes}
-				putFile(t, filepath.Join(p.Workspace, "extra"), "data")
+				s.stagingLimits = &stageLimits{bytes: 2}
 			}
 			_, err := s.Status(context.Background(), projectOptions(), p.Project)
 			wantCode(t, err, code)

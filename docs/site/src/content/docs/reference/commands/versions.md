@@ -43,7 +43,7 @@ unresolved:
 
 and stderr gets the hints to finish or abort. Once no conflicted file has a marker left, the `unresolved:` list is omitted and the hint says `all conflicts resolved; finish with: …`. During an update the first line reads `updating from templates/react (1aa7b96a15a2)`.
 
-Renames appear as a deletion plus an addition. Ignored files are skipped. A `.clade-own` that does not parse is a `note:`, never an error. Staging problems (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `INVALID_PATH`) are reported early as errors.
+Renames appear as a deletion plus an addition. Ignored files are skipped. A `.clade-own` that does not parse is a `note:`, never an error. Staging problems (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `INVALID_PATH`) are reported early as errors.
 
 
 ## `clade commit`
@@ -150,7 +150,7 @@ meta: ticket=WB-12
     Merge region-filter into main
 ```
 
-`--stat` adds the change list under each commit. The ops `update`, `update-skip`, `emancipate` and `rejoin` show in the op column. A commit that came through git shows op `commit`, and ends `(pushed by <actor>)` when someone other than the author pushed it. More pages: a `note:` on stderr names the next `--cursor` command.
+`--stat` adds the change list under each commit. The ops `update`, `update-skip`, `emancipate` and `rejoin` show in the op column. A commit that came through git shows op `commit` and its author name as written (any name; control characters are escaped), and ends `(pushed by <actor>)` when someone other than the author pushed it. More pages: a `note:` on stderr names the next `--cursor` command.
 
 
 ## `clade diff`

@@ -307,11 +307,12 @@ type limitedBuffer struct {
 	limit  int
 }
 
-func (b *limitedBuffer) String() string { return b.buffer.String() }
+func (b *limitedBuffer) String() string { return clierr.Prefix(b.buffer.String(), b.limit) }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
 	n := len(p)
-	if remaining := b.limit - b.buffer.Len(); remaining > 0 {
+	// One byte more than the limit tells String whether it cuts a character.
+	if remaining := b.limit + 1 - b.buffer.Len(); remaining > 0 {
 		if len(p) > remaining {
 			p = p[:remaining]
 		}

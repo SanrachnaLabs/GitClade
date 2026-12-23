@@ -143,6 +143,7 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 		return DeleteResult{}, storeIOError("create trash directory", container, err)
 	}
 	defer os.Remove(container) // Only removes an empty container after rollback.
+	defer holdTrash(container)()
 	var moved []int
 	rollback := func(failure error) error {
 		for i := len(moved) - 1; i >= 0; i-- {
@@ -211,7 +212,7 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 	removeEmptyTree(left)
 	kept := filepath.Join(container, ".branches")
 	if err := os.Rename(left, kept); err == nil {
-		result.Notes = append(result.Notes, "folders with files but no branch were under the project; moved to trash, where maintain keeps them 7 days: "+kept)
+		result.Notes = append(result.Notes, "folders with files but no branch were under the project; moved to trash, where maintain removes them in time: "+kept)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		result.Notes = append(result.Notes, "project deleted; could not move "+left+" to trash, so it was left")
 	}

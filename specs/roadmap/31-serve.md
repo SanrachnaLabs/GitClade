@@ -106,8 +106,8 @@ edits:
 - The client sends `Authorization: Bearer <token>`. The server compares
   SHA-256 hashes in constant time.
 - **The actor comes from the token,** never from the client. Pushed
-  commits must still have a valid actor as author (spec 30), but the reflog
-  and `changes` record the token's actor as the pusher.
+  commits may have any author name (spec 30); the reflog and `changes` record
+  the token's actor as the pusher.
 - `projects` uses gitignore syntax. A project the token can't see doesn't
   exist for it (`PROJECT_NOT_FOUND`, never "forbidden"). Upstream reads are
   allowed for the parent of an allowed project.

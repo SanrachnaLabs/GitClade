@@ -52,6 +52,10 @@ func runServe(ctx context.Context, inv invocation) error {
 		return &clierr.Error{Code: clierr.InvalidArgument, Message: "the token file is invalid: " + err.Error(), Cause: err,
 			Hints: []clierr.Hint{clierr.Say("Fix or remove " + serve.TokenPath(inv.store.Root) + ".")}}
 	}
+	// Like the token file: a broken one is better found now than at a push.
+	if _, err := inv.store.Config(ctx); err != nil {
+		return err
+	}
 	server, err := serve.New(serve.Config{
 		Store: inv.store, Tokens: tokens, Listen: v.listen, TLSCert: v.tlsCert, TLSKey: v.tlsKey,
 		MaxBody: maxBody, MaxConcurrent: v.maxConcurrent, Timeout: v.requestTimeout, LockTimeout: inv.options.LockTimeout,

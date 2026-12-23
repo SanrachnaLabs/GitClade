@@ -12,6 +12,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── clade.json                      # store format version, created by `clade init`, never rewritten
 │   ├── repo.git/                       # bare repository (reftable ref format)
 │   ├── ignore                          # store-wide file ignore rules (core.excludesFile, §8)
+│   ├── config                          # two optional settings (§1 "Settings"); not created by `clade init`
 │   ├── branches/<project>/_b/<branch>/ # workspaces of non-main branches
 │   ├── indexes/<project>/_b/<branch>@.index  # per-branch git index (a cache, §7)
 │   ├── merges/<project>/_b/<branch>@.json    # merge-in-progress state (02, `clade merge`)
@@ -64,6 +65,32 @@ Every command MUST refuse a store whose `format` is unknown (`UNSUPPORTED_FORMAT
 **There is no project registry file.** The set of projects and branches is
 exactly the set of refs under `refs/heads/projects/` (§3). Workspace paths are
 always derived from IDs.
+
+### Settings
+
+`.store/config` is a file in git's config format that a store need not have:
+
+```ini
+[limits]
+	maxFileSize = 100m
+[trash]
+	keepDays = 7
+```
+
+| Key | Meaning | Default |
+|---|---|---|
+| `limits.maxFileSize` | The largest file clade stores, in bytes; `k`, `m` and `g` multiply by 1024. Above 0. | 100 MiB |
+| `trash.keepDays` | Days `maintain` leaves trash. `0`: the next run removes it. | 7 |
+
+- Git parses it (`git config --file`, no includes), at most once in a command
+  and only in a command that needs it: one that stages a workspace, checks a
+  push, runs maintenance or starts a server. Without the file no git process
+  runs.
+- It is read again at each use, so an edit needs no restart of `clade serve`.
+- A file that can't be read, an unknown key or an invalid value is
+  `INVALID_CONFIG`; the message names the file and the key, and the hint the
+  valid keys. A mistyped key is an error so that it can't silently do nothing.
+  `maintain` then removes and repacks nothing.
 
 ### Change-feed snapshots
 
@@ -360,6 +387,13 @@ read its inherited history, which is reachable by construction.
 | dates | Wall-clock UTC at commit time |
 | message | The `-m` message, a blank line, then the trailers |
 
+The author above is what clade writes itself. A commit that came through git
+(02, "The `clade::` remote") keeps its author as written: **any non-empty
+name**, and any email. It has no `Clade-Actor`, so its author is not an actor:
+who pushed it is an actor, and the push's reflog entry records it. Text output
+shows control characters, characters that reorder a line and bytes that aren't
+UTF-8 in such a name escaped (`\x1b`, `\u202e`); JSON has the name as it is.
+
 Trailers, in this order:
 
 ```text
@@ -489,6 +523,9 @@ brings in. Any other file is included only if no ignore rule matches it now.
    --replace`. A state file for another head, or one that can't be parsed,
    counts as no merge.
 1. `git add -A -- .` with the branch's `GIT_WORK_TREE` and `GIT_INDEX_FILE`.
+   On macOS it runs with `core.fsyncMethod=batch`: one disk flush for all the
+   new objects instead of one each, so the first commit of a large project
+   takes seconds, not minutes. git documents it as just as safe there.
 2. Reject any gitlink entries in the index (mode `160000`). These mean a nested
    repository, for example an agent ran `git init` in a subfolder. Error:
    `NESTED_REPOSITORY`, listing the paths.
@@ -496,9 +533,9 @@ brings in. Any other file is included only if no ignore rule matches it now.
    paths.
    Reject any path containing a newline or a tab with `INVALID_PATH`, so that
    line-based CLI output stays unambiguous (05 §2).
-4. Check limits against newly staged blobs and fail before writing a tree:
-   - `FILE_TOO_LARGE`: any blob larger than `MaxFileBytes`, default 10 MiB.
-   - `TOO_MANY_FILES`: more index entries than `MaxFiles`, default 20,000.
+4. Check the size limit against the staged blobs and fail before writing a
+   tree: `FILE_TOO_LARGE` for any blob larger than `limits.maxFileSize`
+   (§1 "Settings"), default 100 MiB. There is no limit on the number of files.
 5. `git write-tree` produces the workspace tree `W`.
 6. Compare `W` with the head's tree `H`. `W == H` means clean.
 

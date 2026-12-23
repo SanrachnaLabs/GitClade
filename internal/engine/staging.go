@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -15,13 +16,21 @@ import (
 	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
-const MaxFiles = 20000
-const MaxFileBytes = 10 * 1024 * 1024
-
 type stageLimits struct {
-	files int
 	bytes int64
 }
+
+// fileLimits are the store's, unless a test set its own.
+func (s *Store) fileLimits(ctx context.Context) (stageLimits, error) {
+	if s.stagingLimits != nil {
+		return *s.stagingLimits, nil
+	}
+	config, err := s.Config(ctx)
+	return stageLimits{bytes: config.MaxFileBytes}, err
+}
+
+// tooLargeHint says what to do about a file over the limit.
+const tooLargeHint = "Add large or generated files to .gitignore, or raise limits.maxFileSize in the store's " + configName + "."
 
 // stage snapshots the whole workspace. The caller must hold the branch flock;
 // only that holder may remove an abandoned index lock or rebuild the cache.
@@ -42,6 +51,10 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 	// Every snapshot starts from the branch head, plus what a merge in progress
 	// brought in, never from what an earlier command saw (01 §7): git treats
 	// whatever its index holds as tracked, so ignore rules no longer apply to it.
+	limits, err := s.fileLimits(ctx)
+	if err != nil {
+		return "", err
+	}
 	incoming, err := s.mergeIncoming(project, branch, head)
 	if err != nil {
 		return "", err
@@ -59,10 +72,24 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 	}
 	add := func(skip []string) error {
 		args := []string{"add", "-A", "--", "."}
-		for _, path := range skip {
-			args = append(args, ":(exclude,literal)"+strings.TrimSuffix(path, "/"))
+		options := git.RunOptions{}
+		if len(skip) > 0 {
+			// Any number of files may be skipped, more than a command line holds.
+			specs := []string{"."}
+			for _, path := range skip {
+				specs = append(specs, ":(exclude,literal)"+strings.TrimSuffix(path, "/"))
+			}
+			args = []string{"add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"}
+			options.Stdin = strings.NewReader(strings.Join(specs, "\x00"))
 		}
-		_, err := executor.Run(ctx, args, git.RunOptions{})
+		// The first commit of a large project writes an object per file, and
+		// one disk flush each takes minutes. macOS documents git's batch
+		// mode, with one flush for all of them, as just as safe (git-config,
+		// core.fsyncMethod); elsewhere the store's setting stays.
+		if runtime.GOOS == "darwin" {
+			options.ConfigOverrides = []string{"core.fsyncMethod=batch"}
+		}
+		_, err := executor.Run(ctx, args, options)
 		return err
 	}
 	if err := add(nil); err != nil {
@@ -134,17 +161,6 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 	if len(invalid) > 0 {
 		return "", contentError(clierr.InvalidPath, "file names contain newline or tab characters", invalid, "Rename these files before retrying.")
 	}
-	limits := stageLimits{files: MaxFiles, bytes: MaxFileBytes}
-	if s.stagingLimits != nil {
-		limits = *s.stagingLimits
-	}
-	if len(entries) > limits.files {
-		paths := make([]string, len(entries))
-		for i, entry := range entries {
-			paths[i] = entry.Path
-		}
-		return "", contentError(clierr.TooManyFiles, fmt.Sprintf("workspace has %d files (limit %d)", len(entries), limits.files), paths, "Add dependency or build folders to .gitignore.")
-	}
 	var large []string
 	for _, entry := range entries {
 		if entry.Size > limits.bytes {
@@ -152,7 +168,7 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 		}
 	}
 	if len(large) > 0 {
-		return "", contentError(clierr.FileTooLarge, fmt.Sprintf("files exceed the %d byte limit", limits.bytes), large, "Add large or generated files to .gitignore.")
+		return "", contentError(clierr.FileTooLarge, "files are over the "+readableBytes(limits.bytes)+" limit", large, tooLargeHint)
 	}
 	args := []string{"write-tree"}
 	if len(entries) == 0 {

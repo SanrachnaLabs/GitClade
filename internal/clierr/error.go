@@ -49,7 +49,6 @@ const (
 	NestedRepository  Code = "NESTED_REPOSITORY"
 	SymlinkNotAllowed Code = "SYMLINK_NOT_ALLOWED"
 	FileTooLarge      Code = "FILE_TOO_LARGE"
-	TooManyFiles      Code = "TOO_MANY_FILES"
 	Locked            Code = "LOCKED"
 	Interrupted       Code = "INTERRUPTED"
 	StoreNotFound     Code = "STORE_NOT_FOUND"
@@ -97,6 +96,10 @@ const (
 	TrailerNotAllowed     Code = "TRAILER_NOT_ALLOWED"
 	IgnoredFilePushed     Code = "IGNORED_FILE_PUSHED"
 	OwnedPathChanged      Code = "OWNED_PATH_CHANGED"
+
+	// InvalidConfig is a .store/config that can't be read, or says something
+	// clade doesn't know.
+	InvalidConfig Code = "INVALID_CONFIG"
 
 	// The network view (spec 31): what clade serve answers a client it won't
 	// serve. ServerBusy is the only one worth retrying unchanged.
