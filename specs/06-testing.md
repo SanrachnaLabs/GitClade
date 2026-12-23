@@ -553,8 +553,9 @@ global and system config isolated. Covered:
   server.
 - Content: `.env` added in an old commit and deleted again is refused with the
   store's refs unchanged, and the hint's commands fix it; pushed `Clade-*`
-  trailers, authors that aren't actors, symlinks, files over 10 MiB, ignored
-  folders and empty subjects are refused.
+  trailers, empty author names, symlinks, files over 10 MiB, ignored
+  folders and empty subjects are refused. Any other author name is accepted,
+  and an existing repository merged into a clone can be pushed.
 - Lineage: a pushed `git merge upstream/main` is accepted and `forks --behind`
   and `--missing` see the fork up to date; the same merge changing an owned path
   is `OWNED_PATH_CHANGED` and the hint fixes it; a commit built on another

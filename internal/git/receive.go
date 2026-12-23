@@ -21,7 +21,7 @@ type PushedCommit struct {
 	SHA     string
 	Parents []string
 	Tree    string
-	// Author is the author's name, which must be a valid actor.
+	// Author is the author's name, as the commit has it.
 	Author string
 	// Message is the raw message, exactly as git shows %B.
 	Message string

@@ -57,7 +57,9 @@ Formatting rules for stdout:
 
 - Records are `key: value` lines, and lists are indented two spaces.
 - Tables have a header row and whitespace-aligned columns. No value contains
-  whitespace, except a commit subject, which is always the **last** column.
+  whitespace, except a commit subject, which is always the **last** column, and
+  the author of a commit that came through git in `log` (any name, 01 §5);
+  programs read `--json`.
 - Times are RFC 3339 UTC: `2026-12-11T09:14:52Z`.
 - SHAs are 12 hex characters in lists and 40 in `head:` and `commit` headers.
 - Paths are workspace-relative POSIX paths (01 §4). Project IDs are

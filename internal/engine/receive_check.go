@@ -61,10 +61,9 @@ func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck)
 	}
 	found = append(found, cross...)
 	for _, commit := range commits {
-		if commit.Author == "" {
+		// Any name will do: who pushed is recorded in the reflog, apart from it.
+		if strings.TrimSpace(commit.Author) == "" {
 			found = append(found, violation{clierr.InvalidAuthor, commit.SHA, "no author name"})
-		} else if _, err := ParseActor(commit.Author); err != nil {
-			found = append(found, violation{clierr.InvalidAuthor, commit.SHA, "author " + strconv.Quote(commit.Author)})
 		}
 		for _, line := range validate.ReservedTrailerLines(commit.Message) {
 			found = append(found, violation{clierr.TrailerNotAllowed, commit.SHA, "line " + strconv.Itoa(line) + ": " + messageLine(commit.Message, line)})
@@ -485,9 +484,9 @@ func pushViolations(c pushCheck, found []violation) error {
 		e.Message = fmt.Sprintf("%d pushed %s build on history from another project", count, noun)
 		e.Hints = []clierr.Hint{clierr.Say("This commit builds on history from another project. Recreate the change on top of " + base + ".")}
 	case clierr.InvalidAuthor:
-		e.Message = fmt.Sprintf("%d pushed %s ha%s an author that isn't <kind>:<id>", count, noun, plural(count, "s", "ve"))
+		e.Message = fmt.Sprintf("%d pushed %s ha%s no author name", count, noun, plural(count, "s", "ve"))
 		e.Hints = []clierr.Hint{
-			clierr.Say("git config user.name agent:<your-id>, then git commit --amend --reset-author"),
+			clierr.Say("git config user.name '<your name>', then git commit --amend --reset-author"),
 			clierr.Say("For older commits: git rebase -r " + base + " --exec 'git commit --amend --reset-author --no-edit'"),
 		}
 	case clierr.TrailerNotAllowed:

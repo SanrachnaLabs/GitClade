@@ -242,8 +242,8 @@ main) is checked out, tracking origin.
 The clone's git config records the store (clade.root) and the project
 (clade.project). If an actor is given (--actor or CLADE_ACTOR), it also sets
 user.name to it and user.email to <id>@<kind>.clade.invalid, so commits made
-there already have a valid author; without one, set user.name to
-agent:<your-id> before committing.
+there have it as their author. A commit may have any author name; who pushed
+it is recorded separately.
 
 Reading needs no actor and takes no lock. Pushes are what a push is: only
 branches, no forced pushes, no tags; see "Working with plain git" in the
@@ -734,8 +734,8 @@ its SHA-256 is stored, in .store/serve/tokens.json (mode 0600): the secret can't
 be shown again, so keep it in the client's CLADE_TOKEN.
 
 --actor is who the token acts as: every push made with it is recorded in the
-reflog and in changes as this actor (commits pushed must still carry a valid
-actor as their author). --project is a gitignore-style pattern of the
+reflog and in changes as this actor, whoever the authors of the pushed
+commits are. --project is a gitignore-style pattern of the
 projects the token may see, such as 'apps/sales-*'; repeat it for several.
 A project the pattern doesn't select doesn't exist for the token. A fork's
 upstream is readable with its fork, whatever the patterns say.

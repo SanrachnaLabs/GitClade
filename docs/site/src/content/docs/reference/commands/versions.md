@@ -150,7 +150,7 @@ meta: ticket=WB-12
     Merge region-filter into main
 ```
 
-`--stat` adds the change list under each commit. The ops `update`, `update-skip`, `emancipate` and `rejoin` show in the op column. A commit that came through git shows op `commit`, and ends `(pushed by <actor>)` when someone other than the author pushed it. More pages: a `note:` on stderr names the next `--cursor` command.
+`--stat` adds the change list under each commit. The ops `update`, `update-skip`, `emancipate` and `rejoin` show in the op column. A commit that came through git shows op `commit` and its author name as written (any name; control characters are escaped), and ends `(pushed by <actor>)` when someone other than the author pushed it. More pages: a `note:` on stderr names the next `--cursor` command.
 
 
 ## `clade diff`

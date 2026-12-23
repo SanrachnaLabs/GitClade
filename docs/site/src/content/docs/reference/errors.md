@@ -121,7 +121,7 @@ The detail lines list the offending paths.
 | `UPSTREAM_READ_ONLY` | Any push to `upstream`. | "`upstream` is the template and is read-only here. Change it in its own project." |
 | `REF_NOT_ALLOWED` | A tag, note or any ref outside `refs/heads/`. | "Only branches can be pushed." |
 | `CROSS_PROJECT_HISTORY` | A new commit is another project's, or a merge makes the upstream its base, or (through a server) a pack lacks objects it needs. | "This commit builds on history from another project. Recreate the change on top of `origin/<branch>`." |
-| `INVALID_AUTHOR` | A new commit's author name is not `<kind>:<id>`. | "`git config user.name agent:<your-id>`, then `git commit --amend --reset-author`." |
+| `INVALID_AUTHOR` | A new commit's author name is empty. | "`git config user.name '<your name>'`, then `git commit --amend --reset-author`." |
 | `TRAILER_NOT_ALLOWED` | A `Clade-*` line in a pushed message. | "Remove the `Clade-…` lines from the commit message: `git commit --amend`." |
 | `IGNORED_FILE_PUSHED` | A new commit adds or changes a file the store ignores. | Lists commits and paths, then the local fix commands. |
 | `OWNED_PATH_CHANGED` | A pushed merge from the upstream changed owned paths. | "Keep your own version, then amend the merge: `git checkout HEAD^1 -- <paths> && git commit --amend --no-edit`." |

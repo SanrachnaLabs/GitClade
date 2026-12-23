@@ -41,7 +41,7 @@ func runClone(ctx context.Context, inv invocation) error {
 		inv.output.Result("upstream %s\n", result.Upstream)
 	}
 	if result.Actor == "" {
-		inv.output.Note("no actor given: before committing, run git config user.name agent:<your-id> in %s", result.Dir)
+		inv.output.Note("no actor given: to push from %s, set CLADE_ACTOR=agent:<your-id>, which records who pushed", result.Dir)
 	}
 	return nil
 }

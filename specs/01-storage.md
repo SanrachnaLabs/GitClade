@@ -336,6 +336,13 @@ read its inherited history, which is reachable by construction.
 | dates | Wall-clock UTC at commit time |
 | message | The `-m` message, a blank line, then the trailers |
 
+The author above is what clade writes itself. A commit that came through git
+(02, "The `clade::` remote") keeps its author as written: **any non-empty
+name**, and any email. It has no `Clade-Actor`, so its author is not an actor:
+who pushed it is an actor, and the push's reflog entry records it. Text output
+shows control characters, characters that reorder a line and bytes that aren't
+UTF-8 in such a name escaped (`\x1b`, `\u202e`); JSON has the name as it is.
+
 Trailers, in this order:
 
 ```text

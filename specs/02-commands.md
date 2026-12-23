@@ -420,8 +420,8 @@ that branch first; one that is cut off earlier leaves only unreferenced objects
   within the clock's granularity is not missed). Removing a token takes effect on the next request; a request that has already
   passed authentication finishes.
 - **The actor comes from the token,** never from the client. The reflog (`clade push
-  <actor>`) and `changes` record the token's actor as the pusher. Pushed commits must still
-  have a valid actor as author (check `INVALID_AUTHOR`), which need not be the token's.
+  <actor>`) and `changes` record the token's actor as the pusher. The authors of pushed
+  commits may be anyone (check `INVALID_AUTHOR` refuses only an empty name).
 - `projects` are patterns of gitignore syntax (01 §2), evaluated like the pattern file,
   against the project's ID. **Scope is applied first, before anything of the store is
   read.** A project the token doesn't select doesn't exist for it: `PROJECT_NOT_FOUND`
@@ -916,8 +916,8 @@ boundary: anyone with file access to the store can read all of it.
   read-only. It is absent for a project that is not a fork, one that is
   emancipated, and one whose parent branch no longer exists (a `note:` says so).
   `user.name`/`user.email` come from `--actor`/`CLADE_ACTOR` so the agent's own
-  commits carry a valid author; with no actor they are left unset, and a note
-  says to set `git config user.name agent:<id>` before committing.
+  commits carry it as their author; with no actor they are left unset, and a
+  note says that a push will need `CLADE_ACTOR`.
 - Then `git fetch origin` (and `upstream`) runs through the helper, and
   `-b` (default `main`) is checked out with tracking set to `origin/<branch>`.
   A missing branch is `BRANCH_NOT_FOUND`, a missing project `PROJECT_NOT_FOUND`.
@@ -1033,7 +1033,7 @@ push), in this order, and the first rule that fails is the error:
 | Check | Error |
 |---|---|
 | A new commit that the store already has under another project's refs (or tombstones) is not allowed: nothing may build on another project's history. A new commit that is orphaned in the store (left by an earlier failed push of this project) is fine. | `CROSS_PROJECT_HISTORY` |
-| Author name is a valid actor (`<kind>:<id>`, 01 §5) | `INVALID_AUTHOR` |
+| Author name is not empty. Any name is accepted (01 §5) | `INVALID_AUTHOR` |
 | No line of the message looks like a `Clade-*` trailer (01 §5): only clade writes those | `TRAILER_NOT_ALLOWED` |
 | Message rules of 01 §4 (non-empty subject, size, no NUL, UTF-8) | `INVALID_ARGUMENT` |
 | Every path **added or changed** by the commit (against its first parent; for a merge, against each parent) passes the path rules of 01 §4 (`INVALID_PATH`); isn't matched by the store's ignore rules (01 §8, `.store/ignore` and `info/exclude`; the project's own `.gitignore` is not consulted) (`IGNORED_FILE_PUSHED`); isn't a symlink (`SYMLINK_NOT_ALLOWED`) or gitlink (`NESTED_REPOSITORY`); is at most `MaxFileBytes` (`FILE_TOO_LARGE`) | as listed |
@@ -1095,7 +1095,7 @@ never changes the push's result: a note (`note: automatic maintenance ran …`, 
 `… failed: …`) goes to stderr, never to stdout, which carries only the protocol.
 
 **Seen by the rest of clade.** Pushed commits have no `Clade-*` trailers. `log`
-shows them with op `commit` and the actor of their author name, and appends
+shows them with op `commit` and their author name as written, and appends
 `(pushed by <actor>)` when the branch's reflog says someone else pushed them
 (`--full` adds `pushed by:`); JSON has `pushed: true` and, in that case,
 `pushed_by`. Lineage and `forks --behind` / `--missing` use ancestry, so a
@@ -2151,7 +2151,8 @@ clade log <project> [-b <branch>] [--rev <rev>] [--path <path>]
   the op column; `--full` adds `updated from: <project>@<short sha>` for the
   first two and `emancipated from: <project>@<branch>` for `emancipate`.
 - A commit that came through git (the `clade::` remote) has no `Clade-Op`: it
-  shows with op `commit`, and its actor is its author name. When the branch's
+  shows with op `commit`, and its actor is its author name, any name at all
+  (01 §5: escaped in text where it could drive a terminal). When the branch's
   reflog says someone other than the author pushed it, the line ends
   `(pushed by <actor>)` and `--full` adds `pushed by: <actor>`. JSON gets
   `pushed: true` (and `pushed_by`) for these commits.

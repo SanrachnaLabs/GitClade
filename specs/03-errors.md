@@ -151,7 +151,7 @@ hints, is on the helper's stderr. Besides the codes above (`HEAD_MOVED`,
 | `UPSTREAM_READ_ONLY` | | Any push to `upstream` (a URL that isn't the clone's project) | "`upstream` is the template and is read-only here. Change it in its own project." |
 | `REF_NOT_ALLOWED` | | A tag, note or any ref outside `refs/heads/` | "Only branches can be pushed." |
 | `CROSS_PROJECT_HISTORY` | | A new commit is another project's | "This commit builds on history from another project. Recreate the change on top of `origin/<branch>`." |
-| `INVALID_AUTHOR` | | A new commit's author name isn't `<kind>:<id>` | "`git config user.name agent:<your-id>`, then `git commit --amend --reset-author`." |
+| `INVALID_AUTHOR` | | A new commit's author name is empty | "`git config user.name '<your name>'`, then `git commit --amend --reset-author`." |
 | `TRAILER_NOT_ALLOWED` | | A `Clade-*` line in a pushed message | "Remove the `Clade-…` lines from the commit message: `git commit --amend`." |
 | `IGNORED_FILE_PUSHED` | | A new commit adds or changes a file the store ignores (01 §8) | Lists commits and paths, then the local fix commands (`git rm --cached … && git commit --amend --no-edit`, or `git reset --soft origin/<branch>` and one clean commit). |
 | `OWNED_PATH_CHANGED` | | A pushed merge from the upstream changed owned paths (spec 23) | "Keep your own version, then amend the merge: `git checkout HEAD^1 -- <paths> && git commit --amend --no-edit`." |

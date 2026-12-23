@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
@@ -17,6 +19,27 @@ func logActor(c git.Commit) string {
 		return c.Actor
 	}
 	return c.Author
+}
+
+// shownName is a name for a terminal. The author of a commit that came through
+// git may hold anything, so control characters, those that reorder a line and
+// bytes that aren't UTF-8 are shown escaped. JSON has the name as it is.
+func shownName(name string) string {
+	var b strings.Builder
+	for i := 0; i < len(name); {
+		r, size := utf8.DecodeRuneInString(name[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, `\x%02x`, name[i])
+		case unicode.IsControl(r) || unicode.In(r, unicode.Bidi_Control, unicode.Zl, unicode.Zp):
+			quoted := strconv.QuoteRune(r)
+			b.WriteString(quoted[1 : len(quoted)-1])
+		default:
+			b.WriteString(name[i : i+size])
+		}
+		i += size
+	}
+	return b.String()
 }
 
 func logOp(c git.Commit) string {
@@ -75,7 +98,7 @@ func printFullCommit(out output, c git.Commit, pushedBy string) {
 		}
 		out.Result("   merged from: %s", merged)
 	}
-	out.Result("\nactor: %s", logActor(c))
+	out.Result("\nactor: %s", shownName(logActor(c)))
 	if c.Session != "" {
 		out.Result("   session: %s", c.Session)
 	}
@@ -121,7 +144,7 @@ func runLog(ctx context.Context, inv invocation) error {
 	}
 	actorWidth, opWidth := 0, 0
 	for _, entry := range page.Entries {
-		if n := utf8.RuneCountInString(logActor(entry.Commit)); n > actorWidth {
+		if n := utf8.RuneCountInString(shownName(logActor(entry.Commit))); n > actorWidth {
 			actorWidth = n
 		}
 		if n := utf8.RuneCountInString(logOp(entry.Commit)); n > opWidth {
@@ -140,7 +163,7 @@ func runLog(ctx context.Context, inv invocation) error {
 			if pusher := shownPusher(entry); pusher != "" {
 				subject += " (pushed by " + pusher + ")"
 			}
-			inv.output.Result("%s  %s  %-*s  %-*s  %s\n", c.SHA[:12], c.Time.UTC().Format(time.RFC3339), actorWidth, logActor(c), opWidth, logOp(c), subject)
+			inv.output.Result("%s  %s  %-*s  %-*s  %s\n", c.SHA[:12], c.Time.UTC().Format(time.RFC3339), actorWidth, shownName(logActor(c)), opWidth, logOp(c), subject)
 		}
 		if v.stat {
 			if len(entry.Summary.Changes) == 0 {

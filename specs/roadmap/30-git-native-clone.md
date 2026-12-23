@@ -32,8 +32,8 @@ Decisions where the plan was silent:
   of the table; every commit and path of that rule is listed (50 lines at most).
 - **Reading a push's author.** git's own `user.name` decides who the push is made
   as when `CLADE_ACTOR` is unset; a `user.name` that isn't an actor means
-  `ACTOR_REQUIRED` for a push before any check (reads never need one), even when
-  the commits themselves carry a good author.
+  `ACTOR_REQUIRED` for a push before any check (reads never need one). The
+  authors of the commits don't matter for this.
 - **`HEAD_MOVED` is a race.** git sees the listed head, and a head that isn't an
   ancestor is refused by git itself ("fetch first") before the helper hears
   of it, because the object is in the clone already. The helper's `HEAD_MOVED`
@@ -195,7 +195,7 @@ ref is applied on its own. There is no all-or-nothing `--atomic` push.
 | Check | Error |
 |---|---|
 | Every parent is a new commit, or reachable from this project's refs, or (if not emancipated) from the upstream branch | `CROSS_PROJECT_HISTORY` |
-| Author name is a valid actor (`<kind>:<id>`, 01 §5) | `INVALID_AUTHOR` (hint: `git config user.name agent:<id>`) |
+| Author name is not empty; any name is accepted (01 §5) | `INVALID_AUTHOR` (hint: `git config user.name '<your name>'`) |
 | No `Clade-*` trailers in the message: only clade writes those | `TRAILER_NOT_ALLOWED` |
 | Message rules of 01 §4 (non-empty subject, size, no NUL) | `INVALID_ARGUMENT` |
 | Every path **added or changed** by the commit (vs its first parent; for merges, vs each parent) passes 01 §4 path rules, isn't matched by the store's ignore rules (01 §8 sources 2 and 3), isn't a symlink escaping the project (spec 41), a gitlink (`NESTED_REPOSITORY`), larger than `MaxFileBytes` | `IGNORED_FILE_PUSHED`, `SYMLINK_NOT_ALLOWED`, `NESTED_REPOSITORY`, `FILE_TOO_LARGE`, `INVALID_PATH` |
@@ -252,7 +252,7 @@ recovery: `restore --rev HEAD --discard`.
 | `UPSTREAM_READ_ONLY` | | Push to `upstream` | "`upstream` is the template and is read-only here. Change it in its own project." |
 | `REF_NOT_ALLOWED` | | Tag, note or other ref pushed | "Only branches can be pushed." |
 | `CROSS_PROJECT_HISTORY` | | A parent comes from outside this project and its upstream | "This commit builds on history from another project. Recreate the change on top of `origin/<branch>`." |
-| `INVALID_AUTHOR` | | Author isn't `<kind>:<id>` | "`git config user.name agent:<your-id>`, then `git commit --amend --reset-author`." |
+| `INVALID_AUTHOR` | | Author name is empty | "`git config user.name '<your name>'`, then `git commit --amend --reset-author`." |
 | `TRAILER_NOT_ALLOWED` | | A `Clade-*` trailer in a pushed message | "Remove the `Clade-…` lines from the commit message: `git commit --amend`." |
 | `IGNORED_FILE_PUSHED` | | A pushed commit adds a file the store ignores | Lists commits and paths, then the local fix commands. |
 

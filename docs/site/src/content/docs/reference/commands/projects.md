@@ -315,7 +315,7 @@ origin clade::apps/sales-dash
 upstream clade::templates/react
 ```
 
-`origin` is `clade::<project>`. A fork that follows its parent also gets a read-only `upstream`. If an actor is given (`--actor` or `CLADE_ACTOR`), the clone's `user.name` and `user.email` are set so commits there have a valid author.
+`origin` is `clade::<project>`. A fork that follows its parent also gets a read-only `upstream`. If an actor is given (`--actor` or `CLADE_ACTOR`), the clone's `user.name` and `user.email` are set, so commits there have it as their author.
 
 `<dir>` must not exist or be empty. A clone never deletes or overwrites a file it did not make: if it fails or is cancelled, it removes only what it made, and if a name it needs was taken meanwhile it fails with `CLONE_TARGET_EXISTS`. It is built in `<dir>/.clade-tmp-<random>` first. A killed clone can leave that folder behind (or, if killed at the very end, part of the clone); delete it yourself before cloning there again.
 
