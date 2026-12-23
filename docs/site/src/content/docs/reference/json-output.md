@@ -63,7 +63,7 @@ Some codes add fields with the same facts as their detail lines:
 | `PROJECT_NESTED` | `existing_project`. |
 | `BRANCH_EXISTS` | `head`, `workspace` (when the branch is not `main`). |
 | `MERGE_IN_PROGRESS` | `merging` (branch), `merging_commit`, `started_at`, `started_by`. |
-| `UNRESOLVED_CONFLICTS`, `SYMLINK_NOT_ALLOWED`, `INVALID_PATH`, `TOO_MANY_FILES`, `FILE_TOO_LARGE`, `NESTED_REPOSITORY` | `paths`. |
+| `UNRESOLVED_CONFLICTS`, `SYMLINK_NOT_ALLOWED`, `INVALID_PATH`, `FILE_TOO_LARGE`, `NESTED_REPOSITORY` | `paths`. |
 | `IGNORED_FILES_IN_THE_WAY` | `paths` (at most 20), `paths_omitted`, `workspace`. |
 | `AMBIGUOUS_REVISION` | `candidates` (SHAs). |
 | `CURSOR_EXPIRED` | `cursor`. |
@@ -96,18 +96,18 @@ Some codes add fields with the same facts as their detail lines:
 | `forks` | One object per fork: `project`, `depth`, `parent`, `forked_at`, `behind` (with `behind_capped`), `state` (`follows`, `updating`, `emancipated`, `deleted`), `updated`, and `emancipated` for an emancipated fork. With `--missing <rev>`: per child `project`, `depth`, `state` (`has_it`, `skipped`, `updating`, `on_branch`, `emancipated`, `not_updated`) and, where they apply, `since`, `actor`, `reason`, `branch`, `conflicts`; then `{"summary":{"missing","total"},"commit":…}`. With `--templates`: `project`, `forks`, `up_to_date`, `behind`, `updating`, `emancipated`. Ends with `next_cursor` when more is left. |
 | `status` | `project`, `branch`, `head`, `state` (`clean` or `dirty`), a change list, `notes`, and while a merge is in progress `merging`: `{from, from_commit, base, started_at, started_by, conflicts: [{path, kind}], unresolved: [paths]}` (an update adds `op: "update"` and `source`), with `hints`. |
 | `commit` | `project`, `branch`, `committed` (`false` for nothing to commit), `head`, `previous`, `merged` `{branch, commit}` or `updated` `{project, branch, commit}` when it finished one, a change list, `notes`. |
-| `log` | Per commit: `sha`, `parents`, `time`, `actor`, `session`, `op`, `pushed`, `pushed_by`, `branch`, `subject`, `body`, `meta`, and by operation `forked_from`, `restored_from`, `merged_from`, `updated_from` or `emancipated_from`. With `--stat`, a change list. `--full` changes nothing: JSON always has every field. Then `next_cursor`. |
+| `log` | Per commit: `sha`, `parents`, `time`, `actor`, `session`, `op`, `pushed`, `pushed_by`, `branch`, `subject`, `body`, `meta`, and by operation `forked_from`, `restored_from`, `merged_from`, `updated_from` or `emancipated_from`. With `--stat`, a change list. `--full` changes nothing: JSON always has every field. Then `next_cursor`. For a commit that came through git (`pushed`), `actor` is its author name as written, any name at all. |
 | `diff` | `from`, `to` (a SHA or `WORKSPACE`), a change list, `patch` with `--patch`, and `patch_omitted`. |
 | `cat` | `path`, `size`, `offset`, `end`, `truncated`, `binary`, and unless a binary file was left out, `encoding` (`utf-8` or `base64`) and `content`. |
 | `ls` | Per entry: `path`, `type` (`blob`, `tree` or `commit`), `mode`, `sha`, `size`, `executable`. Then `next_cursor`. |
 | `restore` | `project`, `branch`, `target`, `outcome` (`already_at`, `restored` or `reset`), `dry_run`, `new_commit`, `head`, a change list, `merge_aborted`, `discarded_tree`, `recover`. |
-| `branch create` | `project`, `branch`, `head`, `workspace`. |
+| `branch create` | `project`, `branch`, `head`, `workspace`, `notes`. |
 | `branch list` | Per branch: `project` and a branch. |
 | `branch delete` | `project`, `branch`, `merged`, `ref`, `tombstone`, `trash`, `notes`. |
 | `merge` | `project`, `from`, `into`, `from_commit`, `outcome` (`up_to_date`, `fast_forward`, `merged` or `conflict`), `dry_run`, `previous`, `head`, a change list, and for a conflict `conflicts`: `[{path, kind, message}]` and `workspace`. |
 | `update` | As `merge` (`outcome` is `up_to_date`, `merged`, `conflict`, `skipped` or, when settling files, `resolved`; never `fast_forward`), plus `source` `{project, branch, commit}`, `merge_base`, `upstream_changes` `[{sha, subject}]`, `upstream_changes_omitted`, `kept_owned`, `taken_upstream`, `kept_own`. |
 | `update --all-forks-of` | One object per project: `project`, `depth`, `result` (`updated`, `up_to_date`, `conflict`, `skipped`; a dry run: `would_update`, `would_conflict`, `would_skip`, `would_wait`), `head`, `previous`, `conflicts`, `branch`, `already`, `code`, `message`, `after`. The last line is `{"schema":1,"summary":{"total","updated","up_to_date","conflicts","skipped","emancipated","deleted"},"commit":"<F>","record":"<path>"}`. A dry run has `would_*` keys and no `record`. |
-| `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `snapshots_removed`, `snapshot_bytes_removed`, `rollouts_removed`, `lineage_refreshed`, `duration_ms`. |
+| `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `snapshots_removed`, `snapshot_bytes_removed`, `rollouts_removed`, `lineage_refreshed`, `duration_ms`, `notes` (what couldn't be cleaned up; left out when empty). |
 | `stats` | `projects`, `branches`, `deleted_projects`, `deleted_branches`, `merges_in_progress`, `objects` (`{loose, in_pack, packs, loose_bytes, pack_bytes}`), `workspace_files`, `workspace_bytes`, `trash_entries`, `trash_bytes`, `notes`. |
 | `verify` | `errors`, `warnings`, `infos`, `issues`: `{severity, kind, subject, detail}`, and `omitted`. A store with errors exits 1 after the result is printed. |
 | `version` | `version`, `commit` and `date` when recorded, and `line`. |

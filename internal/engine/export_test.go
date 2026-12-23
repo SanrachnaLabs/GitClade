@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -453,44 +455,66 @@ func TestExportEmptyProjectAndLargeFiles(t *testing.T) {
 	}
 }
 
-func TestExportStaleTempCleanup(t *testing.T) {
-	s := projectStore(t)
-	ctx := context.Background()
-	p := exportFixture(t, s, "apps/stale")
-	dir := t.TempDir()
-	to := filepath.Join(dir, "app")
-	old := to + ".clade-tmp-old"
-	fresh := to + ".clade-tmp-fresh"
-	unrelated := filepath.Join(dir, "other.clade-tmp-old")
-	for _, path := range []string{old, fresh, unrelated} {
-		putFile(t, filepath.Join(path, "partial"), "x")
-	}
-	past := time.Now().Add(-48 * time.Hour)
-	for _, path := range []string{old, unrelated} {
-		if err := os.Chtimes(path, past, past); err != nil {
-			t.Fatal(err)
+// lookalikeTemps puts, beside each target, a folder and a file, old and new,
+// whose names look like that target's temporaries. They are the user's. It
+// returns their names, sorted, and a check that their contents are intact.
+func lookalikeTemps(t *testing.T, targets ...string) (names []string, intact func()) {
+	t.Helper()
+	past := time.Now().Add(-72 * time.Hour)
+	contents := map[string]string{}
+	for _, target := range targets {
+		for _, sibling := range []struct {
+			suffix      string
+			folder, old bool
+		}{
+			{"personal", true, true}, {"123456", false, true},
+			{"987654", true, false}, {"notes", false, false},
+		} {
+			path := target + exportTempMarker + sibling.suffix
+			names = append(names, filepath.Base(path))
+			file := path
+			if sibling.folder {
+				file = filepath.Join(path, "keep")
+			}
+			contents[file] = "mine: " + sibling.suffix
+			putFile(t, file, contents[file])
+			if sibling.old {
+				if err := os.Chtimes(path, past, past); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 	}
+	sort.Strings(names)
+	return names, func() {
+		t.Helper()
+		for file, want := range contents {
+			if data, err := os.ReadFile(file); err != nil || string(data) != want {
+				t.Errorf("sibling %s = %q, %v; want %q", file, data, err, want)
+			}
+		}
+	}
+}
+
+func TestExportKeepsSiblingsThatLookTemporary(t *testing.T) {
+	s := projectStore(t)
+	ctx := context.Background()
+	p := exportFixture(t, s, "apps/siblings")
+	dir := t.TempDir()
+	to, archive := filepath.Join(dir, "app"), filepath.Join(dir, "a.tar")
+	names, intact := lookalikeTemps(t, to, archive)
 	if _, err := s.Export(ctx, p.Project, ExportOptions{To: to}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := siblings(t, dir); !reflect.DeepEqual(got, []string{"app", "app.clade-tmp-fresh", "other.clade-tmp-old"}) {
-		t.Fatalf("after export: %v", got)
-	}
-	// Archive targets clean their own stale temporaries too.
-	archive := filepath.Join(dir, "a.tar")
-	if err := os.WriteFile(archive+".clade-tmp-123", []byte("partial"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(archive+".clade-tmp-123", past, past); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Export(ctx, p.Project, ExportOptions{To: archive, Format: "tar"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := siblings(t, dir); !reflect.DeepEqual(got, []string{"a.tar", "app", "app.clade-tmp-fresh", "other.clade-tmp-old"}) {
-		t.Fatalf("after archive export: %v", got)
+	want := append([]string{"a.tar", "app"}, names...)
+	sort.Strings(want)
+	if got := siblings(t, dir); !reflect.DeepEqual(got, want) {
+		t.Errorf("after both exports: %v, want %v", got, want)
 	}
+	intact()
 }
 
 // commitTree adds a commit whose tree holds exactly the given entries (path to
@@ -657,7 +681,7 @@ func TestExportRefusesTargetInsideStore(t *testing.T) {
 		t.Fatalf("temporary leftover in workspace: %v", names)
 	}
 
-	// A refused dir export must not clean stale temporaries inside the store.
+	// A refused dir export must not touch a leftover temporary inside the store.
 	stale := filepath.Join(s.Root, "apps", "inside", "copy"+exportTempMarker+"old")
 	putFile(t, filepath.Join(stale, "f"), "x")
 	old := time.Now().Add(-48 * time.Hour)
@@ -758,6 +782,56 @@ func TestExportCancelledLeavesNothing(t *testing.T) {
 	}
 	if names := siblings(t, dir); len(names) != 0 {
 		t.Fatalf("leftovers: %v", names)
+	}
+}
+
+// A failed or cancelled export removes the temporary it made, and nothing else.
+func TestExportFailureRemovesOnlyItsOwnTemporary(t *testing.T) {
+	s := projectStore(t)
+	good := exportFixture(t, s, "apps/cancelled")
+	// The second path fails midway, after the temporary was created.
+	bad := createProject(t, s, "apps/failed", nil)
+	commitTree(t, s, bad.Project, map[string][2]string{"a-ok": {"100644", "ok\n"}, "b\\c": {"100644", "bad\n"}})
+	for _, format := range []string{"dir", "tar", "tgz"} {
+		for _, how := range []string{"failed", "cancelled"} {
+			t.Run(format+"/"+how, func(t *testing.T) {
+				dir := t.TempDir()
+				to := filepath.Join(dir, "out")
+				names, intact := lookalikeTemps(t, to)
+				project, code := bad.Project, clierr.InvalidPath
+				if how == "cancelled" {
+					project, code = good.Project, clierr.Interrupted
+				}
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				// Content is read once the temporary exists: note it then.
+				var own []string
+				ctx = git.WithInvocationObserver(ctx, func(args []string) {
+					if len(args) != 2 || args[0] != "cat-file" || args[1] != "--batch" {
+						return
+					}
+					for _, name := range siblings(t, dir) {
+						if !slices.Contains(names, name) {
+							own = append(own, name)
+						}
+					}
+					if how == "cancelled" {
+						cancel()
+					}
+				})
+				_, err := s.Export(ctx, project, ExportOptions{To: to, Format: format}, nil)
+				if err == nil || clierr.From(err).Code != code {
+					t.Fatalf("export: %v, want %s", err, code)
+				}
+				if len(own) != 1 || !strings.HasPrefix(own[0], "out"+exportTempMarker) {
+					t.Fatalf("temporary of this run: %v", own)
+				}
+				if got := siblings(t, dir); !reflect.DeepEqual(got, names) {
+					t.Errorf("left beside the target: %v, want %v", got, names)
+				}
+				intact()
+			})
+		}
 	}
 }
 

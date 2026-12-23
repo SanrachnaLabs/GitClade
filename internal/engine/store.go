@@ -2,9 +2,12 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +36,7 @@ type Store struct {
 	PatternFile string
 	// The staging-limit hook is set before use in engine tests.
 	stagingLimits *stageLimits
+	configCache   configCache
 	// Set before use in tests; nil uses Git's default loose-object threshold.
 	autoMaintainThreshold *int
 	// Set before use in tests; nil uses autoPackLimit.
@@ -44,6 +48,8 @@ type Store struct {
 	snapshotTuning *snapshotTuning
 	// Set before use in tests; nil makes changes --wait re-check every second.
 	changesPoll time.Duration
+	// Set before use in tests; nil makes maintain delete with os.RemoveAll.
+	removeAll func(path string) error
 	// Failure-injection boundaries; tests still execute real git operations.
 	beforeDeleteRefs       func()
 	beforeUndeleteRefs     func()
@@ -53,6 +59,11 @@ type Store struct {
 	// just before the ref is swapped. An error is the failure; tests only.
 	afterReceiveObjects func() error
 	beforeReceiveRef    func() error
+	// Failure-injection points of an archive export (tests only): the link that
+	// moves it into place, and a call before the copy made where links fail,
+	// which returns what to copy.
+	linkArchive     func(oldname, newname string) error
+	archiveFallback func(io.Reader) io.Reader
 	// Called with each project's name as a rollout starts it (tests only).
 	rolloutHook func(project string)
 	// Parsed rollout records by path, valid while the file is unchanged.
@@ -110,10 +121,38 @@ func OpenStore(ctx context.Context, opts Options) (*Store, error) {
 	if metadata.Format != storeFormat {
 		return nil, &clierr.Error{Code: clierr.UnsupportedFormat, Message: fmt.Sprintf("unsupported store format %d in %s", metadata.Format, marker)}
 	}
+	if format := objectFormatOf(store.GitDir); format != "" && format != "sha1" {
+		return nil, &clierr.Error{Code: clierr.UnsupportedFormat,
+			Message: "the git repository of the store " + root + " uses " + format + " object names; clade supports SHA-1 repositories only",
+			Hints:   []clierr.Hint{clierr.Say("Use a store made by clade init.")}}
+	}
 	if err := store.Executor().CheckVersionCached(ctx); err != nil {
 		return nil, err
 	}
 	return store, nil
+}
+
+// objectFormatOf is extensions.objectFormat as git init writes it into a
+// repository's config, or "" when there is none, which means SHA-1. It reads
+// the file itself so that no command runs one more git process. A file that
+// can't be read is left for git to report.
+func objectFormatOf(gitDir string) string {
+	data, err := os.ReadFile(filepath.Join(gitDir, "config"))
+	if err != nil {
+		return ""
+	}
+	extensions := false
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.ToLower(strings.TrimSpace(line))
+		if strings.HasPrefix(line, "[") {
+			extensions = line == "[extensions]"
+			continue
+		}
+		if key, value, ok := strings.Cut(line, "="); ok && extensions && strings.TrimSpace(key) == "objectformat" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
 
 // MainBranch always exists while its project does.
@@ -141,18 +180,47 @@ func (s *Store) StoreRoot() string { return s.Root }
 func (s *Store) IndexPath(project string) string { return s.BranchIndexPath(project, MainBranch) }
 
 func (s *Store) BranchIndexPath(project, branch string) string {
-	return filepath.Join(s.Root, ".store", "indexes", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+".index")
+	return filepath.Join(s.Root, ".store", "indexes", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+indexSuffix)
+}
+
+// The suffixes of clade's per-branch files. No branch name has an @, so the
+// file of branch a is never where the folder of a branch such as a.index/b goes.
+const (
+	indexSuffix = "@.index"
+	stateSuffix = "@.json" // merge states and creation records
+)
+
+// maxName is the most bytes file systems take for one file name.
+const maxName = 255
+
+// trashName is a project or branch name as one file name in trash, with / as
+// %2F. One longer than max bytes is cut and gets a hash of the whole name after
+// a ~, which no name has, so it is still the same every time it is worked out.
+func trashName(name string, max int) string {
+	encoded := strings.ReplaceAll(name, "/", "%2F")
+	if len(encoded) <= max {
+		return encoded
+	}
+	sum := sha256.Sum256([]byte(name))
+	suffix := "~" + hex.EncodeToString(sum[:16])
+	return encoded[:max-len(suffix)] + suffix
+}
+
+// deletionContainer is where a deletion keeps what it moved to trash: name is
+// the project, or <project>@<branch>.
+func (s *Store) deletionContainer(name, stamp string) string {
+	return filepath.Join(s.Root, ".store", "trash", trashName(name, maxName-len(stamp)-1)+"-"+stamp)
 }
 
 // MergeStatePath is GitClade's MERGE_HEAD for one branch (01 §6).
 // BranchCreationPath records who created a branch and why. main has none:
 // the project's first commit records its creation.
 func (s *Store) BranchCreationPath(project, branch string) string {
-	return filepath.Join(s.Root, ".store", "branch-created", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+".json")
+	return filepath.Join(s.Root, ".store", "branch-created", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+stateSuffix)
 }
 
 func (s *Store) MergeStatePath(project, branch string) string {
-	return filepath.Join(s.Root, ".store", "merges", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+".json")
+	return filepath.Join(s.Root, ".store", "merges", filepath.FromSlash(project), "_b", filepath.FromSlash(branch)+stateSuffix)
 }
 
 func (s *Store) MainRef(project string) string { return s.BranchRef(project, MainBranch) }
@@ -169,11 +237,12 @@ func (s *Store) branchLockPath(project, branch string) string {
 }
 
 // nameLockPath serializes branch create and delete for names that share a
-// first segment, the only names whose refs and folders can clash (agent and
-// agent/x). Other names are created and deleted in parallel.
+// first part, whatever its capitals: the only names whose refs and folders can
+// clash (agent and agent/x, fix and Fix). Other names are created and deleted
+// in parallel.
 func (s *Store) nameLockPath(project, branch string) string {
 	first, _, _ := strings.Cut(branch, "/")
-	return filepath.Join(s.Root, ".store", "locks", filepath.FromSlash(project), "_n", first+".lock")
+	return filepath.Join(s.Root, ".store", "locks", filepath.FromSlash(project), "_n", strings.ToLower(first)+".lock")
 }
 
 func (s *Store) Executor() *git.Executor {

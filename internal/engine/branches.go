@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,8 @@ type BranchInfo struct {
 }
 
 // Branches lists a project's branches, main first. It takes no lock: every
-// value comes from refs and the merge state file.
+// value comes from refs and the merge state file. However many branches there
+// are, it runs two git processes.
 func (s *Store) Branches(ctx context.Context, project string) ([]BranchInfo, error) {
 	if err := validate.ProjectID(project); err != nil {
 		return nil, err
@@ -41,17 +43,19 @@ func (s *Store) Branches(ctx context.Context, project string) ([]BranchInfo, err
 	if err != nil {
 		return nil, err
 	}
-	main := refs[0].Head
+	var counts map[string][2]int
+	if len(refs) > 1 {
+		// One pattern that covers every branch of the project.
+		if counts, err = s.Executor().AheadBehind(ctx, refs[0].Head, []string{s.BranchRef(project, "")}); err != nil {
+			return nil, err
+		}
+	}
 	var result []BranchInfo
 	for _, ref := range refs {
 		info := BranchInfo{Name: ref.Name, Head: ref.Head, Updated: ref.Updated, Workspace: s.BranchWorkspace(project, ref.Name)}
 		if ref.Name != MainBranch {
-			if info.Ahead, err = s.Executor().CountCommits(ctx, ref.Head, main, aheadBehindCap); err != nil {
-				return nil, err
-			}
-			if info.Behind, err = s.Executor().CountCommits(ctx, main, ref.Head, aheadBehindCap); err != nil {
-				return nil, err
-			}
+			count := counts[s.BranchRef(project, ref.Name)]
+			info.Ahead, info.Behind = min(count[0], aheadBehindCap+1), min(count[1], aheadBehindCap+1)
 		}
 		// Unlocked reads: a corrupt or racing file only hides the value.
 		if state, err := s.readMergeState(project, ref.Name); err == nil && state != nil {
@@ -76,6 +80,7 @@ type BranchCreateOptions struct {
 
 type BranchResult struct {
 	Project, Branch, Head, Workspace string
+	Notes                            []string
 }
 
 // CreateBranch adds a branch whose head is --from (default @main). No commit
@@ -120,11 +125,13 @@ func (s *Store) CreateBranch(ctx context.Context, opts Options, project, branch 
 type branchStart struct {
 	Label   string
 	Resolve func(ctx context.Context, heads git.Heads) (string, error)
+	// Push goes into the creation record as it is.
+	Push *CreationPush
 }
 
 // createBranch is CreateBranch after its input is validated; a push through
 // git that names a new branch runs through it as well.
-func (s *Store) createBranch(ctx context.Context, opts Options, project, branch string, start branchStart, metadata []validate.MetadataEntry) (BranchResult, error) {
+func (s *Store) createBranch(ctx context.Context, opts Options, project, branch string, start branchStart, metadata []validate.MetadataEntry) (_ BranchResult, failure error) {
 	locks, err := lock.AcquireAll(ctx, opts.LockTimeout,
 		lock.Request{Path: s.ProjectLockPath(project), Mode: lock.Shared},
 		lock.Request{Path: s.nameLockPath(project, branch), Mode: lock.Exclusive},
@@ -134,28 +141,27 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 	}
 	defer locks.Release()
 	ctx = locks.Context(ctx)
-	refs, err := s.Executor().ProjectBranches(ctx, project)
+	// One listing that reads no commit: a push makes thousands of branches.
+	names, branches, err := s.Executor().BranchRefHeads(ctx, project)
 	if err != nil {
 		return BranchResult{}, err
 	}
-	for _, ref := range refs {
-		if ref.Name == branch {
-			return BranchResult{}, &clierr.Error{Code: clierr.BranchExists, Message: "branch " + branch + " of project " + project + " already exists",
-				Details: []string{"head: " + ref.Head, "workspace: " + s.BranchWorkspace(project, branch)},
-				Data:    map[string]any{"head": ref.Head, "workspace": s.BranchWorkspace(project, branch)},
-				Hints:   []clierr.Hint{clierr.Command("Choose another name, or use the existing branch: ", "status", project, "-b", branch)}}
-		}
-		if strings.HasPrefix(ref.Name, branch+"/") || strings.HasPrefix(branch, ref.Name+"/") {
-			return BranchResult{}, &clierr.Error{Code: clierr.BranchNameConflict,
-				Message: fmt.Sprintf("branch %s can't exist next to branch %s of project %s", branch, ref.Name, project),
-				Hints:   []clierr.Hint{clierr.Say("A name can't be both a branch and a group of branches (like agent and agent/x). Choose another name.")}}
+	if head, ok := branches[branch]; ok {
+		return BranchResult{}, &clierr.Error{Code: clierr.BranchExists, Message: "branch " + branch + " of project " + project + " already exists",
+			Details: []string{"head: " + head, "workspace: " + s.BranchWorkspace(project, branch)},
+			Data:    map[string]any{"head": head, "workspace": s.BranchWorkspace(project, branch)},
+			Hints:   []clierr.Hint{clierr.Command("Choose another name, or use the existing branch: ", "status", project, "-b", branch)}}
+	}
+	// Every ref counts, also one with a name clade can't read.
+	for _, name := range names {
+		if err := branchNameClash(project, branch, name); err != nil {
+			return BranchResult{}, err
 		}
 	}
-	mainHead := refs[0].Head
-	heads := git.Heads{Current: mainHead, Branches: map[string]string{}}
-	for _, ref := range refs {
-		heads.Branches[ref.Name] = ref.Head
+	if err := s.checkDeletedRecords(ctx, project, branch); err != nil {
+		return BranchResult{}, err
 	}
+	heads := git.Heads{Current: branches[MainBranch], Branches: branches}
 	from, err := start.Resolve(ctx, heads)
 	if err != nil {
 		return BranchResult{}, err
@@ -170,17 +176,26 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 		return BranchResult{}, storeIOError("create branch workspace", work, err)
 	}
 	executor := git.New(git.Config{Root: s.Root, GitDir: s.GitDir, WorkTree: work, IndexFile: index})
-	if _, err := executor.Run(ctx, []string{"read-tree", from}, git.RunOptions{}); err != nil {
+	if _, err := executor.Run(ctx, []string{"read-tree", "--reset", "-u", from}, git.RunOptions{}); err != nil {
 		return BranchResult{}, git.Failure(err)
 	}
-	if _, err := executor.Run(ctx, []string{"checkout-index", "--all", "--force"}, git.RunOptions{}); err != nil {
-		return BranchResult{}, git.Failure(err)
+	if ctx, err = noReturn(ctx); err != nil {
+		return BranchResult{}, err
 	}
 	workspace, indexPath := s.BranchWorkspace(project, branch), s.BranchIndexPath(project, branch)
-	// .store/branches is owned by GitClade: a folder left at the target by an
-	// interrupted create or delete has no ref and is replaced.
-	if err := os.RemoveAll(workspace); err != nil {
-		return BranchResult{}, storeIOError("remove leftover branch workspace", workspace, err)
+	kept, putBack, release, err := s.setAsideLeftover(project, branch)
+	if err != nil {
+		return BranchResult{}, err
+	}
+	defer release() // after putBack below
+	installed := false
+	if kept != "" {
+		// Deferred first, so it runs after the new workspace is removed.
+		defer func() {
+			if !installed && putBack() != nil {
+				failure = leftBehind(failure, clierr.Say("The folder that was at "+workspace+" is in "+kept+"."))
+			}
+		}()
 	}
 	if err := os.MkdirAll(filepath.Dir(workspace), 0755); err != nil {
 		return BranchResult{}, storeIOError("create branch workspace directory", workspace, err)
@@ -188,7 +203,6 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 	if err := os.Rename(work, workspace); err != nil {
 		return BranchResult{}, storeIOError("install branch workspace", workspace, err)
 	}
-	installed := false
 	defer func() {
 		if !installed {
 			_ = os.RemoveAll(workspace)
@@ -213,7 +227,7 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 	if opts.Now != nil {
 		now = opts.Now()
 	}
-	record := BranchCreation{CreatedAt: now.UTC(), Actor: opts.Actor.String(), Session: opts.Session, From: start.Label, FromCommit: from}
+	record := BranchCreation{CreatedAt: now.UTC(), Actor: opts.Actor.String(), Session: opts.Session, From: start.Label, FromCommit: from, Push: start.Push}
 	for _, entry := range metadata {
 		record.Meta = append(record.Meta, BranchMeta{Key: entry.Key, Value: entry.Value})
 	}
@@ -223,23 +237,165 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 		return BranchResult{}, err
 	}
 	if err := s.Executor().CreateBranchRef(ctx, s.BranchRef(project, branch), from, opts.Actor.String()); err != nil {
+		if errors.Is(err, git.ErrRefStateUnknown) {
+			installed = true // nothing is undone
+			if kept != "" {
+				err = leftBehind(err, clierr.Say(leftoverNote(kept)))
+			}
+			return BranchResult{}, leftBehind(err, clierr.Say("The folder "+workspace+" was left as it is. If clade branch list "+project+" doesn't show "+branch+", create it again."))
+		}
 		return BranchResult{}, err
 	}
 	installed = true
-	return BranchResult{Project: project, Branch: branch, Head: from, Workspace: workspace}, nil
+	result := BranchResult{Project: project, Branch: branch, Head: from, Workspace: workspace}
+	if kept != "" {
+		result.Notes = []string{leftoverNote(kept)}
+	}
+	return result, nil
+}
+
+// branchNameClash is BRANCH_NAME_CONFLICT when two different names can't be
+// branches of one project: one is a group of the other, or they differ only in
+// capitals at the first part where they differ, which would put them in one
+// folder on macOS. The same rule holds everywhere, so a store can move.
+func branchNameClash(project, branch, other string) error {
+	a, b := strings.Split(branch, "/"), strings.Split(other, "/")
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	var hint string
+	switch {
+	case i < len(a) && i < len(b) && strings.EqualFold(a[i], b[i]):
+		hint = "Names must differ in more than capitals, in every part they share: macOS would put both in one folder. Choose another name."
+	case (i == len(a)) != (i == len(b)):
+		hint = "A name can't be both a branch and a group of branches (like agent and agent/x). Choose another name."
+	default:
+		return nil
+	}
+	return &clierr.Error{Code: clierr.BranchNameConflict,
+		Message: fmt.Sprintf("branch %s can't exist next to branch %s of project %s", branch, other, project),
+		Hints:   []clierr.Hint{clierr.Say(hint)}}
+}
+
+// capitalClashes pairs up branch names of one project that differ only in
+// capitals where they first differ. Only plain git can make such a pair.
+func capitalClashes(names []string) [][2]string {
+	sort.Strings(names)
+	type spelling struct{ prefix, name string }
+	seen := map[string]spelling{}
+	var pairs [][2]string
+	for _, name := range names {
+		parts := strings.Split(name, "/")
+		for i := range parts {
+			prefix := strings.Join(parts[:i+1], "/")
+			first, ok := seen[strings.ToLower(prefix)]
+			if !ok {
+				seen[strings.ToLower(prefix)] = spelling{prefix, name}
+			} else if first.prefix != prefix {
+				pairs = append(pairs, [2]string{first.name, name})
+				break
+			}
+		}
+	}
+	return pairs
+}
+
+// checkDeletedRecords refuses a name that goes on from a deleted branch's
+// record, refs/clade/deleted/<project>/_b/<branch>/<stamp>: git can't have a
+// ref below another, so such a branch could never be deleted.
+func (s *Store) checkDeletedRecords(ctx context.Context, project, branch string) error {
+	parts := strings.Split(branch, "/")
+	for i := 1; i < len(parts); i++ {
+		if len(parts[i]) != 19 || strings.Trim(parts[i], "0123456789") != "" {
+			continue // not a stamp: nanoseconds since 1970
+		}
+		record := "refs/clade/deleted/" + project + "/_b/" + strings.Join(parts[:i+1], "/")
+		refs, err := s.Executor().DeletedRefs(ctx, record)
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			if ref.Ref == record {
+				return &clierr.Error{Code: clierr.BranchNameConflict,
+					Message: fmt.Sprintf("branch %s of project %s would be where the record of deleted branch %s is", branch, project, ref.Branch),
+					Hints:   []clierr.Hint{clierr.Say("Choose another name.")}}
+			}
+		}
+	}
+	return nil
+}
+
+// setAsideLeftover clears the place of a new branch workspace. .store/branches
+// is GitClade's, but a folder there that has no branch can hold someone's only
+// copy of a file, so it is moved to trash, not deleted. Its container there is
+// new, so maintain keeps it as long as any trash, and has a name no deletion has. An empty
+// folder is just removed. kept is "" if there was nothing to keep; putBack is
+// for a command that then fails. release is nil only with an error: until the
+// command calls it, maintain leaves the trash entry alone, even with
+// trash.keepDays at 0 (trash.go).
+func (s *Store) setAsideLeftover(project, branch string) (kept string, putBack func() error, release func(), err error) {
+	workspace := s.BranchWorkspace(project, branch)
+	removeEmptyTree(workspace)
+	if _, err := os.Lstat(workspace); errors.Is(err, os.ErrNotExist) {
+		return "", nil, func() {}, nil
+	} else if err != nil {
+		return "", nil, nil, storeIOError("inspect leftover branch workspace", workspace, err)
+	}
+	container, err := os.MkdirTemp(filepath.Join(s.Root, ".store", "trash"), "leftover@")
+	if err != nil {
+		return "", nil, nil, storeIOError("create trash directory", s.Root, err)
+	}
+	release = holdTrash(container)
+	kept = filepath.Join(container, filepath.FromSlash(project), filepath.FromSlash(branch))
+	err = os.Chmod(container, 0755)
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(kept), 0755)
+	}
+	if err == nil {
+		err = os.Rename(workspace, kept)
+	}
+	if err != nil {
+		removeEmptyTree(container)
+		release()
+		return "", nil, nil, storeIOError("move leftover branch workspace to trash", workspace, err)
+	}
+	return kept, func() error {
+		if err := os.MkdirAll(filepath.Dir(workspace), 0755); err != nil {
+			return err
+		}
+		if err := os.Rename(kept, workspace); err != nil {
+			return err
+		}
+		removeEmptyTree(container)
+		return nil
+	}, release, nil
+}
+
+func leftoverNote(kept string) string {
+	return "a folder with files but no branch was at the new workspace; it is now in trash: " + kept
 }
 
 // removeEmptyParents removes now-empty folders left by a branch name with
 // slashes, stopping at stop or at the first folder that isn't empty.
 func (s *Store) removeEmptyParents(path, stop string) {
-	for dir := filepath.Dir(path); dir != stop && strings.HasPrefix(dir, stop+string(filepath.Separator)); dir = filepath.Dir(dir) {
-		if filepath.Base(dir) == "_b" || os.Remove(dir) != nil {
+	separator := string(filepath.Separator)
+	for dir := filepath.Dir(path); dir != stop && strings.HasPrefix(dir, stop+separator); dir = filepath.Dir(dir) {
+		// The project's _b folder stays. A part of a branch name may be _b too:
+		// only the first one below stop is the project's.
+		projects := filepath.Base(dir) == "_b" && !strings.Contains(filepath.Dir(dir)[len(stop):]+separator, separator+"_b"+separator)
+		if projects || os.Remove(dir) != nil {
 			return
 		}
 	}
 }
 
-type BranchDeleteOptions struct{ Confirm, Message string }
+type BranchDeleteOptions struct {
+	Confirm, Message string
+	// ExpectedHead is set by a push through git: the head its client listed. A
+	// branch that is elsewhere by now stays, with the push's HEAD_MOVED.
+	ExpectedHead string
+}
 
 type BranchDeleteResult struct {
 	Project, Branch, Ref, Tombstone, Trash string
@@ -286,10 +442,15 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 		return BranchDeleteResult{}, err
 	}
 	defer locks.Release()
+	refuseSharedFolder(locks, project, branch) // the delete snapshots and moves the workspace
 	ctx = locks.Context(ctx)
 	head, err := s.Executor().BranchHead(ctx, project, branch)
 	if err != nil {
 		return BranchDeleteResult{}, err
+	}
+	// Under the locks, so no commit can slip in between this and the delete.
+	if input.ExpectedHead != "" && input.ExpectedHead != head {
+		return BranchDeleteResult{}, pushHeadMoved(project, branch, input.ExpectedHead, head)
 	}
 	mainHead, err := s.Executor().ProjectHead(ctx, project)
 	if err != nil {
@@ -331,20 +492,38 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 		}
 		deletedAt = result.Tombstone
 	}
+	if ctx, err = noReturn(ctx); err != nil {
+		return BranchDeleteResult{}, err
+	}
 	workspace := s.BranchWorkspace(project, branch)
 	if !missing {
-		result.Trash = filepath.Join(s.Root, ".store", "trash",
-			strings.ReplaceAll(project, "/", "%2F")+"@"+strings.ReplaceAll(branch, "/", "%2F")+"-"+stamp)
+		// The workspace keeps its old file times when moved. Maintain dates a
+		// trash entry by its newest time, so it goes into a folder made now.
+		container := s.deletionContainer(project+"@"+branch, stamp)
+		// Mkdir is exclusive: never replace an earlier deletion's workspace.
+		if err := os.Mkdir(container, 0755); err != nil {
+			return BranchDeleteResult{}, storeIOError("create trash directory", container, err)
+		}
+		defer os.Remove(container) // Only removes an empty container after a failure.
+		defer holdTrash(container)()
+		result.Trash = filepath.Join(container, trashName(branch, maxName))
 		if err := os.Rename(workspace, result.Trash); err != nil {
 			return BranchDeleteResult{}, storeIOError("move branch workspace to trash", workspace, err)
 		}
 	}
+	if s.beforeDeleteRefs != nil {
+		s.beforeDeleteRefs()
+	}
 	if err := s.Executor().DeleteRefs(ctx, []git.RefDeletion{{Ref: s.BranchRef(project, branch), Deleted: result.Ref, Tombstone: deletedAt, Head: head}}, opts.Actor.String()); err != nil {
+		if errors.Is(err, git.ErrRefStateUnknown) {
+			if result.Trash != "" {
+				err = leftBehind(err, clierr.Say("The workspace is in "+result.Trash+". If clade branch list "+project+" still shows "+branch+", move it back to "+workspace+"."))
+			}
+			return BranchDeleteResult{}, err
+		}
 		if result.Trash != "" {
 			if rollbackErr := os.Rename(result.Trash, workspace); rollbackErr != nil {
-				failure := *clierr.From(err)
-				failure.Hints = append(append([]clierr.Hint(nil), failure.Hints...), clierr.Say("Move "+result.Trash+" back to "+workspace+" to recover the workspace."))
-				return BranchDeleteResult{}, &failure
+				return BranchDeleteResult{}, leftBehind(err, clierr.Say("Move "+result.Trash+" back to "+workspace+" to recover the workspace."))
 			}
 		}
 		return BranchDeleteResult{}, err
@@ -500,7 +679,7 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 	if state, err := s.loadMergeState(ctx, project, into, intoHead, false); err != nil {
 		return MergeResult{}, err
 	} else if state != nil {
-		if run.Resume != nil && state.IsUpdate() {
+		if run.Resume != nil && state.IsUpdate() && !state.FilesPending {
 			return run.Resume(ctx, intoHead, src, state, MergeResult{Project: project, Into: into, Previous: intoHead, Head: intoHead,
 				Workspace: s.BranchWorkspace(project, into), DryRun: run.DryRun})
 		}
@@ -556,17 +735,19 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 		if result.Summary, err = s.CompareTrees(ctx, intoHead, fromHead); err != nil {
 			return MergeResult{}, err
 		}
-		if err := s.checkIgnoredObstructions(ctx, project, into, intoHead, fromHead, op); err != nil {
+		if err := s.checkIgnoredObstructions(ctx, s.Executor(), project, into, intoHead, fromHead, op); err != nil {
 			return MergeResult{}, err
 		}
 		if run.DryRun {
 			return result, nil
 		}
-		if _, err := executor.Run(ctx, []string{"read-tree", "--reset", "-u", fromHead}, git.RunOptions{}); err != nil {
-			return MergeResult{}, restoreRecovery(project, into, git.Failure(err))
+		if ctx, err = noReturn(ctx); err != nil {
+			return MergeResult{}, err
 		}
-		if err := s.Executor().UpdateRef(ctx, s.BranchRef(project, into), fromHead, intoHead, op, opts.Actor.String()); err != nil {
-			return MergeResult{}, restoreRecovery(project, into, err)
+		if err := s.switchAndMove(ctx, project, into, intoHead, fromHead, []string{"read-tree", "--reset", "-u", fromHead}, func() error {
+			return s.Executor().UpdateRef(ctx, s.BranchRef(project, into), fromHead, intoHead, op, opts.Actor.String())
+		}); err != nil {
+			return MergeResult{}, err
 		}
 		result.Head = fromHead
 		return result, nil
@@ -594,7 +775,7 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 	if result.Summary, err = s.CompareTrees(ctx, intoHead, merged.Tree); err != nil {
 		return MergeResult{}, err
 	}
-	if err := s.checkIgnoredObstructions(ctx, project, into, intoHead, merged.Tree, op); err != nil {
+	if err := s.checkIgnoredObstructions(ctx, s.Executor(), project, into, intoHead, merged.Tree, op); err != nil {
 		return MergeResult{}, err
 	}
 	if !merged.Clean {
@@ -608,11 +789,22 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 		if src.Update != nil {
 			state.Op, state.Source = opUpdate, &MergeSource{Project: src.Update.Project, Branch: src.Update.Branch}
 		}
+		if state.Incoming, err = s.Executor().AddedPaths(ctx, intoHead, merged.Tree); err != nil {
+			return MergeResult{}, err
+		}
+		if ctx, err = noReturn(ctx); err != nil {
+			return MergeResult{}, err
+		}
+		state.FilesPending = true
 		if err := s.writeMergeState(project, into, state); err != nil {
 			return MergeResult{}, err
 		}
 		if _, err := executor.Run(ctx, []string{"read-tree", "--reset", "-u", merged.Tree}, git.RunOptions{}); err != nil {
 			return MergeResult{}, restoreRecovery(project, into, git.Failure(err))
+		}
+		state.FilesPending = false
+		if err := s.writeMergeState(project, into, state); err != nil {
+			return MergeResult{}, restoreRecovery(project, into, err)
 		}
 		s.labelConflictMarkers(project, into, merged.Conflicts, intoHead, into, fromHead, from)
 		return result, nil
@@ -621,25 +813,31 @@ func (s *Store) mergeInto(ctx context.Context, opts Options, run mergeRun) (Merg
 	if run.DryRun {
 		return result, nil
 	}
-	if _, err := executor.Run(ctx, []string{"read-tree", "--reset", "-u", merged.Tree}, git.RunOptions{}); err != nil {
-		return MergeResult{}, restoreRecovery(project, into, git.Failure(err))
-	}
 	commit := commitInput{Tree: merged.Tree, Parent: intoHead, SecondParent: fromHead, Message: message, Op: op, Branch: into}
 	if src.Update != nil {
 		commit.UpdatedFrom = src.Update.Trailer()
 	} else {
 		commit.MergedFrom = from + "@" + fromHead
 	}
+	// Written first: it changes nothing anyone sees until the ref points at it.
 	newHead, err := s.writeCommit(ctx, opts, commit)
 	if err != nil {
-		return MergeResult{}, restoreRecovery(project, into, err)
+		return MergeResult{}, err
 	}
-	if err := s.Executor().UpdateRef(ctx, s.BranchRef(project, into), newHead, intoHead, op, opts.Actor.String()); err != nil {
-		return MergeResult{}, restoreRecovery(project, into, err)
+	if ctx, err = noReturn(ctx); err != nil {
+		return MergeResult{}, err
+	}
+	if err := s.switchAndMove(ctx, project, into, intoHead, newHead, []string{"read-tree", "--reset", "-u", merged.Tree}, func() error {
+		return s.Executor().UpdateRef(ctx, s.BranchRef(project, into), newHead, intoHead, op, opts.Actor.String())
+	}); err != nil {
+		return MergeResult{}, err
 	}
 	result.Head = newHead
 	return result, nil
 }
+
+// filesPendingNote is what status and errors say of MergeState.FilesPending.
+const filesPendingNote = "it stopped before its files were all in the workspace, so it can't be committed"
 
 // mergeInProgress is MERGE_IN_PROGRESS: the target already holds an
 // unfinished merge, or an update.
@@ -657,6 +855,10 @@ func mergeInProgress(project, into string, state *MergeState) error {
 		data["op"] = opUpdate
 		data["source"] = map[string]any{"project": state.Source.Project, "branch": state.Source.Branch}
 		hints = append(hints, clierr.Say("To settle a file during the update, take a side of it: clade update "+project+branchArgs(into)+" --take-upstream <path> or --keep-own <path>."))
+	}
+	if state.FilesPending {
+		details = append(details, filesPendingNote)
+		hints = []clierr.Hint{branchCommand("Abort it, then run it again: ", "restore", project, into, "--rev", "HEAD", "--discard")}
 	}
 	return &clierr.Error{Code: clierr.MergeInProgress, Message: message, Details: details, Data: data, Hints: hints}
 }

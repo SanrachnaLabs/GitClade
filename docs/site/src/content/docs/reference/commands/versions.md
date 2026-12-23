@@ -43,7 +43,7 @@ unresolved:
 
 and stderr gets the hints to finish or abort. Once no conflicted file has a marker left, the `unresolved:` list is omitted and the hint says `all conflicts resolved; finish with: …`. During an update the first line reads `updating from templates/react (1aa7b96a15a2)`.
 
-Renames appear as a deletion plus an addition. Ignored files are skipped. A `.clade-own` that does not parse is a `note:`, never an error. Staging problems (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `INVALID_PATH`) are reported early as errors.
+Renames appear as a deletion plus an addition. Ignored files are skipped. A `.clade-own` that does not parse is a `note:`, never an error. Staging problems (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `INVALID_PATH`) are reported early as errors.
 
 
 ## `clade commit`
@@ -118,7 +118,7 @@ clade log <project> [-b <branch>] [--rev <rev>] [--path <path>]
 | `--full` | Show complete messages and audit fields. |
 | `--limit <n>` | Maximum commits to show; 1–200. (default 20) |
 | `--path <path>` | Keep commits touching this relative path or prefix. |
-| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA reachable from this project. (default HEAD) |
+| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA reachable from this project. (default HEAD) |
 | `--stat` | Show file changes against each first parent. |
 
 Examples:
@@ -150,7 +150,7 @@ meta: ticket=WB-12
     Merge region-filter into main
 ```
 
-`--stat` adds the change list under each commit. The ops `update`, `update-skip`, `emancipate` and `rejoin` show in the op column. A commit that came through git shows op `commit`, and ends `(pushed by <actor>)` when someone other than the author pushed it. More pages: a `note:` on stderr names the next `--cursor` command.
+`--stat` adds the change list under each commit. The ops `update`, `update-skip`, `emancipate` and `rejoin` show in the op column. A commit that came through git shows op `commit` and its author name as written (any name; control characters are escaped), and ends `(pushed by <actor>)` when someone other than the author pushed it. This also holds for the commits that came with the push that made the branch. A commit the store already had before that push names nobody, and so does a push that built on more than 100 commits. More pages: a `note:` on stderr names the next `--cursor` command.
 
 
 ## `clade diff`
@@ -207,7 +207,7 @@ clade cat <project> <path> [-b <branch>] [--rev <rev>] [--offset <n>] [--max-byt
 | `--binary` | Permit raw binary output. |
 | `--max-bytes <n>` | Byte window size; 1–10485760. (default 262144) |
 | `--offset <n>` | Starting byte offset; non-negative. (default 0) |
-| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA reachable from this project. (default HEAD) |
+| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA reachable from this project. (default HEAD) |
 
 Examples:
 
@@ -221,7 +221,7 @@ clade cat apps/sales-dash src/App.tsx
 clade cat apps/sales-dash assets/logo.png --binary --max-bytes 1048576
 ```
 
-If the file is longer than the window, stderr gets `note: truncated at 262144 of 1048576 bytes; continue with --offset 262144`. UTF-8 text is cut back to the last complete character. A binary file (a NUL or invalid UTF-8 in the first 8 KiB) is not printed without `--binary`. stdout gets `binary file, 48213 bytes; use --binary to print it` instead.
+If the file is longer than the window, stderr gets `note: truncated at 262144 of 1048576 bytes; continue with --offset 262144`. UTF-8 text is cut back to the last complete character. A character longer than `--max-bytes` is printed whole, so a page can be up to 3 bytes over. A binary file (a NUL or invalid UTF-8 in the first 8 KiB) is not printed without `--binary`. stdout gets `binary file, 48213 bytes; use --binary to print it` instead.
 
 Errors: `NOT_A_FILE` (a directory), `PATH_NOT_FOUND`, `INVALID_PATH`, `REVISION_NOT_FOUND`.
 
@@ -241,7 +241,7 @@ clade ls <project> [<dir>] [-b <branch>] [--rev <rev>] [-r] [-l] [--limit <n>] [
 | `-l` | Include byte size and executable flag. |
 | `--limit <n>` | Maximum entries to show; 1–10000. (default 1000) |
 | `-r` | List files recursively, without directory entries. |
-| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA reachable from this project. (default HEAD) |
+| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA reachable from this project. (default HEAD) |
 
 Examples:
 
@@ -276,7 +276,7 @@ clade restore <project> --rev <rev> [-b <branch>] [-m <message>]
 | `--dry-run` | Preview changed files without modifying workspace or refs. |
 | `--expected-head <sha>` | Require the last observed full 40-hex head SHA; mismatch gives HEAD_MOVED (exit 3). |
 | `-m <message>` | Commit message (default: Restore to &lt;short&gt;); normal message limits apply. |
-| `--rev <rev>` | Required committed revision; HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA. |
+| `--rev <rev>` | Required committed revision; HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA. |
 
 Examples:
 
@@ -305,7 +305,7 @@ dry run: restore apps/sales-dash to ac66bd64d50f would make a new commit
 
 - Uncommitted changes fail with `DIRTY_WORKSPACE` unless `--discard`. Discarded work stays recoverable for at least two weeks.
 - `--rev HEAD --discard` drops uncommitted changes with **no new commit** (`workspace reset to HEAD (no new commit)`), aborts a merge in progress, or recreates a missing workspace.
-- If a workspace update is interrupted, the ref is unchanged. Recover with `restore --rev HEAD --discard`.
+- An interrupt stops `restore` before it changes anything, or it finishes. If the command is killed or fails in the middle of the workspace update, the ref is unchanged. Recover with `restore --rev HEAD --discard`.
 - Ignored files are untouched. A file the target adds on top of an ignored file is `IGNORED_FILES_IN_THE_WAY`.
 
 Errors: `DIRTY_WORKSPACE`, `HEAD_MOVED`, `IGNORED_FILES_IN_THE_WAY`, `WORKSPACE_MISSING`, `REVISION_NOT_FOUND`, `ACTOR_REQUIRED`.

@@ -481,6 +481,7 @@ func packObjects(t *testing.T, pack []byte, alternate string) []string {
 		t.Fatalf("pack not indexed")
 	}
 	listing := exec.Command("git", "show-index")
+	listing.Dir = dir // some versions of git crash outside a repository
 	data, err := os.ReadFile(idx[0])
 	if err != nil {
 		t.Fatal(err)
@@ -959,6 +960,47 @@ func TestRefusedPushLeavesNoObjectsAndMixedPushKeepsOnlyTheGoodRef(t *testing.T)
 	}
 }
 
+// A delete over the network names the head the client saw. None means it saw no
+// such branch, so a branch that exists by now is not that client's to delete.
+func TestPushStaleDelete(t *testing.T) {
+	f := newFixture(t, nil)
+	mine := f.create("apps/mine", map[string]string{"a.txt": "a\n"})
+	tok := f.token("t", "agent:t", true, "apps/mine")
+	s := f.scratch()
+	tip := s.commitOn(mine, map[string]string{"b.txt": "b\n"}, "B")
+	if res := f.push(tok, "apps/mine", update("refs/heads/agent/fix", "", tip), s.honestPack(tip, mine)).results(t); !res[0].OK {
+		t.Fatal(res)
+	}
+	head := func() string {
+		return strings.TrimSpace(runGit(t, f.store.GitDir, "for-each-ref", "--format=%(objectname)", "refs/heads/projects/apps/mine/_b/agent/fix"))
+	}
+	deleted := func() string {
+		return strings.TrimSpace(runGit(t, f.store.GitDir, "for-each-ref", "refs/clade/deleted/"))
+	}
+	for _, old := range []string{mine, ""} {
+		for _, dryRun := range []bool{true, false} {
+			var body bytes.Buffer
+			if err := serveproto.WritePushHeader(&body, serveproto.PushHeader{Updates: update("refs/heads/agent/fix", old, ""), DryRun: dryRun}); err != nil {
+				t.Fatal(err)
+			}
+			res := f.do("POST", "/v1/projects/apps/mine/push", tok, &body).results(t)
+			if res[0].OK || res[0].Error["code"] != "HEAD_MOVED" || res[0].Error["retryable"] != true {
+				t.Errorf("old %q, dry run %v: %+v", old, dryRun, res)
+			}
+			if head() != tip || deleted() != "" {
+				t.Fatalf("old %q, dry run %v: head %q, deleted %q", old, dryRun, head(), deleted())
+			}
+		}
+	}
+	res := f.push(tok, "apps/mine", update("refs/heads/nothing", "", ""), nil).results(t)
+	if res[0].OK || res[0].Error["code"] != "BRANCH_NOT_FOUND" {
+		t.Errorf("missing branch: %+v", res)
+	}
+	if res := f.push(tok, "apps/mine", update("refs/heads/agent/fix", tip, ""), nil).results(t); !res[0].OK || res[0].Outcome != "deleted" {
+		t.Fatalf("delete at the listed head: %+v", res)
+	}
+}
+
 func TestPushRulesAndMessages(t *testing.T) {
 	f := newFixture(t, nil)
 	mine := f.create("apps/mine", map[string]string{"a.txt": "a\n"})
@@ -1132,8 +1174,8 @@ func TestPayloadTooLarge(t *testing.T) {
 	}
 	f.noQuarantine()
 	// A huge fetch body is refused too.
-	r = f.do("POST", "/v1/projects/apps/mine/fetch", tok, io.MultiReader(strings.NewReader(`{"wants":["`+strings.Repeat("a", 2<<20)+`"]}`)))
-	if r.status != 413 {
+	r = f.do("POST", "/v1/projects/apps/mine/fetch", tok, io.MultiReader(strings.NewReader(`{"wants":["`+strings.Repeat("a", maxSmallBody)+`"]}`)))
+	if r.status != 413 || r.code(t) != "PAYLOAD_TOO_LARGE" {
 		t.Errorf("fetch body: %d", r.status)
 	}
 }

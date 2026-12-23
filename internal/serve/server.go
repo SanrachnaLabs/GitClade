@@ -27,12 +27,13 @@ import (
 const (
 	DefaultMaxBody       = 512 << 20
 	DefaultMaxConcurrent = 32
-	DefaultTimeout       = 10 * time.Minute
+	DefaultTimeout       = time.Hour
 	DefaultShutdownGrace = 30 * time.Second
 )
 
-// maxSmallBody bounds the JSON bodies (a fetch's wants and haves).
-const maxSmallBody = 1 << 20
+// maxSmallBody bounds the JSON bodies (a fetch's wants and haves). It is what
+// the client accepts of an answer: room for some million commits.
+const maxSmallBody = 64 << 20
 
 // Config is everything a server is made from.
 type Config struct {
@@ -44,8 +45,8 @@ type Config struct {
 	// MaxBody bounds a push's body; MaxConcurrent the requests in flight.
 	MaxBody       int64
 	MaxConcurrent int
-	// Timeout bounds one request; ShutdownGrace is how long running requests may
-	// finish after SIGTERM.
+	// Timeout bounds one request, the whole transfer included (--request-timeout);
+	// ShutdownGrace is how long running requests may finish after SIGTERM.
 	Timeout, ShutdownGrace time.Duration
 	// LockTimeout is how long an operation waits for a store lock.
 	LockTimeout time.Duration
@@ -70,6 +71,10 @@ type Server struct {
 
 	scopeMu    sync.Mutex
 	scopeCache map[string]bool
+
+	// maintain is the store's AutoMaintain; tests put their own here.
+	maintain    func(context.Context) string
+	maintenance maintenance
 }
 
 // ListenIsLoopback reports whether addr (host:port) binds only to this
@@ -113,7 +118,7 @@ func New(cfg Config) (*Server, error) {
 	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
 		return nil, &clierr.Error{Code: clierr.InvalidArgument, Message: "--tls-cert and --tls-key go together"}
 	}
-	s := &Server{cfg: cfg, sem: make(chan struct{}, cfg.MaxConcurrent), scopeCache: map[string]bool{}}
+	s := &Server{cfg: cfg, sem: make(chan struct{}, cfg.MaxConcurrent), scopeCache: map[string]bool{}, maintain: cfg.Store.AutoMaintain}
 	// Requests run on a context of their own, so that SIGTERM lets them finish;
 	// it is cancelled when the grace period is over.
 	s.base, s.stop = context.WithCancel(context.Background())
@@ -146,8 +151,8 @@ func (s *Server) Listen() (net.Listener, error) {
 }
 
 // Serve answers requests on ln until ctx is done. Then it stops accepting
-// connections, lets running requests finish for at most the grace period, and
-// returns.
+// connections, lets running requests and maintenance finish for at most the
+// grace period, and returns.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	defer s.stop()
 	srv := &http.Server{
@@ -161,11 +166,14 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		ErrorLog:          nil,
 	}
 	s.event("listening", map[string]any{"addr": ln.Addr().String(), "tls": s.tls != nil, "tokens": s.cfg.Tokens.Count(),
-		"max_body": s.cfg.MaxBody, "max_concurrent": s.cfg.MaxConcurrent})
+		"max_body": s.cfg.MaxBody, "max_concurrent": s.cfg.MaxConcurrent, "request_timeout": s.cfg.Timeout.String()})
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	select {
 	case err := <-done:
+		grace, cancel := context.WithTimeout(context.Background(), s.cfg.ShutdownGrace)
+		defer cancel()
+		s.endMaintenance(grace)
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
@@ -175,16 +183,31 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.event("shutting_down", map[string]any{"grace_seconds": s.cfg.ShutdownGrace.Seconds()})
 	grace, cancel := context.WithTimeout(context.Background(), s.cfg.ShutdownGrace)
 	defer cancel()
+	// A push that finishes while the server drains starts no maintenance.
+	s.maintenance.close()
 	err := srv.Shutdown(grace)
 	if err != nil {
 		// Out of time: stop what is left.
 		s.stop()
 		_ = srv.Close()
+		s.drain()
+		s.endMaintenance(grace)
 		s.event("shutdown_forced", nil)
 		return nil
 	}
+	s.endMaintenance(grace)
 	s.event("stopped", nil)
 	return nil
+}
+
+// drain returns once no request is running: it takes every slot. The requests
+// have been cancelled, so they end at once, but for a push that is past its
+// point of no return (04 §6): that one finishes, and mustn't be cut off by the
+// process ending.
+func (s *Server) drain() {
+	for i := 0; i < cap(s.sem); i++ {
+		s.sem <- struct{}{}
+	}
 }
 
 // event logs something that happened to the server, not to a request.
@@ -421,9 +444,25 @@ func (w *statusWriter) Flush() {
 	}
 }
 
+// ranOutOfTime says whether err is the request's time limit: its context's
+// deadline, or the connection's while the body was still arriving.
+func ranOutOfTime(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded)
+}
+
+// timeoutCause is what the log says of a request that ran out of time.
+func (s *Server) timeoutCause() string {
+	return fmt.Sprintf("the request ran out of --request-timeout (%s)", s.cfg.Timeout)
+}
+
 // fail answers a request with the error object of 05 §7.
 func (s *Server) fail(w http.ResponseWriter, rec *request, project string, err error) {
 	e := clierr.From(err)
+	if ranOutOfTime(err) {
+		rec.cause = s.timeoutCause()
+		e = &clierr.Error{Code: clierr.Interrupted, Message: fmt.Sprintf("the request did not finish within the server's time limit of %s", s.cfg.Timeout), Retryable: true,
+			Hints: []clierr.Hint{clierr.Say("Ask the operator to raise --request-timeout.")}}
+	}
 	// One answer for a project that is not there, however it was found missing.
 	if e.Code == clierr.ProjectNotFound && project != "" {
 		e = notFound(project)
@@ -544,6 +583,9 @@ func (s *Server) fetch(ctx context.Context, w http.ResponseWriter, rec *request,
 	// Half a pack has been sent: the only honest answer is to cut the
 	// connection, which the client sees as a truncated body.
 	rec.code = clierr.From(err).Code
+	if ranOutOfTime(err) {
+		rec.cause = s.timeoutCause()
+	}
 	panic(http.ErrAbortHandler)
 }
 
@@ -583,9 +625,14 @@ func (s *Server) push(ctx context.Context, w http.ResponseWriter, rec *request, 
 		return
 	}
 	response := serveproto.PushResponse{Schema: serveproto.Schema}
-	moved := false
+	moved, timedOut := false, false
 	for _, o := range outcomes {
 		result := serveproto.Result{Ref: o.Update.Ref}
+		if o.Err != nil && ranOutOfTime(ctx.Err()) && clierr.From(o.Err).Code == clierr.Interrupted {
+			timedOut = true
+			o.Err = &clierr.Error{Code: clierr.Interrupted, Message: fmt.Sprintf("the request did not finish within the server's time limit of %s; %s was not changed", s.cfg.Timeout, o.Update.Ref), Retryable: true,
+				Hints: []clierr.Hint{clierr.Say("Ask the operator to raise --request-timeout.")}}
+		}
 		if o.Err != nil {
 			result.Error = clierr.ErrorObject(o.Err, nil)
 			if e := clierr.From(o.Err); e.Code == clierr.ProjectNotFound {
@@ -602,12 +649,16 @@ func (s *Server) push(ctx context.Context, w http.ResponseWriter, rec *request, 
 		}
 		response.Results = append(response.Results, result)
 	}
+	if timedOut {
+		// Over the code of an earlier refusal: the log is where the operator
+		// sees that --request-timeout is too short.
+		rec.code, rec.cause = clierr.Interrupted, s.timeoutCause()
+	}
 	writeJSON(w, response)
 	if moved && s.cfg.AutoMaintain {
-		// After the answer: whatever maintenance finds can't change the push.
-		if note := s.cfg.Store.AutoMaintain(ctx); note != "" {
-			s.event("maintenance", map[string]any{"note": note})
-		}
+		// Outside the request, which sends the answer as soon as it returns:
+		// whatever maintenance finds can't change the push.
+		s.startMaintenance()
 	}
 }
 

@@ -25,12 +25,11 @@ func (s *Store) storeConfig() git.Config { return git.Config{Root: s.Root, GitDi
 // QuarantineDir is the folder pushed packs are indexed in, one per request.
 func (s *Store) quarantineParent() string { return filepath.Join(s.Root, ".store", "tmp") }
 
-// maxServeWants and maxServeHaves bound one fetch request's lists.
-const (
-	maxServeWants = 1024
-	maxServeHaves = 256
-	maxServeRefs  = 100
-)
+// maxServeHaves is how many haves of a fetch are looked at; the rest are
+// ignored, which only costs a larger pack. Against 10,000 branches that many add
+// under half a second to a fetch, and 100,000 would add six. Wants and pushed
+// refs have no count limit: the server bounds the size of the request instead.
+const maxServeHaves = 10_000
 
 // ServeUpstream is the branch a project follows, as a client sees it.
 type ServeUpstream struct {
@@ -121,8 +120,8 @@ func (s *Store) ServeFetch(ctx context.Context, project string, wants, haves []s
 	if err := validate.ProjectID(project); err != nil {
 		return 0, err
 	}
-	if len(wants) == 0 || len(wants) > maxServeWants {
-		return 0, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("a fetch names 1 to %d commits", maxServeWants)}
+	if len(wants) == 0 {
+		return 0, &clierr.Error{Code: clierr.InvalidArgument, Message: "a fetch names at least one commit"}
 	}
 	if len(haves) > maxServeHaves {
 		haves = haves[:maxServeHaves]
@@ -239,8 +238,9 @@ type PushOutcome struct {
 
 // ServePush applies a push made over the network: the pack goes into a
 // quarantine, every ref is checked with the rules of a local push (spec 30),
-// and only the objects of a ref that passed reach the store, just before the
-// ref moves under the usual locks. A refused push leaves nothing behind.
+// and only the objects of a ref that passed reach the store: under that ref's
+// locks, after its last check, just before it moves. A refused ref leaves
+// nothing behind; a crash or an I/O error after the copy may leave objects.
 //
 // The pack is indexed without --fix-thin, so it can't lean on objects it
 // didn't carry, and the objects a push brings (everything reachable from the
@@ -252,8 +252,8 @@ func (s *Store) ServePush(ctx context.Context, opts Options, project string, upd
 	if err := validate.ProjectID(project); err != nil {
 		return nil, err
 	}
-	if len(updates) == 0 || len(updates) > maxServeRefs {
-		return nil, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("a push updates 1 to %d refs", maxServeRefs)}
+	if len(updates) == 0 {
+		return nil, &clierr.Error{Code: clierr.InvalidArgument, Message: "a push updates at least one ref"}
 	}
 	for _, u := range updates {
 		if (u.New != "" && !git.ValidObjectName(u.New)) || (u.Old != "" && !git.ValidObjectName(u.Old)) {
@@ -274,15 +274,47 @@ func (s *Store) ServePush(ctx context.Context, opts Options, project string, upd
 			return nil, packRefusal(tracked.err, err)
 		}
 	}
-	outcomes := make([]PushOutcome, len(updates))
-	for i, u := range updates {
-		result, err := s.Receive(ctx, opts, ReceiveRequest{Project: project, Dst: u.Ref, Commit: u.New, Expected: u.Old, Quarantine: q, DryRun: dryRun})
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+	var tips []string
+	for _, u := range updates {
+		if u.New != "" {
+			tips = append(tips, u.New)
 		}
+	}
+	push := s.NewPush(tips)
+	outcomes := make([]PushOutcome, len(updates))
+	// told is set once a ref moved or was refused: an interrupt must then not
+	// replace the answers per ref with one error.
+	told := false
+	for i, u := range updates {
+		var result ReceiveResult
+		err := ctx.Err()
+		if err == nil {
+			result, err = push.Receive(ctx, opts, ReceiveRequest{Project: project, Dst: u.Ref, Commit: u.New, Expected: u.Old, Quarantine: q, DryRun: dryRun})
+		}
+		// A ref ends with the context's error only if it was not changed: a
+		// write that has started on a branch finishes (04 §6).
+		if Interrupted(err) {
+			if !told {
+				return nil, err
+			}
+			err = PushInterrupted(u.Ref)
+		}
+		told = told || err != nil || result.Changed()
 		outcomes[i] = PushOutcome{Update: u, Result: result, Err: err}
 	}
 	return outcomes, nil
+}
+
+// Interrupted reports whether err is that of a cancelled or timed out context.
+func Interrupted(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// PushInterrupted is the answer for a ref of a push that an interrupt kept
+// from being applied.
+func PushInterrupted(ref string) error {
+	return &clierr.Error{Code: clierr.Interrupted, Message: "the push was interrupted; " + ref + " was not changed", Retryable: true,
+		Hints: []clierr.Hint{clierr.Say("Push it again.")}}
 }
 
 // trackedReader remembers the error of the body it reads, so a body that ran
@@ -328,7 +360,7 @@ func packRefusal(bodyErr, err error) error {
 // store that the client named without having it, which is how it could be made
 // part of its own project and then fetched back.
 func (s *Store) checkQuarantine(ctx context.Context, overlay *git.Executor, q *git.Quarantine, c pushCheck) error {
-	stray, err := git.FirstStrayObject(ctx, overlay, q.Own(s.storeConfig()), c.Tip, c.Exclude, q.Objects)
+	stray, err := git.FirstStrayObject(ctx, overlay, q.Own(s.storeConfig()), []string{c.Tip}, c.Exclude, q.Objects)
 	if err != nil {
 		return err
 	}

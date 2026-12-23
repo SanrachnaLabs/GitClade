@@ -15,7 +15,7 @@ integration/                 tests that run the built binary: multi-process, cra
 benchmarks/                  storage and latency benchmarks
 ```
 
-CI runs `go test -race ./...` and `go test -race -tags integration ./integration/...`
+CI runs `go test -race -timeout 30m ./...` and `go test -race -tags integration ./integration/...`
 on Linux with git 2.45 and the latest git release.
 
 ## 2. Behaviour tests (required)
@@ -36,9 +36,23 @@ return**.
 
 **`commit`**
 - "nothing to commit" with exit 0 on a clean workspace.
-- Ignored files are never committed (`node_modules/`, `.env`).
-- `.store/ignore` wins: an app `.gitignore` with `!.env` or `!node_modules/`
-  still commits neither, also when that rule arrives through a merge.
+- Ignored files are never committed (`.env` by default, and whatever the
+  app's `.gitignore` lists, such as `node_modules/`).
+- A new store commits `build/`, `dist/`, `coverage/` and `*.log` files, and
+  `.env.example`.
+- `.store/ignore` wins: an app `.gitignore` with `!.env`, or with
+  `!node_modules/` against a rule the operator added, still commits neither,
+  also when that rule arrives through a merge.
+- A snapshot never depends on an earlier command (01 §7): `status`, then a new
+  ignore rule, then `commit` leaves the file out; after a refused symlink,
+  oversized file or nested repository, ignoring it unblocks `status`, `commit`
+  and `restore --discard`.
+- A file the head tracks and `.gitignore` matches stays tracked, also after it
+  is deleted, seen by `status` and written again.
+- During a merge or update: a file the other side tracks and `.gitignore`
+  matches is in the merge commit (also with a lost or corrupt index); a new
+  ignore rule applies to a file seen before it; the restore preview matches the
+  abort, which leaves no merged-in file.
 - Executable-bit changes and deletions are detected.
 - `--expected-head` mismatch gives `HEAD_MOVED` with exit 3.
 - `--meta` and the actor round-trip through `log --full`.
@@ -59,9 +73,18 @@ return**.
 - `--from WORKSPACE` is rejected.
 - Diffs across branches work (`--from @main`).
 
+**`export`**
+- Where hard links fail (`internal/engine/export_link_test.go`): the archive is
+  the same, a target created just before the copy is unchanged, and a copy that
+  fails or is cancelled partway leaves no target.
+
 **`cat`**
 - `--offset` and `--max-bytes` windows don't split a UTF-8 character.
+- Following the offsets always advances and gives back the exact file, also
+  with `--max-bytes` shorter than a character and with invalid bytes.
 - Binary files aren't printed without `--binary`.
+- A small page of a big file takes little memory, and every offset gives the
+  same answer as reading the whole file.
 - `NOT_A_FILE` and `PATH_NOT_FOUND`.
 
 **`ls`**
@@ -81,6 +104,10 @@ return**.
 - Tombstones capture uncommitted changes on every branch.
 - The deleted refs exist, and the path can be reused immediately.
 - Deleted objects survive `maintain`.
+- `maintain` removes expired trash and tmp entries with read-only or unreadable
+  folders, never changing anything through a link or a recent entry's modes.
+  One it can't remove gets a note and doesn't stop the rest of the run, the
+  same for a stuck snapshot or rollout record. Cancellation still stops it.
 
 **`stats` / `verify`**
 - `stats` counts projects, branches, deleted projects and branches, merges in
@@ -167,6 +194,12 @@ return**.
 - `CANNOT_DELETE_MAIN`.
 - The merged / NOT merged label is correct.
 - A dirty or merging workspace produces a tombstone.
+- A deleted workspace, however old its files, survives `maintain` with its
+  ignored files for 7 days; a failed delete puts it back and leaves no trash.
+- `.store/config`: the defaults, both settings changed, `k`/`m`/`g`, a bad
+  file, value or key (`INVALID_CONFIG`, and `maintain` removes nothing), 0
+  days (also while a delete or undelete is running), and a running server
+  that picks up an edit.
 
 **`merge`**
 - Already up to date.
@@ -200,6 +233,9 @@ return**.
   a template's `.clade-own` never arrives; the file is read from the branch
   head, not the workspace; `INVALID_OWN_FILE` names the line; the parser has
   its own table of patterns (`internal/ownfile`).
+- Pattern matching: hostile patterns (many `*` or `**`, huge classes) finish
+  quickly; random and fuzzed patterns give the same answers as a plain
+  recursive matcher; the server's owned-path check stops when its request ends.
 - `--take-upstream` and `--keep-own` change those paths (files and `dir/`)
   and nothing else; the longest name wins and beats `.clade-own`; the same path
   in both, an invalid path and `--skip` with them are `INVALID_ARGUMENT` or
@@ -449,7 +485,8 @@ matcher, if one is used. The parent-exclusion rule has its own cases.
 | `cat` / `log` / `fork --rev` with a SHA from another project's history | `REVISION_NOT_FOUND` |
 | A rev of `--output=/tmp/x`, `HEAD^{tree}`, `@{-1}`, `main` | `INVALID_REVISION` |
 | A project path of `../x`, `A`, `-x`, `a//b`, `a/_b/c`, `.store/x`, `node_modules/x`, a 64-character segment, 9 segments | `INVALID_PROJECT_ID` |
-| A branch name of `main/x`, `-x`, `HEAD`, `a..b` | `INVALID_BRANCH_NAME` |
+| A branch name of `-x`, `HEAD`, `head/x`, `a..b`, `a@b`, `a.LOCK`, 201 bytes | `INVALID_BRANCH_NAME` |
+| `branch create` of `main/x` or `Main`, `Fix` next to `fix`, or `Agent/x` next to `agent/y`, also at the same time | `BRANCH_NAME_CONFLICT` |
 | A workspace `.gitattributes` naming a filter or merge driver | `commit` and `merge` succeed, and no driver runs |
 | A workspace containing `sub/.git/hooks/pre-commit` | `NESTED_REPOSITORY`, and the hook never runs |
 | A symlink in the workspace pointing outside it | `SYMLINK_NOT_ALLOWED` |
@@ -496,9 +533,11 @@ check:
 - The documented recovery command brings the project back to clean.
 - A leftover `.index.lock` doesn't block the next command.
 
-Cover every row of the table in 04 §6. Also cover `SIGINT` during each write:
-the command exits `INTERRUPTED`, every ref is unchanged, and no lock is left
-held.
+Cover every row of the table in 04 §6. Also cover interrupts during each write,
+at every git command it runs: either nothing changed (`INTERRUPTED`) or
+everything happened and the command says so, and no lock is left held. Cover a
+ref update that git reports as failed after it moved, one it refuses, and one
+whose refs can't be read back.
 
 ### Git-native view (clone and the `clade::` remote, roadmap 30)
 
@@ -518,11 +557,14 @@ global and system config isolated. Covered:
   `push`. New branch (`push -u`) with its workspace, branch deletion with a
   tombstone, `main` refused, force push refused, tags and other refs refused,
   a push after someone else's commit refused and then accepted after
-  `git pull --no-rebase`.
+  `git pull --no-rebase`. A commit made between git's listing and a branch
+  delete (from a pre-push hook) refuses the delete, against a local clone and a
+  server.
 - Content: `.env` added in an old commit and deleted again is refused with the
   store's refs unchanged, and the hint's commands fix it; pushed `Clade-*`
-  trailers, authors that aren't actors, symlinks, files over 10 MiB, ignored
-  folders and empty subjects are refused.
+  trailers, empty author names, symlinks, files over the size limit, ignored
+  folders and empty subjects are refused. Any other author name is accepted,
+  and an existing repository merged into a clone can be pushed.
 - Lineage: a pushed `git merge upstream/main` is accepted and `forks --behind`
   and `--missing` see the fork up to date; the same merge changing an owned path
   is `OWNED_PATH_CHANGED` and the hint fixes it; a commit built on another
@@ -542,10 +584,19 @@ global and system config isolated. Covered:
 - `git gc --prune=now` in the clone and `clade maintain --full` in the store:
   the clone keeps working and can push.
 
+`test/integration/clone_target_test.go` checks that a clone never deletes or
+overwrites a file it didn't make, with a `git-remote-clade` that puts files in
+the target while the clone runs: a missing and an empty folder, `.`, a link to a
+folder and a dangling one; two clones at once, 40 times; a taken name and another
+name, with the clone failing and succeeding; a failed and a cancelled clone, of
+the store and of a server. `internal/engine/clone_target_test.go` checks that
+moving a clone into place replaces nothing.
+
 `internal/engine/receive_test.go` also checks the loose/pack split (thin packs included) and `AutoMaintain`'s pack count, and covers what git can't provoke: a kill after
 the object copy and before the compare-and-swap (ref and workspace unchanged,
 objects present, retry succeeds), a failure between the workspace update and
-the swap (workspace put back), `HEAD_MOVED` from a stale expected head, and the
+the swap (workspace put back), `HEAD_MOVED` from a stale expected head (for a
+delete too, also when the branch advances just before the lock), and the
 ref rules. These use Go-only failure points on `Store`, which no flag or
 variable reaches.
 

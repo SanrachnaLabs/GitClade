@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
@@ -23,18 +24,17 @@ func (e *Executor) DeleteProjectRefs(ctx context.Context, main, deleted, tombsto
 // DeleteRefs applies every deletion in one ref transaction: all or nothing.
 func (e *Executor) DeleteRefs(ctx context.Context, deletions []RefDeletion, actor string) error {
 	var input strings.Builder
+	var changes []refChange
 	for _, d := range deletions {
 		input.WriteString("create " + d.Deleted + "\x00" + d.Tombstone + "\x00delete " + d.Ref + "\x00" + d.Head + "\x00")
+		changes = append(changes, refChange{Ref: d.Deleted, New: d.Tombstone}, refChange{Ref: d.Ref, Old: d.Head})
 	}
-	_, err := e.Run(ctx, []string{"update-ref", "-m", "clade delete " + actor, "--stdin", "-z"}, RunOptions{
-		Stdin: strings.NewReader(input.String()), ConfigOverrides: []string{"reftable.lockTimeout=30000"},
-	})
+	current, err := e.writeRefs(ctx, []string{"update-ref", "-m", "clade delete " + actor, "--stdin", "-z"}, input.String(), changes)
 	if err == nil {
 		return nil
 	}
 	for _, d := range deletions {
-		out, lookupErr := e.Run(ctx, []string{"rev-parse", "--verify", "--quiet", d.Ref}, RunOptions{ReadOnly: true, AllowedExitCodes: []int{1}})
-		if lookupErr == nil && strings.TrimSpace(string(out)) != d.Head {
+		if current != nil && current[d.Ref] != d.Head {
 			return &clierr.Error{Code: clierr.HeadMoved, Message: "branch head moved during delete", Retryable: true,
 				Hints: []clierr.Hint{clierr.Say("Review the current head with clade info, then retry.")}, Cause: err}
 		}
@@ -65,19 +65,30 @@ func (e *Executor) DeletedRefs(ctx context.Context, prefix string) ([]DeletedRef
 		if len(fields) != 3 {
 			continue
 		}
-		project, rest, found := strings.Cut(strings.TrimPrefix(fields[0], deletedRefPrefix), "/_b/")
-		slash := strings.LastIndex(rest, "/")
-		if !found || slash < 0 {
-			continue
-		}
-		branch, stamp := rest[:slash], rest[slash+1:]
-		if validate.ProjectID(project) != nil || validate.BranchName(branch) != nil || !isStamp(stamp) {
+		project, branch, stamp, err := parseDeletedRef(fields[0])
+		if err != nil {
 			continue
 		}
 		refs = append(refs, DeletedRef{Ref: fields[0], Project: project, Branch: branch, Stamp: stamp, Commit: fields[1], Author: fields[2]})
 	}
 	return refs, nil
 }
+
+// parseDeletedRef reads refs/clade/deleted/<project>/_b/<branch>/<unixNano>.
+func parseDeletedRef(ref string) (project, branch, stamp string, err error) {
+	project, rest, found := strings.Cut(strings.TrimPrefix(ref, deletedRefPrefix), "/_b/")
+	slash := strings.LastIndex(rest, "/")
+	if !found || slash < 0 || !isStamp(rest[slash+1:]) {
+		return "", "", "", errNotDeletedRef
+	}
+	branch, stamp = rest[:slash], rest[slash+1:]
+	if err := validate.ProjectID(project); err != nil {
+		return "", "", "", err
+	}
+	return project, branch, stamp, validate.BranchName(branch)
+}
+
+var errNotDeletedRef = errors.New("it isn't <project>/_b/<branch>/<unixNano>")
 
 func isStamp(value string) bool {
 	if value == "" || len(value) > 19 {
@@ -100,14 +111,11 @@ type RefRestore struct {
 // RestoreRefs applies every restore in one ref transaction: all or nothing.
 func (e *Executor) RestoreRefs(ctx context.Context, restores []RefRestore, actor string) error {
 	var input strings.Builder
+	var changes []refChange
 	for _, r := range restores {
 		input.WriteString("create " + r.Ref + "\x00" + r.Head + "\x00delete " + r.Deleted + "\x00" + r.Tombstone + "\x00")
+		changes = append(changes, refChange{Ref: r.Ref, New: r.Head}, refChange{Ref: r.Deleted, Old: r.Tombstone})
 	}
-	_, err := e.Run(ctx, []string{"update-ref", "-m", "clade undelete " + actor, "--stdin", "-z"}, RunOptions{
-		Stdin: strings.NewReader(input.String()), ConfigOverrides: []string{"reftable.lockTimeout=30000"},
-	})
-	if err != nil {
-		return Failure(err)
-	}
-	return nil
+	_, err := e.writeRefs(ctx, []string{"update-ref", "-m", "clade undelete " + actor, "--stdin", "-z"}, input.String(), changes)
+	return Failure(err)
 }

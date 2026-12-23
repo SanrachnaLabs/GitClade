@@ -14,11 +14,16 @@ func runPush(ctx context.Context, inv invocation) error {
 		return &clierr.Error{Code: clierr.InvalidArgument, Message: "--timeout must be a positive duration",
 			Hints: []clierr.Hint{clierr.Say("Use --timeout 2m (the default), or a shorter or longer time.")}}
 	}
-	// The token and the ssh settings are the only parts of the caller's
-	// environment that reach git.
+	// The token, the ssh settings, the proxy variables and the certificate
+	// authorities are the only parts of the caller's environment that reach git.
+	network := map[string]string{}
+	for _, name := range git.RemoteEnv {
+		network[name] = inv.getenv(name)
+	}
 	result, err := inv.store.Push(ctx, inv.options, inv.args[0], engine.PushOptions{
 		Branch: v.branch, As: v.as, Remote: v.remote, Timeout: v.timeout,
-		Auth: git.RemoteAuth{Token: inv.getenv("CLADE_REMOTE_TOKEN"), SSHAuthSock: inv.getenv("SSH_AUTH_SOCK"), SSHCommand: inv.getenv("GIT_SSH_COMMAND")},
+		Auth: git.RemoteAuth{Token: inv.getenv("CLADE_REMOTE_TOKEN"), SSHAuthSock: inv.getenv("SSH_AUTH_SOCK"), SSHCommand: inv.getenv("GIT_SSH_COMMAND"),
+			Network: network},
 	})
 	if err != nil {
 		return err

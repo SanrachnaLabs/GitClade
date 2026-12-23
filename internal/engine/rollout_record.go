@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -226,7 +227,7 @@ func (s *Store) readRolloutRecord(path string) *rolloutRecord {
 // removeOldRollouts deletes records written before cutoff (by the time in
 // their name), leftover temporary files of that age, and the template folders
 // that end up empty. It returns how many records it removed.
-func (s *Store) removeOldRollouts(ctx context.Context, cutoff time.Time) (int, error) {
+func (s *Store) removeOldRollouts(ctx context.Context, cutoff time.Time, notes *[]string) (int, error) {
 	root := s.rolloutsDir()
 	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
 		return 0, nil
@@ -238,7 +239,12 @@ func (s *Store) removeOldRollouts(ctx context.Context, cutoff time.Time) (int, e
 			if errors.Is(err, os.ErrNotExist) {
 				return nil
 			}
-			return err
+			if path == root {
+				return err
+			}
+			// One folder that can't be read must not stop the rest.
+			*notes = append(*notes, fmt.Sprintf("could not clean up rollout records at %s: %v", path, err))
+			return nil
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -250,7 +256,8 @@ func (s *Store) removeOldRollouts(ctx context.Context, cutoff time.Time) (int, e
 		if stamp, ok := recordStamp(entry.Name()); ok {
 			if time.Unix(0, stamp).Before(cutoff) {
 				if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-					return storeIOError("remove old rollout record", path, err)
+					*notes = append(*notes, fmt.Sprintf("could not remove old rollout record: %v", err))
+					return nil
 				}
 				s.rolloutCache.Delete(path)
 				removed++
@@ -286,7 +293,7 @@ func (s *Store) updateBranch(ctx context.Context, project, rev string) (string, 
 	ex := s.Executor()
 	main := branches[0].Head
 	for _, b := range branches[1:] {
-		if state, err := s.readMergeState(project, b.Name); err == nil && state != nil && state.IsUpdate() && state.Base == b.Head {
+		if state, err := s.readMergeState(project, b.Name); err == nil && state != nil && state.IsUpdate() && !state.FilesPending && state.Base == b.Head {
 			if ok, err := ex.IsAncestor(ctx, rev, state.FromCommit); err != nil {
 				return "", err
 			} else if ok {

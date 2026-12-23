@@ -170,7 +170,7 @@ type UndeletedBranch struct {
 // every workspace (from trash, or else from its tombstone), and the merge
 // states and branch records that were kept in trash. The deleted refs are
 // removed in the same ref transaction that recreates the heads.
-func (s *Store) Undelete(ctx context.Context, opts Options, source string, input UndeleteOptions) (UndeleteResult, error) {
+func (s *Store) Undelete(ctx context.Context, opts Options, source string, input UndeleteOptions) (_ UndeleteResult, failure error) {
 	if err := validate.ProjectID(source); err != nil {
 		return UndeleteResult{}, err
 	}
@@ -206,6 +206,10 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 	if _, err := s.checkDestination(ctx, target, false); err != nil {
 		return UndeleteResult{}, undeleteDestinationError(err, source, target, deletion)
 	}
+	// The target has no main, but plain git can have left branches under it.
+	if err := s.checkRestoredNames(ctx, target, deletion); err != nil {
+		return UndeleteResult{}, err
+	}
 	var requests []lock.Request
 	for _, b := range deletion.Branches {
 		if b.Branch != MainBranch {
@@ -219,7 +223,9 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 	defer branchLocks.Release()
 
 	result := UndeleteResult{Project: target, Source: source, Deletion: deletion}
-	container := filepath.Join(s.Root, ".store", "trash", strings.ReplaceAll(source, "/", "%2F")+"-"+deletion.Stamp)
+	container := s.deletionContainer(source, deletion.Stamp)
+	// Waits if maintain is removing it: then what is gone is rebuilt below.
+	defer holdTrash(container)()
 	// Plan every branch before touching anything: read the tombstones and
 	// write rebuilt workspaces into scratch, which nobody else can see.
 	scratch, err := os.MkdirTemp(filepath.Join(s.Root, ".store", "tmp"), "undelete-")
@@ -250,7 +256,7 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 			return UndeleteResult{}, err
 		}
 		restored := UndeletedBranch{Branch: b.Branch, Head: head, Workspace: s.BranchWorkspace(target, b.Branch), Uncommitted: tree != headTree}
-		trash := filepath.Join(container, strings.ReplaceAll(b.Branch, "/", "%2F"))
+		trash := filepath.Join(container, trashName(b.Branch, maxName))
 		if info, err := os.Lstat(trash); err == nil && info.IsDir() {
 			plans[i].from = trash
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -276,7 +282,17 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 
 	// Install the workspaces, undoing every move if anything fails before the
 	// ref transaction commits.
+	if ctx, err = noReturn(ctx); err != nil {
+		return UndeleteResult{}, err
+	}
 	var undo []func()
+	// Trash entries of set-aside folders, held until anything is undone.
+	var held []func()
+	defer func() {
+		for _, release := range held {
+			release()
+		}
+	}()
 	committed := false
 	defer func() {
 		if committed {
@@ -299,10 +315,18 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 				}
 			})
 		} else {
-			// .store/branches is GitClade's: a folder there without a ref is
-			// left over from an interrupted create or delete.
-			if err := os.RemoveAll(workspace); err != nil {
-				return UndeleteResult{}, storeIOError("remove leftover branch workspace", workspace, err)
+			kept, putBack, release, err := s.setAsideLeftover(target, b.Branch)
+			if err != nil {
+				return UndeleteResult{}, err
+			}
+			held = append(held, release)
+			if kept != "" {
+				result.Notes = append(result.Notes, leftoverNote(kept))
+				undo = append(undo, func() {
+					if putBack() != nil {
+						failure = leftBehind(failure, clierr.Say("The folder that was at "+workspace+" is in "+kept+"."))
+					}
+				})
 			}
 			if err := os.MkdirAll(filepath.Dir(workspace), 0755); err != nil {
 				return UndeleteResult{}, storeIOError("create branch workspace directory", workspace, err)
@@ -333,7 +357,7 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 			{"merges", s.MergeStatePath(target, b.Branch)},
 			{"branch-created", s.BranchCreationPath(target, b.Branch)},
 		} {
-			saved := filepath.Join(container, "."+kept.dir, filepath.FromSlash(b.Branch)+".json")
+			saved := filepath.Join(container, "."+kept.dir, filepath.FromSlash(b.Branch)+stateSuffix)
 			if _, err := os.Lstat(saved); errors.Is(err, os.ErrNotExist) {
 				// Nothing kept (or kept by an older version): clear a leftover.
 				if err := os.Remove(kept.path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -355,6 +379,13 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 		s.beforeUndeleteRefs()
 	}
 	if err := s.Executor().RestoreRefs(ctx, restores, opts.Actor.String()); err != nil {
+		if errors.Is(err, git.ErrRefStateUnknown) {
+			committed = true // nothing is undone
+			for _, note := range result.Notes {
+				err = leftBehind(err, clierr.Say(note))
+			}
+			err = leftBehind(err, clierr.Say("The workspaces were left in place. If clade list doesn't show "+target+", move each back to "+container+"/<branch> and run clade undelete again."))
+		}
 		return UndeleteResult{}, err
 	}
 	committed = true
@@ -378,6 +409,26 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 		result.Notes = append(result.Notes, "rebuilt from the tombstone commit because the trash copy was gone: workspace of "+strings.Join(rebuilt, ", ")+"; ignored files (such as .env or node_modules) were not restored")
 	}
 	return result, nil
+}
+
+// checkRestoredNames refuses to restore a branch next to a ref of the target
+// project that it clashes with.
+func (s *Store) checkRestoredNames(ctx context.Context, target string, deletion Deletion) error {
+	names, err := s.Executor().BranchRefNames(ctx, target)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		for _, b := range deletion.Branches {
+			if name == b.Branch {
+				continue // the ref transaction refuses to create it again
+			}
+			if err := branchNameClash(target, b.Branch, name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // removeEmptyTree removes the empty folders under root, and root itself if it

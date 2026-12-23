@@ -67,7 +67,7 @@ clade log apps/sales-dash --full
 
 ## Commits that came through git
 
-A commit pushed with plain git has no `Clade-*` trailers. Its actor is its author name, which must be a valid actor (`INVALID_AUTHOR` otherwise). `clade log` shows it with op `commit`, and appends `(pushed by <actor>)` when the branch's reflog says someone else pushed it. `clade changes` shows the move with op `push`.
+A commit pushed with plain git has no `Clade-*` trailers. Its author may have any name (only an empty one is refused, `INVALID_AUTHOR`), and `clade log` shows it as written, with control characters escaped. Who pushed it is an actor, recorded apart from the author. `clade log` shows the commit with op `commit`, and appends `(pushed by <actor>)` when the branch's reflog says someone else pushed it. `clade changes` shows the move with op `push`.
 
 ## The reflog
 

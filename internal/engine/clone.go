@@ -3,10 +3,12 @@ package engine
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
@@ -67,8 +69,8 @@ func (s *Store) Clone(ctx context.Context, opts Options, project, dir string, in
 	if err := s.refuseCloneInsideStore(target); err != nil {
 		return CloneResult{}, err
 	}
-	existed, err := cloneTargetState(target)
-	if err != nil {
+	// Refuse a used folder before doing any work; BuildClone checks again.
+	if _, err := cloneTargetState(target); err != nil {
 		return CloneResult{}, err
 	}
 	if _, err := s.Executor().BranchHead(ctx, project, branch); err != nil {
@@ -101,58 +103,55 @@ func (s *Store) Clone(ctx context.Context, opts Options, project, dir string, in
 		return CloneResult{}, err
 	}
 
-	created := !existed
-	defer func() {
-		if err != nil {
-			removeCloneTarget(target, created)
+	err = BuildClone(ctx, target, func(dir string) error {
+		plain := git.New(git.Config{Root: s.Root})
+		if _, err := plain.Run(ctx, []string{"init", "-q", "--initial-branch=" + branch, "--object-format=" + format, "--", dir}, git.RunOptions{}); err != nil {
+			return git.Failure(err)
 		}
-	}()
-	if err := os.MkdirAll(target, 0755); err != nil {
-		return CloneResult{}, storeIOError("create clone folder", target, err)
-	}
-	plain := git.New(git.Config{Root: s.Root})
-	if _, err := plain.Run(ctx, []string{"init", "-q", "--initial-branch=" + branch, "--object-format=" + format, "--", target}, git.RunOptions{}); err != nil {
-		return CloneResult{}, git.Failure(err)
-	}
-	gitDir := filepath.Join(target, ".git")
-	// No objects are copied: the clone reads the store's directly.
-	alternates := filepath.Join(gitDir, "objects", "info", "alternates")
-	if err := os.MkdirAll(filepath.Dir(alternates), 0755); err != nil {
-		return CloneResult{}, storeIOError("create clone objects folder", alternates, err)
-	}
-	if err := os.WriteFile(alternates, []byte(filepath.Join(s.GitDir, "objects")+"\n"), 0644); err != nil {
-		return CloneResult{}, storeIOError("write clone alternates", alternates, err)
-	}
-	repo := git.New(git.Config{Root: s.Root, GitDir: gitDir, WorkTree: target, PathPrefix: helper})
-	settings := [][2]string{
-		{"remote.origin.url", result.Origin},
-		{"remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"},
-	}
-	if upstream != nil {
-		settings = append(settings,
-			[2]string{"remote.upstream.url", result.Upstream},
-			[2]string{"remote.upstream.fetch", "+refs/heads/" + upstream.Branch + ":refs/remotes/upstream/" + upstream.Branch})
-	}
-	settings = append(settings, [2]string{ConfigRoot, s.Root}, [2]string{ConfigProject, project})
-	if actor != "" {
-		settings = append(settings, [2]string{"user.name", actor}, [2]string{"user.email", opts.Actor.ID + "@" + opts.Actor.Kind + ".clade.invalid"})
-	}
-	for _, setting := range settings {
-		if _, err := repo.Run(ctx, []string{"config", "--local", setting[0], setting[1]}, git.RunOptions{}); err != nil {
-			return CloneResult{}, git.Failure(err)
+		gitDir := filepath.Join(dir, ".git")
+		// No objects are copied: the clone reads the store's directly.
+		alternates := filepath.Join(gitDir, "objects", "info", "alternates")
+		if err := os.MkdirAll(filepath.Dir(alternates), 0755); err != nil {
+			return storeIOError("create clone objects folder", alternates, err)
 		}
-	}
-	remotes := []string{"origin"}
-	if upstream != nil {
-		remotes = append(remotes, "upstream")
-	}
-	for _, remote := range remotes {
-		if _, err := repo.Run(ctx, []string{"fetch", "-q", remote}, git.RunOptions{}); err != nil {
-			return CloneResult{}, cloneFetchFailure(err)
+		if err := os.WriteFile(alternates, []byte(filepath.Join(s.GitDir, "objects")+"\n"), 0644); err != nil {
+			return storeIOError("write clone alternates", alternates, err)
 		}
-	}
-	if _, err := repo.Run(ctx, []string{"checkout", "-q", "-B", branch, "--track", "origin/" + branch}, git.RunOptions{}); err != nil {
-		return CloneResult{}, git.Failure(err)
+		repo := git.New(git.Config{Root: s.Root, GitDir: gitDir, WorkTree: dir, PathPrefix: helper})
+		settings := [][2]string{
+			{"remote.origin.url", result.Origin},
+			{"remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"},
+		}
+		if upstream != nil {
+			settings = append(settings,
+				[2]string{"remote.upstream.url", result.Upstream},
+				[2]string{"remote.upstream.fetch", "+refs/heads/" + upstream.Branch + ":refs/remotes/upstream/" + upstream.Branch})
+		}
+		settings = append(settings, [2]string{ConfigRoot, s.Root}, [2]string{ConfigProject, project})
+		if actor != "" {
+			settings = append(settings, [2]string{"user.name", actor}, [2]string{"user.email", opts.Actor.ID + "@" + opts.Actor.Kind + ".clade.invalid"})
+		}
+		for _, setting := range settings {
+			if _, err := repo.Run(ctx, []string{"config", "--local", setting[0], setting[1]}, git.RunOptions{}); err != nil {
+				return git.Failure(err)
+			}
+		}
+		remotes := []string{"origin"}
+		if upstream != nil {
+			remotes = append(remotes, "upstream")
+		}
+		for _, remote := range remotes {
+			if _, err := repo.Run(ctx, []string{"fetch", "-q", remote}, git.RunOptions{}); err != nil {
+				return cloneFetchFailure(err)
+			}
+		}
+		if _, err := repo.Run(ctx, []string{"checkout", "-q", "-B", branch, "--track", "origin/" + branch}, git.RunOptions{}); err != nil {
+			return git.Failure(err)
+		}
+		return nil
+	})
+	if err != nil {
+		return CloneResult{}, err
 	}
 	return result, nil
 }
@@ -247,25 +246,168 @@ func cloneTargetState(target string) (existed bool, err error) {
 			return true, nil
 		}
 	}
-	return false, &clierr.Error{Code: clierr.CloneTargetExists, Message: target + " exists and is not an empty folder",
+	return false, cloneTargetExists(target, "exists and is not an empty folder")
+}
+
+func cloneTargetExists(target, reason string) error {
+	return &clierr.Error{Code: clierr.CloneTargetExists, Message: target + " " + reason,
 		Data:  map[string]any{"path": target},
 		Hints: []clierr.Hint{clierr.Say("Choose a new folder.")}}
 }
 
-// removeCloneTarget undoes a failed clone: the folder if clone made it, else
-// what clone put in the folder that was empty.
-func removeCloneTarget(target string, created bool) {
-	if created {
-		_ = os.RemoveAll(target)
-		return
-	}
-	entries, err := os.ReadDir(target)
+// cloneTempPattern names the private folder a clone is built in, inside its
+// target. A killed clone leaves it behind.
+const cloneTempPattern = ".clade-tmp-*"
+
+// BuildClone makes a clone in target, which must be missing or an empty folder.
+// build fills a private folder inside target, and what it made is then moved
+// up. Others may write into target meanwhile, so nothing is ever replaced, and
+// a failure removes only the private folder, and target if this call made it
+// and it is empty. The private folder is inside target, not next to it, so
+// that target stays the same folder: a shell standing in it, a mount point, a
+// link to it and its permissions all keep working.
+func BuildClone(ctx context.Context, target string, build func(dir string) error) (err error) {
+	created, err := claimCloneTarget(target)
 	if err != nil {
-		return
+		return err
 	}
+	private := ""
+	defer func() {
+		if err == nil {
+			_ = os.Remove(private)
+			return
+		}
+		if private != "" {
+			_ = os.RemoveAll(private)
+		}
+		if created {
+			// Rmdir removes only an empty folder, never a file.
+			_ = syscall.Rmdir(target)
+		}
+	}()
+	private, err = os.MkdirTemp(target, cloneTempPattern)
+	if err != nil {
+		return storeIOError("create clone folder", target, err)
+	}
+	if err := build(private); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return moveClone(ctx, private, target)
+}
+
+// claimCloneTarget makes target, or accepts an empty folder that is there.
+func claimCloneTarget(target string) (created bool, err error) {
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return false, storeIOError("create clone folder", target, err)
+	}
+	err = os.Mkdir(target, 0755)
+	if err == nil {
+		return true, nil
+	}
+	if !errors.Is(err, fs.ErrExist) {
+		return false, storeIOError("create clone folder", target, err)
+	}
+	existed, err := cloneTargetState(target)
+	if err != nil {
+		return false, err
+	}
+	if !existed {
+		// Something is there that leads nowhere: a dangling link.
+		return false, cloneTargetExists(target, "exists and is not an empty folder")
+	}
+	return false, nil
+}
+
+// moveClone moves the finished clone from private up into target. .git goes
+// first: a folder with files in it can't be replaced, so of two clones into one
+// target only one gets past it. From then on the clone is finished or undone,
+// also when ctx is cancelled.
+func moveClone(ctx context.Context, private, target string) error {
+	entries, err := os.ReadDir(private)
+	if err != nil {
+		return storeIOError("read clone folder", private, err)
+	}
+	// Where a file system can't hold a file's attributes (exFAT), macOS keeps
+	// them in ._<name>, which moves and goes away with the file. So those come
+	// last, and only what is still there is moved.
+	names := []string{".git"}
+	var companions []string
 	for _, entry := range entries {
-		_ = os.RemoveAll(filepath.Join(target, entry.Name()))
+		switch name := entry.Name(); {
+		case strings.HasPrefix(name, "._"):
+			companions = append(companions, name)
+		case name != ".git":
+			names = append(names, name)
+		}
 	}
+	var moved []string
+	for _, name := range append(names, companions...) {
+		from, to := filepath.Join(private, name), filepath.Join(target, name)
+		if _, err := os.Lstat(from); errors.Is(err, fs.ErrNotExist) && name != ".git" {
+			continue
+		}
+		if err := moveNew(from, to); err != nil {
+			// private is ours and these names are free in it again.
+			for i := len(moved) - 1; i >= 0; i-- {
+				_ = os.Rename(filepath.Join(target, moved[i]), filepath.Join(private, moved[i]))
+			}
+			if _, statErr := os.Lstat(to); statErr == nil {
+				return cloneTargetExists(target, "is not empty: "+name+" appeared in it during the clone")
+			}
+			return storeIOError("move clone into place", to, err)
+		}
+		moved = append(moved, name)
+	}
+	// Moving a file changes details git's index records; record them again, so
+	// the clone is clean for every git command. It is only a cache.
+	repo := git.New(git.Config{GitDir: filepath.Join(target, ".git"), WorkTree: target})
+	_, _ = repo.Run(context.WithoutCancel(ctx), []string{"update-index", "-q", "--refresh"}, git.RunOptions{})
+	return nil
+}
+
+// moveNew moves src to dst and fails if dst exists: unlike os.Rename, it never
+// replaces a file or a link.
+func moveNew(src, dst string) error {
+	info, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	switch {
+	case info.IsDir():
+		// os.Rename refuses an existing folder, and the system a file or link.
+		return os.Rename(src, dst)
+	case info.Mode()&os.ModeSymlink != 0:
+		// Not os.Link: on macOS it links what the symlink points to.
+		to, err := os.Readlink(src)
+		if err != nil {
+			return err
+		}
+		if err := os.Symlink(to, dst); err != nil {
+			return err
+		}
+	default:
+		if err := os.Link(src, dst); err != nil {
+			if !linkUnavailable(err) {
+				return err
+			}
+			file, err := os.Open(src)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+			if err := copyNewFile(context.Background(), dst, file, info.Mode().Perm()); err != nil {
+				return err
+			}
+		}
+	}
+	if err := os.Remove(src); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
+	return nil
 }
 
 // The pieces of clone that a clone of a server (spec 31) shares with it, which
@@ -277,10 +419,6 @@ func SelectBranch(branch string) (string, error) { return selectBranch(branch) }
 // CheckCloneTarget says whether target exists already; an existing one must be
 // an empty folder.
 func CheckCloneTarget(target string) (existed bool, err error) { return cloneTargetState(target) }
-
-// RemoveFailedClone undoes a clone that failed: the folder if it made it, else
-// what it put in the empty folder.
-func RemoveFailedClone(target string, created bool) { removeCloneTarget(target, created) }
 
 // CloneFetchFailure is the error of the git fetch a clone runs.
 func CloneFetchFailure(err error) error { return cloneFetchFailure(err) }

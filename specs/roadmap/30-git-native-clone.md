@@ -32,8 +32,8 @@ Decisions where the plan was silent:
   of the table; every commit and path of that rule is listed (50 lines at most).
 - **Reading a push's author.** git's own `user.name` decides who the push is made
   as when `CLADE_ACTOR` is unset; a `user.name` that isn't an actor means
-  `ACTOR_REQUIRED` for a push before any check (reads never need one), even when
-  the commits themselves carry a good author.
+  `ACTOR_REQUIRED` for a push before any check (reads never need one). The
+  authors of the commits don't matter for this.
 - **`HEAD_MOVED` is a race.** git sees the listed head, and a head that isn't an
   ancestor is refused by git itself ("fetch first") before the helper hears
   of it, because the object is in the clone already. The helper's `HEAD_MOVED`
@@ -44,10 +44,12 @@ Decisions where the plan was silent:
 - **Pushing nothing new.** A push whose commit is already in the upstream's
   history, or equals the head, adds no commits and changes only the ref (or
   nothing).
-- **`pushed by`.** Found from the branch's reflog (the last 500 entries), only for
-  commits without a `Clade-Op` on the page of `log`; a commit that arrived by a
-  later merge of another branch, or whose reflog entry is gone, shows no pusher. A
-  branch created by a push has `created_by` in `branch list`, not a `push` entry.
+- **`pushed by`.** Found from the branch's reflog (every entry, with one `git
+  rev-list` however many there are), only for commits without a `Clade-Op` on the
+  page of `log`; a commit that arrived by a later merge of another branch, or
+  whose reflog entry is gone, shows no pusher. A branch created by a push has
+  no `push` entry for that push: its creation record names the actor and says
+  which commits the push brought (01 §6).
 - **Tests' hooks.** The kill tests are in-process (`Store.afterReceiveObjects` and
   `beforeReceiveRef`); no flag or variable of the binary can fail a push.
 - `fetch` is implemented and checked, but git rarely calls it: the objects are
@@ -107,7 +109,11 @@ clade clone <project> <dir> [-b <branch>]
 
 1. `<dir>` must not exist or be empty (`CLONE_TARGET_EXISTS`), and must not
    be inside the store root (`CLONE_TARGET_NOT_ALLOWED`): a clone inside a
-   project folder would be versioned as a nested repo.
+   project folder would be versioned as a nested repo. Steps 2 and later run
+   in a private folder `<dir>/.clade-tmp-<random>`, whose entries are moved up
+   into `<dir>` at the end, `.git` first, replacing nothing. A name taken by
+   then is `CLONE_TARGET_EXISTS`. A failure removes only what the clone made
+   (02, `clade clone`).
 2. `git init <dir>`, then write `<dir>/.git/objects/info/alternates`
    containing `<root>/.store/repo.git/objects`. **No objects are copied.**
    The clone reads the store's objects directly.
@@ -169,7 +175,7 @@ ref is applied on its own. There is no all-or-nothing `--atomic` push.
 |---|---|---|
 | `X:refs/heads/main` | Update main | Fast-forward only |
 | `X:refs/heads/<b>`, `<b>` exists | Update that branch | Fast-forward only |
-| `X:refs/heads/<b>`, new name | `branch create` at `X` | Name grammar as 01 §4 |
+| `X:refs/heads/<b>`, new name | `branch create` at `X` | Name grammar and clashes as 01 §4 |
 | `:refs/heads/<b>` | `branch delete` (soft, with tombstone) | Not `main` (`CANNOT_DELETE_MAIN`) |
 | anything to `upstream` | | `UPSTREAM_READ_ONLY` |
 | tags, notes, other refs | | `REF_NOT_ALLOWED` |
@@ -180,6 +186,8 @@ ref is applied on its own. There is no all-or-nothing `--atomic` push.
 - **Expected old value:** the head the helper listed. If the store moved
   since then, the push fails with `HEAD_MOVED` (retryable) and the hint
   `git pull`, then push again. Same guarantee as `--expected-head`.
+  A delete is held to it as well, under the branch lock: a branch that advanced
+  since the listing is not deleted (02 "Applying a push").
 
 ### 2. New commits are checked
 
@@ -189,10 +197,10 @@ ref is applied on its own. There is no all-or-nothing `--atomic` push.
 | Check | Error |
 |---|---|
 | Every parent is a new commit, or reachable from this project's refs, or (if not emancipated) from the upstream branch | `CROSS_PROJECT_HISTORY` |
-| Author name is a valid actor (`<kind>:<id>`, 01 §5) | `INVALID_AUTHOR` (hint: `git config user.name agent:<id>`) |
+| Author name is not empty; any name is accepted (01 §5) | `INVALID_AUTHOR` (hint: `git config user.name '<your name>'`) |
 | No `Clade-*` trailers in the message: only clade writes those | `TRAILER_NOT_ALLOWED` |
 | Message rules of 01 §4 (non-empty subject, size, no NUL) | `INVALID_ARGUMENT` |
-| Every path **added or changed** by the commit (vs its first parent; for merges, vs each parent) passes 01 §4 path rules, isn't matched by the store's ignore rules (01 §8 sources 2 and 3), isn't a symlink escaping the project (spec 41), a gitlink (`NESTED_REPOSITORY`), larger than `MaxFileBytes`; and the tree has at most `MaxFiles` files | `IGNORED_FILE_PUSHED`, `SYMLINK_NOT_ALLOWED`, `NESTED_REPOSITORY`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `INVALID_PATH` |
+| Every path **added or changed** by the commit (vs its first parent; for merges, vs each parent) passes 01 §4 path rules, isn't matched by the store's ignore rules (01 §8 sources 2 and 3), isn't a symlink escaping the project (spec 41), a gitlink (`NESTED_REPOSITORY`), larger than `MaxFileBytes` | `IGNORED_FILE_PUSHED`, `SYMLINK_NOT_ALLOWED`, `NESTED_REPOSITORY`, `FILE_TOO_LARGE`, `INVALID_PATH` |
 | A merge whose second parent is in the upstream's history leaves owned paths (spec 23) as in its first parent | `OWNED_PATH_CHANGED` |
 
 Every commit is checked, not just the last one: a secret committed and then
@@ -203,20 +211,21 @@ before pushing (for example
 older commits). Rewriting unpushed local history is the agent's business;
 the store only ever receives clean commits.
 
-### 3. Objects are copied, then the branch is updated
+### 3. The branch is checked, the objects are copied, the branch is updated
 
-1. Copy the new objects into the store: in the clone,
-   `git pack-objects --revs --stdout` with `X` and `^<every listed ref>`,
-   piped to `git unpack-objects` (under 100 objects) or
-   `git index-pack --stdin --fix-thin` (100 or more) in the store. Objects first
-   is always safe: unreferenced objects are protected for 2 weeks (04 §5).
-2. Take the project lock shared and the branch lock exclusive (04 §2).
-3. Check the expected old value again under the lock (`HEAD_MOVED`).
-4. The branch workspace must be clean against the old head
+1. Take the project lock shared and the branch lock exclusive (04 §2).
+2. Check the expected old value again under the lock (`HEAD_MOVED`).
+3. The branch workspace must be clean against the old head
    (`DIRTY_WORKSPACE`) with no merge in progress (`MERGE_IN_PROGRESS`).
    Someone may be using the `clade` CLI on the same branch; their unsaved
    work always wins.
-5. `IGNORED_FILES_IN_THE_WAY` check against the new tree (01 §8).
+4. `IGNORED_FILES_IN_THE_WAY` check against the new tree (01 §8).
+5. Copy the new objects into the store: in the clone,
+   `git pack-objects --revs --stdout` with `X` and `^<every listed ref>`,
+   piped to `git unpack-objects` (under 100 objects) or
+   `git index-pack --stdin --fix-thin` (100 or more) in the store. A refused
+   push copies nothing. A crash or an I/O error after the copy may leave
+   unreferenced objects, which are protected for 2 weeks (04 §5).
 6. Update the workspace from old to new tree (`read-tree -m -u`), then
    compare-and-swap (CAS) the ref, with reflog message
    `clade push <actor>`. On a CAS failure, put the workspace back. For a new
@@ -239,13 +248,13 @@ recovery: `restore --rev HEAD --discard`.
 
 | Code | Retry | When | Hint |
 |---|---|---|---|
-| `CLONE_TARGET_EXISTS` | | `<dir>` exists and isn't empty | "Choose a new folder." |
+| `CLONE_TARGET_EXISTS` | | `<dir>` exists and isn't empty, or a name the clone needs was taken in it during the clone | "Choose a new folder." |
 | `CLONE_TARGET_NOT_ALLOWED` | | `<dir>` is inside the store root | "Clone outside `<root>`, for example `~/work/<name>`." |
 | `NON_FAST_FORWARD` | | Push isn't a fast-forward | "Run `git pull`, then push again. clade never rewrites history." |
 | `UPSTREAM_READ_ONLY` | | Push to `upstream` | "`upstream` is the template and is read-only here. Change it in its own project." |
 | `REF_NOT_ALLOWED` | | Tag, note or other ref pushed | "Only branches can be pushed." |
 | `CROSS_PROJECT_HISTORY` | | A parent comes from outside this project and its upstream | "This commit builds on history from another project. Recreate the change on top of `origin/<branch>`." |
-| `INVALID_AUTHOR` | | Author isn't `<kind>:<id>` | "`git config user.name agent:<your-id>`, then `git commit --amend --reset-author`." |
+| `INVALID_AUTHOR` | | Author name is empty | "`git config user.name '<your name>'`, then `git commit --amend --reset-author`." |
 | `TRAILER_NOT_ALLOWED` | | A `Clade-*` trailer in a pushed message | "Remove the `Clade-…` lines from the commit message: `git commit --amend`." |
 | `IGNORED_FILE_PUSHED` | | A pushed commit adds a file the store ignores | Lists commits and paths, then the local fix commands. |
 
@@ -285,5 +294,7 @@ has no JSON); the store side is visible in `changes` and `log`.
 - Same merge changing an owned path: `OWNED_PATH_CHANGED`.
 - Dirty clade workspace on that branch: push refused, workspace untouched.
 - Kill during push after object copy, before CAS: ref unchanged; retry works.
+- Two clones into one folder: exactly one succeeds. A file put in the folder
+  during a clone survives, whether the clone fails or succeeds.
 - `git gc` in the clone and `clade maintain` in the store: the clone keeps
   working.

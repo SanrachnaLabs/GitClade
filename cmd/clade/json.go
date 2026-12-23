@@ -392,11 +392,12 @@ type restoreJSON struct {
 }
 
 type branchCreateJSON struct {
-	Schema    int    `json:"schema"`
-	Project   string `json:"project"`
-	Branch    string `json:"branch"`
-	Head      string `json:"head"`
-	Workspace string `json:"workspace"`
+	Schema    int      `json:"schema"`
+	Project   string   `json:"project"`
+	Branch    string   `json:"branch"`
+	Head      string   `json:"head"`
+	Workspace string   `json:"workspace"`
+	Notes     []string `json:"notes,omitempty"`
 }
 
 type branchDeleteJSON struct {
@@ -448,6 +449,8 @@ type maintainJSON struct {
 	// LineageRefreshed counts lineage cache files maintain wrote (spec 20).
 	LineageRefreshed int   `json:"lineage_refreshed"`
 	DurationMS       int64 `json:"duration_ms"`
+	// Notes name what couldn't be cleaned up.
+	Notes []string `json:"notes,omitempty"`
 }
 
 type exportJSON struct {

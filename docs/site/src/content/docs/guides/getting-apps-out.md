@@ -28,11 +28,12 @@ exported apps/sales-dash@main (7fd51b73d17142f6124d2fc670bec2568025d0f8) to /dep
 128 files, 1.4 MiB
 ```
 
-The summary names the commit in full, so a deploy can record it. Use a dedicated output directory because [export cleanup can remove unrelated siblings](/project/known-issues/#export-trash-and-clones).
+The summary names the commit in full, so a deploy can record it.
 
 - **Destination checks.** Directory exports require a new or empty target. Archive exports require a new target. An incompatible target gives `EXPORT_TARGET_EXISTS`.
 - **Outside the store root.** A path equal to the root or inside it is `INVALID_ARGUMENT`.
-- **Atomic.** A folder export appears all at once: it is written next to the target and renamed into place.
+- **Atomic.** A folder export appears all at once: it is written next to the target and renamed into place. An archive is linked into place the same way; on a file system without hard links (exFAT, some network shares) it is copied into a newly created file instead, so there a reader can see it grow, and a killed export can leave it partial.
+- **Leftovers.** A killed export can leave `<to>.clade-tmp-*` behind, next to the target. Clade never deletes it, and you can remove it yourself once no export to that path is running. A failed or cancelled export removes its own temporary.
 - Needs **no lock and no actor**, so it is safe while agents commit.
 - File modes are `0644` (`0755` when executable), folders `0755`, and every time is the commit's time, so the same commit gives the same bytes.
 - `--to -` writes the archive to stdout and the summary to stderr. It can not be combined with `--json`.
@@ -83,7 +84,9 @@ The new repo has the app's files at its root and **all of its history, including
 
 - **HTTPS:** set `CLADE_REMOTE_TOKEN`. It is sent as a header that never appears on a command line and is removed from git's messages.
 - **SSH:** load a key into ssh-agent. `SSH_AUTH_SOCK` and `GIT_SSH_COMMAND` are passed through. The remote's host key must already be known to ssh.
-- git runs with no credential helpers, no `~/.gitconfig`, no prompts and none of your environment.
+- git runs with no credential helpers, no `~/.gitconfig` and no prompts.
+
+**Proxies and private certificates.** git gets your `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (in either case), and `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `SSL_CERT_FILE` and `SSL_CERT_DIR`. A proxy password is removed from git's messages. Certificates are always checked: `GIT_SSL_NO_VERIFY` is not passed on. Nothing else of your environment reaches git.
 
 Failure modes:
 

@@ -27,9 +27,22 @@ clade --root /srv/clade init --pattern 'apps/*/' --pattern 'teams/*/apps/*/'
 ```text
 initialized store at /srv/clade
 patterns: apps/*/ templates/*/
+never saved by default: .env files, except .env.example (change in .store/ignore)
+everything else: up to each project's .gitignore
 ```
 
+`.store/ignore` starts with `.env`, `.env.*` and `!.env.example`. What else to leave out, such as `node_modules/` or `dist/`, goes in each project's `.gitignore`. See [what gets versioned](/concepts/store-and-projects/#what-gets-versioned).
+
 Patterns use gitignore folder syntax and **must end in `/`**, including exclusions such as `!apps/archive/`. Marker-file patterns are not supported in this version. With no `--pattern`, the default is `apps/*/`.
+
+`init` doesn't create `.store/config`. Add it to change the largest file the store accepts or how long trash is kept ([settings](/reference/storage-layout/#settings)):
+
+```text
+[limits]
+	maxFileSize = 100m
+[trash]
+	keepDays = 7
+```
 
 Errors: `STORE_EXISTS` (the root is not empty), `INVALID_PATTERN_FILE` (a pattern that does not end in `/`, such as a marker-file pattern), `GIT_UNSUPPORTED` (Git older than 2.45). Every other command fails with `STORE_NOT_FOUND`, `UNSUPPORTED_FORMAT` or `GIT_UNSUPPORTED` if it can not open the store.
 
@@ -96,8 +109,8 @@ Exit code **1** (`STORE_UNHEALTHY`, with the issues on stdout) if any issue is a
 
 | Severity | Kinds |
 |---|---|
-| error | `missing_workspace`, `nested_projects`, `stale_ref_lock`, `invalid_pattern_file`, `fsck` |
-| warning | `orphan_workspace`, `orphan_project_dir`, `stale_merge_state`, `corrupt_index`, `bad_snapshot` |
+| error | `missing_workspace`, `nested_projects`, `stale_ref_lock`, `invalid_pattern_file`, `fsck`, `bad_ref` |
+| warning | `orphan_workspace`, `orphan_project_dir`, `stale_merge_state`, `corrupt_index`, `bad_snapshot`, `unknown_file` |
 | info | `project_excluded`, `untracked_candidate` (at most 100 listed), `stale_lineage` |
 
 See [maintenance](/guides/maintenance/) for what each kind means and the fix.
@@ -105,7 +118,7 @@ See [maintenance](/guides/maintenance/) for what each kind means and the fix.
 
 ## `clade maintain`
 
-Repack the shared object store, compact refs and prune unreachable objects older than two weeks. Also removes expired trash, temporary entries, change-feed snapshots and rollout records, and refreshes lineage caches. Needs no actor and runs alongside readers and writers.
+Repack the shared object store, compact refs and prune unreachable objects older than two weeks. Also removes expired trash (older than [`trash.keepDays`](/reference/storage-layout/#settings), 7 days by default), temporary entries, change-feed snapshots and rollout records, and refreshes lineage caches. Needs no actor and runs alongside readers and writers.
 
 ```text
 clade maintain [--full]
@@ -132,6 +145,8 @@ rollouts removed: 0
 lineage refreshed: 1
 took: 200ms
 ```
+
+Expired trash and temporary entries are removed even when they hold read-only folders. What can't be removed stays, with a `note:` that says why; the rest of the run carries on and the exit code is 0.
 
 The default is an incremental geometric repack. `--full` recompresses all objects with a 250-object window and depth 50. Recent discarded workspace trees stay recoverable, and deleted project history stays reachable.
 
@@ -195,6 +210,7 @@ Serve the same push and fetch rules as the [`clade::` remote](/guides/plain-git/
 ```text
 clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
             [--max-body <size>] [--max-concurrent <n>]
+            [--request-timeout <duration>]
 clade serve token add <id> --actor <kind>:<id> --project <pattern>... [--read-only] [--expires <time>]
 clade serve token list
 clade serve token remove <id>
@@ -206,6 +222,11 @@ clade serve token remove <id>
 | `--tls-cert <file>`, `--tls-key <file>` | PEM certificate and key. They go together. TLS 1.2 or newer. |
 | `--max-body <size>` | Largest push body (`KiB`, `MiB`, `GiB` or bytes). Default 512 MiB. |
 | `--max-concurrent <n>` | Requests in flight. Default 32. The next one gets `SERVER_BUSY`. |
+| `--request-timeout <duration>` | Longest one request may take, the whole transfer included, such as `90m` or `2h`. Default 1 hour. A request that runs out of it is cut off, and its log line says so. |
+
+A push is answered before the automatic maintenance it may call for, which the server runs in the background, one at a time. `SIGTERM` lets running requests and maintenance finish for up to 30 seconds.
+
+A clone or push may name any number of branches. Only size is limited: `--max-body` for a push, and 64 MiB for a request's lists of commits and refs.
 
 Token commands:
 

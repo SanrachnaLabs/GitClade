@@ -80,6 +80,7 @@ func TestHardenedEnvironment(t *testing.T) {
 		"core.fsmonitor": "false", "core.autocrlf": "false", "core.safecrlf": "false", "core.quotePath": "false",
 		"core.excludesFile": filepath.Join(executor.config.Root, ".store", "ignore"),
 		"gc.auto":           "0", "maintenance.auto": "false", "advice.detachedHead": "false",
+		"pack.windowMemory": "100m",
 	} {
 		if got := mustRun(t, executor, "config", "--get", key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -334,10 +335,13 @@ func TestGitRetainsLocksUntilChildExits(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("git did not start reading")
 	}
-	// Closing the parent's descriptor models SIGKILL: the live git child
-	// must retain the flock so another writer cannot remove its index.lock.
-	if err := group.Release(); err != nil {
-		t.Fatal(err)
+	// Closing the parent's descriptors models SIGKILL, which runs no Release:
+	// the live git child must retain the flock so another writer cannot remove
+	// its index.lock.
+	for _, file := range lock.InheritedFiles(ctx) {
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	held, err := lock.Acquire(context.Background(), path, lock.Exclusive, 0)
 	if held != nil {

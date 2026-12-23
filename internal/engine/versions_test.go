@@ -23,6 +23,7 @@ func TestStatusTreeSummary(t *testing.T) {
 	ctx := context.Background()
 	p := createProject(t, s, "apps/status", map[string]string{
 		"modified": "keep\nold\n", "deleted": "one\ntwo\n", "binary": "\x00old", "executable": "echo ok\n", "old name": "renamed\n",
+		".gitignore": "node_modules/\n",
 	})
 	// Status needs no actor and changes neither the ref nor workspace content.
 	opts := Options{LockTimeout: time.Second}
@@ -92,7 +93,7 @@ func TestStatusTreeSummary(t *testing.T) {
 
 func TestStagingDoesNotWalkIgnoredDependencies(t *testing.T) {
 	s := projectStore(t)
-	p := createProject(t, s, "apps/large-deps", map[string]string{"source": "initial\n"})
+	p := createProject(t, s, "apps/large-deps", map[string]string{"source": "initial\n", ".gitignore": "node_modules/\n"})
 	deps := filepath.Join(p.Workspace, "node_modules/dependency")
 	if err := os.MkdirAll(deps, 0755); err != nil {
 		t.Fatal(err)
@@ -119,13 +120,13 @@ func TestStagingDoesNotWalkIgnoredDependencies(t *testing.T) {
 	if walks != 0 {
 		t.Fatalf("normal staging walked ignored dependencies %d times", walks)
 	}
-	// A corrupt index still exercises diagnostic checking and then recovery.
+	// A corrupt index is rebuilt before git add runs, so it needs no walk.
 	putFile(t, s.IndexPath(p.Project), "corrupt")
 	if _, err := s.Status(context.Background(), projectOptions(), p.Project); err != nil {
 		t.Fatal(err)
 	}
-	if walks != 1 {
-		t.Fatalf("failed add diagnostic walks = %d, want 1", walks)
+	if walks != 0 {
+		t.Fatalf("corrupt index recovery walked the workspace %d times", walks)
 	}
 }
 
@@ -290,7 +291,7 @@ func TestVersionErrorsAndLocks(t *testing.T) {
 }
 
 func TestVersionWorkspaceBoundaries(t *testing.T) {
-	for _, kind := range []string{"file", "workspace symlink", "ancestor symlink", "content symlink", "newline", "large", "count"} {
+	for _, kind := range []string{"file", "workspace symlink", "ancestor symlink", "content symlink", "newline", "large"} {
 		t.Run(kind, func(t *testing.T) {
 			s := projectStore(t)
 			p := createProject(t, s, "apps/bounds", map[string]string{"data": "before\n"})
@@ -319,11 +320,8 @@ func TestVersionWorkspaceBoundaries(t *testing.T) {
 				putFile(t, filepath.Join(p.Workspace, "bad\nname"), "data")
 			case "large":
 				code = clierr.FileTooLarge
-				s.stagingLimits = &stageLimits{files: MaxFiles, bytes: 2}
-			case "count":
-				code = clierr.TooManyFiles
-				s.stagingLimits = &stageLimits{files: 1, bytes: MaxFileBytes}
-				putFile(t, filepath.Join(p.Workspace, "extra"), "data")
+				s.stagingLimits = &stageLimits{bytes: 2}
+				putFile(t, filepath.Join(p.Workspace, "large"), "new content")
 			}
 			_, err := s.Status(context.Background(), projectOptions(), p.Project)
 			wantCode(t, err, code)

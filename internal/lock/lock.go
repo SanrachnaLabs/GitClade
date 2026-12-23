@@ -108,9 +108,18 @@ func timeoutError(path string, started time.Time, timeout time.Duration) error {
 	}
 }
 
-// Release closes the descriptor; the kernel releases the lock. It is idempotent.
+// Release gives the lock up and closes the descriptor. It is idempotent.
+//
+// Closing alone isn't enough: a flock lasts until every copy of the descriptor
+// is closed, and a process that another goroutine is starting has one until
+// its exec, so the lock could look held for a moment after its release. The
+// copies that git children inherit on purpose matter only when clade is killed
+// and never gets here.
 func (l *Lock) Release() error {
-	l.once.Do(func() { l.err = l.file.Close() })
+	l.once.Do(func() {
+		_ = syscall.Flock(int(l.file.Fd()), syscall.LOCK_UN)
+		l.err = l.file.Close()
+	})
 	return l.err
 }
 
@@ -119,14 +128,25 @@ type Request struct {
 	Mode Mode
 }
 
-type Group struct{ locks []*Lock }
+type Group struct {
+	locks []*Lock
+	marks []func(context.Context) context.Context
+}
+
+// Mark adds to what Context returns: whatever the work done under these locks
+// is bound by travels with them.
+func (g *Group) Mark(mark func(context.Context) context.Context) { g.marks = append(g.marks, mark) }
 
 type contextKey struct{}
 
 // Context keeps the acquired descriptors available to subprocesses doing work
 // under these locks. A killed parent must not unlock a still-running git child.
 func (g *Group) Context(ctx context.Context) context.Context {
-	return context.WithValue(ctx, contextKey{}, g)
+	ctx = context.WithValue(ctx, contextKey{}, g)
+	for _, mark := range g.marks {
+		ctx = mark(ctx)
+	}
+	return ctx
 }
 
 // InheritedFiles returns the descriptors a child must inherit to retain flock

@@ -76,7 +76,11 @@ Output:
 ```text
 initialized store at /srv/clade
 patterns: apps/*/
+never saved by default: .env files, except .env.example (change in .store/ignore)
+everything else: up to each project's .gitignore
 ```
+
+`init` doesn't create `.store/config` (01 §1 "Settings"); its help shows one.
 
 Every other command opens the store first, and fails with `STORE_NOT_FOUND`,
 `UNSUPPORTED_FORMAT` or `GIT_UNSUPPORTED` if it can't.
@@ -105,7 +109,7 @@ trash:              4 entries, 96.0 MiB
   disk usage.
 - `workspaces` sums the tracked files at every branch head (`ls-tree -r -l`,
   each distinct head once, at most 8 git processes at a time). It is what the
-  workspaces hold without ignored files such as `node_modules`.
+  workspaces hold without ignored files such as `.env`.
 - `trash` is the entries in `.store/trash` and the bytes of their files.
 - A `note:` suggests `clade maintain` above 6700 loose objects (the automatic
   maintenance threshold), and `clade maintain --full` above 50 packs (which
@@ -135,6 +139,17 @@ never repairs them, and it takes no lock. A write running at the same time
 can look like a problem for a moment (a workspace renamed just before its ref
 transaction), so a finding about a ref, a workspace or a merge state is
 checked a second time against freshly read refs before it is reported.
+
+A file under `.store/merges/` or `.store/branch-created/` that isn't
+`<project>/_b/<branch>@.json` is an `unknown_file` warning: clade doesn't read
+it, and it may hold a merge or a branch record.
+
+Every listing leaves out a ref under `refs/heads/projects/` or
+`refs/clade/deleted/` whose name clade can't read (only plain git can make one),
+so that one bad name breaks nothing else. Each is a `bad_ref` error, whose
+detail gives the reason, the commit it points at and the `git update-ref`
+commands that rename or remove it. Two branches of a project that differ only
+in capitals are a `bad_ref` too.
 
 This version supports folder patterns only (01 §2), so the marker kinds
 (`blocked_candidate`, `marker_missing`, `inner_marker`, and candidates
@@ -169,8 +184,21 @@ summary and shown as one `… and <n> more not listed` line.
   `git pack-refs --all` and `git prune --expire=2.weeks.ago`.
 - `--full`: `git repack -a -d -f --window=250 --depth=50`, then prune the same
   way.
-- Removes trash entries older than 7 days and `.store/tmp/` entries older
-  than 24 hours.
+- Removes trash entries older than `trash.keepDays` days (01 §1 "Settings";
+  default 7, and with 0 every entry) and `.store/tmp/` entries older than 24
+  hours, judged by the newest time inside. A trash entry that a command is
+  filling or emptying stays: a delete, an undelete, and a command that set a
+  leftover folder aside each hold a lock on their entry until they end. With
+  an `INVALID_CONFIG` file the run fails before it repacks or removes anything. An entry that fails to go
+  for lack of permission (Go's module cache makes its folders read-only) gets
+  owner read, write and search permission on its folders, and one more try.
+  Links are never followed. If part of an entry can't be read, the same is
+  done to look at it, but only when everything in sight is old. If it then
+  turns out to hold something recent, the old permissions go back.
+- What still can't be inspected or removed, among these and the snapshots and
+  rollout records below, stays. A note names it and says why, the rest of the
+  run carries on, and the exit code is 0. The counts cover only what was
+  removed. The automatic run adds only the number of notes to its own note.
 - Removes change-feed snapshots (`.store/changes/*.snap`, see `clade
   changes`) that were last written or used more than 7 days ago, then the
   least recently used ones until the folder is under 256 MiB. A snapshot that
@@ -189,7 +217,8 @@ summary and shown as one `… and <n> more not listed` line.
 
 Output: `stats`-style before and after figures, trash entries, temporary
 entries, snapshots and rollout records removed, lineage caches written, and
-the time taken:
+the time taken. Notes follow as `note:` lines on stderr, and `--json` has them
+in `notes`, left out when there are none:
 
 ```text
 maintained store (default)
@@ -342,6 +371,7 @@ about 52 ms per poll.
 ```text
 clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
             [--max-body <size>] [--max-concurrent <n>]
+            [--request-timeout <duration>]
 clade serve token add <id> --actor <kind>:<id> --project <pattern>... [--read-only] [--expires <time>]
 clade serve token list
 clade serve token remove <id>
@@ -358,8 +388,10 @@ same `git-remote-clade` helper, reached through `clade clone clade+https://…`
 server holds no state beyond open connections and a short cache of what a token
 may see; every operation is the engine code of the CLI, under the same locks
 (04 §2). `SIGTERM` (or Ctrl-C) stops accepting connections, lets running
-requests finish for at most 30 s, then closes what is left and exits 0 (a
-running push that is cut off leaves only unreferenced objects, 04 §6).
+requests and maintenance finish for at most 30 s, then closes and cancels what
+is left and exits 0. A push that has already started to change a branch finishes
+that branch first; one that is cut off earlier leaves only unreferenced objects
+(04 §6).
 
 - **TLS is required** unless `--listen` is a loopback address (`127.0.0.0/8`,
   `::1` or `localhost`; an empty host, `0.0.0.0` and `::` are not). Without it, serve
@@ -373,8 +405,17 @@ running push that is cut off leaves only unreferenced objects, 04 §6).
   read), `shutting_down`, `stopped` and, if the grace period ran out, `shutdown_forced`.
 - **Limits.** `--max-body` (default 512 MiB; `KiB`, `MiB`, `GiB` or bytes) bounds a push body,
   counted while it is read, so a body that lies about its length is cut off at the
-  limit. `--max-concurrent` (default 32) bounds requests in flight; the one over the
-  limit gets `SERVER_BUSY` (HTTP 503, `Retry-After`). A request may take 10 minutes.
+  limit. A fetch or a push may name any number of commits and refs: there is no count
+  limit, only a size one (64 MiB for a fetch's lists and for a push's list of refs).
+  `--max-concurrent` (default 32) bounds requests in flight; the one over the
+  limit gets `SERVER_BUSY` (HTTP 503, `Retry-After`). `--request-timeout` (default
+  1 h, a duration such as `90m`; zero or less is a usage error) bounds one request,
+  its whole transfer included. A request that runs out of it is answered
+  `INTERRUPTED` if nothing was sent yet, and otherwise cut off; either way its log
+  line has a `cause` that names `--request-timeout`. A push can have moved some of
+  its refs by then. If a ref has moved or was refused, the push is answered ref by
+  ref instead: the refs that were decided keep their result, and the others are
+  `INTERRUPTED` and unchanged. Automatic maintenance follows as after any push.
   Fetch and push of one project serialize only where the CLI does (branch locks);
   different projects run in parallel.
 
@@ -397,9 +438,12 @@ running push that is cut off leaves only unreferenced objects, 04 §6).
   inode; a file modified within the last 2 s is read on every request, so a rewrite
   within the clock's granularity is not missed). Removing a token takes effect on the next request; a request that has already
   passed authentication finishes.
+- `clade serve` doesn't start with an `INVALID_CONFIG` file (01 §1
+  "Settings"). An edit while it runs takes effect at the next push; one that
+  breaks the file refuses pushes with `INVALID_CONFIG` (HTTP 500).
 - **The actor comes from the token,** never from the client. The reflog (`clade push
-  <actor>`) and `changes` record the token's actor as the pusher. Pushed commits must still
-  have a valid actor as author (check `INVALID_AUTHOR`), which need not be the token's.
+  <actor>`) and `changes` record the token's actor as the pusher. The authors of pushed
+  commits may be anyone (check `INVALID_AUTHOR` refuses only an empty name).
 - `projects` are patterns of gitignore syntax (01 §2), evaluated like the pattern file,
   against the project's ID. **Scope is applied first, before anything of the store is
   read.** A project the token doesn't select doesn't exist for it: `PROJECT_NOT_FOUND`
@@ -459,31 +503,42 @@ project's own refs or upstream, with no delta against anything it leaves out). T
    object in walk order is named, by the name the client itself wrote, with no path and
    no count, and nothing below it (a foreign tree's contents) is read or shown. A ref's
    tip or `old` that is not a full object name is `INVALID_ARGUMENT`.
+   With several refs, one walk over all their tips answers for the refs that
+   need nothing from outside the pack; a ref that does is found and refused on
+   its own.
 3. Only then runs every check of "Applying a push" above for that ref, unchanged
-   (the same code, with the same errors in the same order), and installs the ref's
-   objects into the store with the same loose-or-pack rule (`transfer.unpackLimit`).
-   The quarantine is an overlay on the store while this runs, so a refused ref has
-   written nothing: of a push of several refs, only the accepted refs' objects reach
-   the store.
-4. Applies the ref (steps 2–6 of "Objects are copied, then the branch is updated"),
-   with the token's actor.
+   (the same code, with the same errors in the same order), with the quarantine as
+   an overlay on the store.
+4. Applies the ref (the steps of "The branch is checked, then the objects are
+   copied, then it is updated"), with the token's actor. The ref's objects reach
+   the store in step 5, after its last check, with the same loose-or-pack rule
+   (`transfer.unpackLimit`). So a refused ref has written nothing: of a push of
+   several refs, only the accepted refs' objects reach the store.
 
 The quarantine folder is removed in every case, even after a panic; a kill leaves a
 folder in `.store/tmp` that `maintain` removes once it is a day old. A refused push
-leaves **no** object in the store. A body over `--max-body` is `PAYLOAD_TOO_LARGE`
+leaves **no** object in the store (a crash or an I/O error may). A body over `--max-body` is `PAYLOAD_TOO_LARGE`
 (413), cut while reading. A malformed header, URL or JSON is `INVALID_ARGUMENT`;
 ref names are validated exactly as for a local push (`REF_NOT_ALLOWED`,
 `INVALID_BRANCH_NAME`). The project's pushes with `old` that no longer matches are
-`HEAD_MOVED`. `.store/serve/` and the token file are not reachable through any
+`HEAD_MOVED`, deletes included; a delete with no `old` for a branch that exists is
+`HEAD_MOVED` too, since it means the client saw no such branch. `.store/serve/` and
+the token file are not reachable through any
 request: the only paths served are the three above, and a project ID that is not a valid
 project path (01 §4) is `INVALID_ARGUMENT` before it touches the disk.
 
 The result per ref is `{ref, ok, outcome, commits, error}` with outcome `updated`, `created`,
 `deleted` or `up-to-date`, and the error object as above. After a push that moved a
-ref the server runs the automatic maintenance of every write command.
+ref the server runs the automatic maintenance of every write command, once the
+push is answered and in the background: it holds no request slot and isn't held
+to `--request-timeout`. A server runs one at a time; pushes that land during a
+run lead to at most one more check after it. Its note, or its failure, is a
+`maintenance` event in the log and never changes a push's result.
 
 **The client.** `clade clone clade+https://host:port/<project> <dir> [-b <branch>]`
-(`clade+http://` is accepted only for a loopback host). It needs no store, no `--root`
+(`clade+http://` is accepted only for a loopback host). `clade::https://…` and
+`clade::http://…`, which `git remote -v` shows in a clone, are the same address,
+under the same rules. It needs no store, no `--root`
 and no `--actor`. It asks the server for the refs, `git init`s `<dir>`, and sets:
 
 ```text
@@ -506,6 +561,13 @@ roots, so a private CA is exact). There is no option to skip verification. Redir
 `clade+https` URLs have an `https` clone URL, and a plain `http` URL
 to a non-loopback host is `INVALID_ARGUMENT` before a request is made. A
 `SERVER_BUSY` answer is retried up to 4 times, with a growing pause.
+
+The client reads at most 64 MiB of a JSON answer (a list or a push), so that no
+server can fill its memory; a larger one is `PAYLOAD_TOO_LARGE`, with its size.
+A list entry is under 300 bytes, so more than 200,000 branches fit; a push's
+results can be larger when thousands of refs are refused with long details, and
+the error then says that the push may have been applied. A pack is a stream and
+has no such limit.
 
 ---
 
@@ -679,7 +741,7 @@ until an operator removes it. The default message is "Delete project".
    work and merges in progress are captured, so nothing is lost.
 4. Move every workspace into
    `.store/trash/<project-with-slashes-as-%2F>-<unixNano>/<branch>` with
-   `rename(2)`.
+   `rename(2)`. Trash names longer than 255 bytes are shortened (01 §1).
 5. In one ref transaction (`update-ref --stdin`): for each branch, create its
    deleted ref and delete its head ref, checked against the old head. If the
    transaction fails, rename the workspaces back and fail.
@@ -687,10 +749,19 @@ until an operator removes it. The default message is "Delete project".
    container as `.merges/` and `.branch-created/` (branch names can't start
    with a dot, so these never clash with a workspace), and remove the index
    caches.
+7. A folder still under `.store/branches/<project>/_b/` with files in it has no
+   branch clade can read. It moves into the container as `.branches/`, and a
+   note gives its path; `undelete` doesn't bring it back.
+
+A branch ref whose name clade can't read is not deleted: it stays, and a note
+names it (`verify` reports it). If two branches differ only in capitals, which
+only plain git can do, `delete` fails with `BRANCH_NAME_CONFLICT` and changes
+nothing.
 
 Afterwards the path is free to reuse. `clade deleted` lists deleted projects
 and `clade undelete` brings one back. `clade maintain` removes trash older
-than 7 days; after that, undelete rebuilds workspaces from the tombstones.
+than `trash.keepDays` days (default 7); after that, undelete rebuilds
+workspaces from the tombstones.
 
 Output:
 
@@ -737,7 +808,9 @@ Brings back one deletion of `<project>`, under its own ID or under `--as`.
    concurrent `delete` or `undelete` from changing the deleted refs.
 3. Check the target like `fork` does: eligible under `.cladeprojects`, not
    nested, not an existing project (`PROJECT_EXISTS`), and no folder at the
-   main workspace path (`WORKSPACE_EXISTS`). The hint suggests `--as`.
+   main workspace path (`WORKSPACE_EXISTS`). The hint suggests `--as`. A
+   branch ref left under the target (only plain git can leave one) that
+   clashes with a branch to restore is `BRANCH_NAME_CONFLICT` (01 §4).
 4. For each branch: the head is the tombstone's parent, and the tombstone's
    tree is the workspace at the time of the delete. If
    `.store/trash/<project>-<stamp>/<branch>` exists, it is the workspace
@@ -745,8 +818,9 @@ Brings back one deletion of `<project>`, under its own ID or under `--as`.
    was already missing at delete time), the tombstone's tree is checked out
    into `tmp/` with a fresh index.
 5. Move each workspace into place, and move its kept merge state and branch
-   creation record back. Leftover index caches are dropped, so staging
-   rebuilds them.
+   creation record back. A leftover folder where a branch workspace goes is
+   moved to trash and noted, as in `branch create`. Leftover index caches are
+   dropped, so staging rebuilds them.
 6. In one ref transaction: for each branch, create its head at the old head
    and delete its deleted ref, checked against the tombstone. If the
    transaction fails, every move is undone and the deleted refs are
@@ -798,15 +872,21 @@ internals are never included, and uncommitted changes are never exported.
   created. Files are written to a sibling temporary folder
   (`<to>.clade-tmp-<random>`) and renamed into place, so a reader never sees
   half an export. On failure the temporary folder is removed. A killed
-  export can leave it behind (it is outside the store, so `maintain` can't
-  see it); the next export to the same `--to` removes ones older than 24
-  hours.
+  export can leave `<to>.clade-tmp-*` behind (it is outside the store, so
+  `maintain` can't see it). Clade never deletes it, and you can remove it
+  yourself: a name alone can't tell a leftover from your own file.
 - `--format tar` / `tgz`: `--to <file>` must not exist
   (`EXPORT_TARGET_EXISTS`); the file is written to a sibling temporary file
-  and linked into place, so an existing file is never overwritten. `--to -`
-  writes the archive to stdout, and then the archive is the only thing on
-  stdout and the summary goes to stderr. `--json` with `--to -` is
-  `INVALID_ARGUMENT`, as is `--format dir` with `--to -`.
+  (`<to>.clade-tmp-<random>`) and linked into place, so an existing file is
+  never overwritten. Where the file system can't link it (exFAT, some network
+  shares), `<file>` is created only if it doesn't exist and the archive is
+  copied into it. Only then can a reader see a file that is still growing, and
+  a killed export leave a partial `<file>`. A failed or cancelled export
+  removes what it created; a killed one can leave the temporary file behind, as
+  above. `--to -` writes the archive to stdout, and
+  then the archive is the only thing on stdout and the summary goes to
+  stderr. `--json` with `--to -` is `INVALID_ARGUMENT`, as is `--format dir`
+  with `--to -`.
 - Content is read with `ls-tree -r -z` and one `cat-file --batch` process,
   and the archive is written by clade itself (Go `archive/tar`). `git
   archive` is **not** used, because it applies in-tree `.gitattributes`
@@ -848,7 +928,18 @@ boundary: anyone with file access to the store can read all of it.
   and must not be the store root or inside it (`CLONE_TARGET_NOT_ALLOWED`; a
   clone inside a project folder would be versioned as a nested repository).
   Real paths are compared, as for `export`, and this is checked before
-  anything is created. A failed clone removes what it made.
+  anything is created.
+- **A clone never deletes or overwrites a file it didn't make.** It is built in
+  a private folder, `<dir>/.clade-tmp-<random>`, and then moved up into
+  `<dir>`, `.git` first, replacing nothing. If a name is taken by then (another
+  clone finished first, or someone put a file there), the clone takes back what
+  it moved and fails with `CLONE_TARGET_EXISTS`, so of two clones into one
+  `<dir>` at most one succeeds. A file with any other name put there meanwhile
+  stays beside the clone, untracked. A failed or cancelled clone removes its
+  private folder, and `<dir>` itself if it made it and it is empty; everything
+  else stays. A killed clone can leave `.clade-tmp-*` in `<dir>` (and, if it
+  was killed while moving, part of the clone). A new clone there is
+  `CLONE_TARGET_EXISTS` until you delete what was left.
 - `git init`, then `<dir>/.git/objects/info/alternates` is written with
   `<root>/.store/repo.git/objects`. **No objects are copied**: the clone reads
   the store's objects directly, so it is instant for any size and holds no
@@ -870,8 +961,8 @@ boundary: anyone with file access to the store can read all of it.
   read-only. It is absent for a project that is not a fork, one that is
   emancipated, and one whose parent branch no longer exists (a `note:` says so).
   `user.name`/`user.email` come from `--actor`/`CLADE_ACTOR` so the agent's own
-  commits carry a valid author; with no actor they are left unset, and a note
-  says to set `git config user.name agent:<id>` before committing.
+  commits carry it as their author; with no actor they are left unset, and a
+  note says that a push will need `CLADE_ACTOR`.
 - Then `git fetch origin` (and `upstream`) runs through the helper, and
   `-b` (default `main`) is checked out with tracking set to `origin/<branch>`.
   A missing branch is `BRANCH_NOT_FOUND`, a missing project `PROJECT_NOT_FOUND`.
@@ -883,9 +974,15 @@ boundary: anyone with file access to the store can read all of it.
 - With a `clade+https://` (or loopback `clade+http://`) address instead of a
   project, the clone is made through a server (`clade serve`) and has no
   store: see "The client" under `clade serve`. Everything above about
-  `<dir>`, `-b` and the failed-clone cleanup holds; there are no alternates and no
-  `clade.root`, and `PROJECT_NOT_FOUND` is also what a project the token can't
-  see gets.
+  `<dir>` and `-b` holds, including what a failed clone removes; there are no
+  alternates and no `clade.root`, and `PROJECT_NOT_FOUND` is also what a project the token can't
+  see gets. `clade::https://…` is the same address.
+- A bare `https://` or `http://` URL is `INVALID_ARGUMENT`, before any store is
+  looked for: a hint has the `clade clone clade+https://…` command to run
+  (`clade+http://` only for a loopback host), and another says that a plain git
+  repository is cloned with `git clone`. A user name, password or query of the
+  URL is not shown; where it isn't clear which part is secret, or the URL names
+  no project, the hint has `<host>:<port>/<project>` instead.
 
 Output:
 
@@ -934,10 +1031,17 @@ for loopback) makes the helper a client of `clade serve` instead of a reader of 
 store: `list` is `GET refs` (the upstream remote asks with `?upstream=1`, through
 the clone's own project), `fetch` is `POST fetch` with the commits the clone already
 has as haves, and its pack is completed and kept in the clone (`index-pack
---fix-thin`), and `push` sends a non-thin pack and the ref updates. The checks and
+--fix-thin`), and `push` sends a non-thin pack and the ref updates. The haves are
+the heads of the clone's branches and remote-tracking branches, at most 10,000
+(the server reads no more): first what the wanted branches were at this remote's
+last fetch, then its other tracking branches, then the rest, each newest first.
+Against 10,000 branches that many add under half a second to a fetch; 100,000
+would add six. The checks and
 errors are those of the server (`clade serve`, "Push"), shown as for a local clone.
 `UPSTREAM_READ_ONLY` and `READ_ONLY_TOKEN` are also refused by the helper before
 anything is sent. The token comes from `CLADE_TOKEN`, the actor of a push from the token.
+Ctrl-C during a push is 04 §6: before the request is sent nothing changes; after
+that the helper waits up to 10 s for the answer to say which refs moved.
 
 The actor of a push is `CLADE_ACTOR`, else the clone's `user.name` if it is a
 valid actor; with neither, a push fails with `ACTOR_REQUIRED` (reading never
@@ -970,6 +1074,13 @@ mistaken for `clade push` (spec 11), which sends a project the other way.
   too. Normally git itself refuses a push over a newer head first (the new head
   is in the clone's objects, so it is not a descendant), so `HEAD_MOVED` is
   what a race inside one push looks like.
+- **Deletes name it too.** A delete (also with `--force`, and in a dry run) is
+  `HEAD_MOVED` unless the branch is still at the head `list` showed; this is
+  checked under the branch lock, and nothing changes. git lists again on every
+  push, so the next delete sees the new head. A delete with no old value means
+  the client saw no such branch, so a branch that exists is `HEAD_MOVED`,
+  through a server and from a local clone alike. A local helper asked to push
+  before `list` takes its listing first.
 
 **New commits are checked, all of them.** "New commits" are those in
 `rev-list X --not <the heads of all this project's branches> <the upstream
@@ -980,10 +1091,10 @@ push), in this order, and the first rule that fails is the error:
 | Check | Error |
 |---|---|
 | A new commit that the store already has under another project's refs (or tombstones) is not allowed: nothing may build on another project's history. A new commit that is orphaned in the store (left by an earlier failed push of this project) is fine. | `CROSS_PROJECT_HISTORY` |
-| Author name is a valid actor (`<kind>:<id>`, 01 §5) | `INVALID_AUTHOR` |
+| Author name is not empty. Any name is accepted (01 §5) | `INVALID_AUTHOR` |
 | No line of the message looks like a `Clade-*` trailer (01 §5): only clade writes those | `TRAILER_NOT_ALLOWED` |
 | Message rules of 01 §4 (non-empty subject, size, no NUL, UTF-8) | `INVALID_ARGUMENT` |
-| Every path **added or changed** by the commit (against its first parent; for a merge, against each parent) passes the path rules of 01 §4 (`INVALID_PATH`); isn't matched by the store's ignore rules (01 §8, `.store/ignore` and `info/exclude`; the project's own `.gitignore` is not consulted) (`IGNORED_FILE_PUSHED`); isn't a symlink (`SYMLINK_NOT_ALLOWED`) or gitlink (`NESTED_REPOSITORY`); is at most `MaxFileBytes` (`FILE_TOO_LARGE`); and the commit's tree has at most `MaxFiles` files (`TOO_MANY_FILES`) | as listed |
+| Every path **added or changed** by the commit (against its first parent; for a merge, against each parent) passes the path rules of 01 §4 (`INVALID_PATH`); isn't matched by the store's ignore rules (01 §8, `.store/ignore` and `info/exclude`; the project's own `.gitignore` is not consulted) (`IGNORED_FILE_PUSHED`); isn't a symlink (`SYMLINK_NOT_ALLOWED`) or gitlink (`NESTED_REPOSITORY`); is at most `limits.maxFileSize` (`FILE_TOO_LARGE`) | as listed |
 | A merge may not have the upstream as its base: following first parents from the merge through the commits of this push, the first commit the store already has must not be in the upstream's history unless it is also in this project's own history. `git checkout -b x upstream/main && git merge main` is refused; `git merge upstream/main` on the project's own branch is the right direction. A plain commit or branch on top of an upstream commit is not a merge and is allowed. | `CROSS_PROJECT_HISTORY` ("merges the project into … of the upstream") |
 | A merge with a later parent in the upstream's history (the project follows it) leaves every owned path (`.clade-own`, spec 23) as in its first parent | `OWNED_PATH_CHANGED` (`INVALID_OWN_FILE` when the file in the first parent doesn't parse) |
 
@@ -995,26 +1106,45 @@ or `git reset --soft origin/<branch> && git rm --cached --ignore-unmatch -- <pat
 && git commit`, or an interactive rebase. For `OWNED_PATH_CHANGED` it is
 `git checkout HEAD^1 -- <paths> && git commit --amend --no-edit`. Rewriting
 unpushed local history is the agent's business; the store only receives clean
-commits. A push brings at most 50 000 new commits.
+commits. There is no limit on the number of new commits or files.
 
-**Objects are copied, then the branch is updated.**
+**A push of several refs.** Each ref is applied on its own, in order, with its
+own answer. What the refs have in common is read once: the new commits of all of
+them, the checks of each commit and, through a server, the walk that finds an
+object the pack lacks. So one more ref costs the same few git processes however
+many refs the push has. What was read once serves only the checks before a
+ref's locks. Under them the project's branches are listed again, names and
+heads, and that decides whether the branch exists, whether its name clashes and
+where it starts. A commit that an earlier ref of the push brought in is not new
+for a later one. When another command deletes or rewinds a branch while the
+push runs, and its history is no longer reachable from the others, the next
+ref reads and checks its commits again.
 
-1. In the clone `git pack-objects --revs --stdout --thin` with `X` and `^<every
-   head and the upstream head>`. The pack's header says how many objects it has,
+**The branch is checked, then the objects are copied, then it is updated.**
+
+1. Project lock shared and branch lock exclusive (04 §2); for a new branch,
+   the locks of `branch create`. They are held to the end.
+2. The expected old value is checked again (`HEAD_MOVED`); for a new branch,
+   that the name is still free (`HEAD_MOVED` when the branch now exists,
+   `BRANCH_NAME_CONFLICT`).
+3. The branch workspace must be there (`WORKSPACE_MISSING`) and clean against
+   the old head (`DIRTY_WORKSPACE`) with no merge in progress
+   (`MERGE_IN_PROGRESS`): someone's unsaved work in the clade CLI always wins,
+   and is never touched.
+4. `IGNORED_FILES_IN_THE_WAY` against the new tree (01 §8), read through the
+   clone or the quarantine: the store doesn't have it yet.
+5. In the clone `git pack-objects --revs --stdout --thin` with `X` and `^<each
+   parent of a new commit that is not new itself>`, which gives the same commits
+   as excluding every head. The pack's header says how many objects it has,
    and that decides, as in git's own `receive-pack` (`transfer.unpackLimit`, 100):
    **fewer than 100 objects** are written as loose objects by `git unpack-objects
    --strict` in the store, so many small pushes add no packs; **100 or more** are
    piped into `git index-pack --stdin --fix-thin --strict` and kept as one new
    pack. Both complete a thin pack from the store's own objects. Then a check
-   that `X` is complete in the store. Objects first is always safe: unreferenced
-   objects are protected for 2 weeks (04 §5).
-2. Project lock shared and branch lock exclusive (04 §2); for a new branch,
-   the locks of `branch create`.
-3. The expected old value is checked again (`HEAD_MOVED`).
-4. The branch workspace must be clean against the old head (`DIRTY_WORKSPACE`)
-   with no merge in progress (`MERGE_IN_PROGRESS`): someone's unsaved work in
-   the clade CLI always wins, and is never touched.
-5. `IGNORED_FILES_IN_THE_WAY` against the new tree (01 §8).
+   that `X` is complete in the store. Every check that can refuse the push is
+   before this, so **a refused push leaves no object in the store**. A crash or
+   an I/O error after this step may leave unreferenced objects, which are
+   protected for 2 weeks (04 §5).
 6. The workspace goes from old to new tree (`read-tree -m -u`), then the ref
    is compare-and-swapped, with reflog message `clade push <actor>`. If the swap
    fails the workspace is put back. A new branch is created exactly as `branch
@@ -1022,8 +1152,8 @@ commits. A push brings at most 50 000 new commits.
    as `branch delete`.
 
 This is the order of a fast-forward `merge` (04 §6), with the same recovery
-(`restore --rev HEAD --discard`). A kill after step 1 leaves unreferenced
-objects only; a retry is an ordinary push.
+(`restore --rev HEAD --discard`). A kill between step 5 and the workspace
+update leaves unreferenced objects only; a retry is an ordinary push.
 
 **Automatic maintenance.** When the helper has finished its session, and a push
 moved at least one ref (a dry run or an up-to-date push doesn't count), it runs
@@ -1036,7 +1166,7 @@ never changes the push's result: a note (`note: automatic maintenance ran …`, 
 `… failed: …`) goes to stderr, never to stdout, which carries only the protocol.
 
 **Seen by the rest of clade.** Pushed commits have no `Clade-*` trailers. `log`
-shows them with op `commit` and the actor of their author name, and appends
+shows them with op `commit` and their author name as written, and appends
 `(pushed by <actor>)` when the branch's reflog says someone else pushed them
 (`--full` adds `pushed by:`); JSON has `pushed: true` and, in that case,
 `pushed_by`. Lineage and `forks --behind` / `--missing` use ancestry, so a
@@ -1255,7 +1385,7 @@ the project stays in the store.
   fork's real ancestry; nothing is trimmed.
 - `--as` defaults to the branch name. It names the branch on the outside
   remote, so it follows git's ref-name rules rather than clade's branch
-  grammar: `release/v1.2`, `Main` and `feature/x-y_z` are fine. Refused with
+  grammar: `release/v1.2`, `Main` and `user@topic` are fine. Refused with
   `INVALID_BRANCH_NAME`: what `git check-ref-format` refuses for `refs/heads/<name>`
   (spaces, `~ ^ : ? * [ \`, control characters, `..`, `@{`, a part that starts
   with `.` or ends with `.lock`, an empty part, a trailing `/` or `.`), a leading
@@ -1296,8 +1426,14 @@ and scp-style `git@host:path` as given.
 - **SSH:** the caller's `SSH_AUTH_SOCK` and `GIT_SSH_COMMAND` are passed
   through (without `GIT_SSH_COMMAND`, `ssh -o BatchMode=yes` is used, so ssh
   never asks anything). The remote's host key must already be known to ssh.
-- No credential helpers, no `~/.gitconfig`, no terminal prompts, no proxy
-  variables and no redirects. See 01 §9 for the exact environment.
+- **Proxy and certificates:** the caller's `HTTP_PROXY`, `HTTPS_PROXY`,
+  `NO_PROXY` (and lowercase forms), `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`,
+  `SSL_CERT_FILE` and `SSL_CERT_DIR` are passed through, so a push works behind
+  a proxy or with a private certificate authority. A proxy's password is removed
+  from everything shown. `GIT_SSL_NO_VERIFY` is never passed: certificates are
+  always checked. `CLADE_CA_FILE` is not used; it is for `clade serve`.
+- No credential helpers, no `~/.gitconfig`, no terminal prompts and no
+  redirects. See 01 §9 for the exact environment.
 
 **How it runs.**
 
@@ -1454,18 +1590,24 @@ clade branch create <project> <branch> [--from <rev>] [--meta <key=value>]...
 
 1. Validate the name (01 §4). `main` gives `BRANCH_EXISTS`.
 2. Take the project lock in shared mode, the name lock of the name's first
-   segment in exclusive mode, then the new branch's lock in exclusive mode.
-   The name lock serializes creating and deleting `agent` and `agent/x`, the
-   only names whose refs and folders can clash; other names run in parallel.
+   part (in lower case) in exclusive mode, then the new branch's lock in
+   exclusive mode. The name lock serializes creating and deleting `agent` and
+   `agent/x`, or `fix` and `Fix`, the only names whose refs and folders can
+   clash; other names run in parallel.
 3. Resolve `--from` (default `@main`) to a committed rev. `WORKSPACE` is not
    allowed.
 4. If the branch ref exists, fail with `BRANCH_EXISTS`. If an existing branch
-   is a group containing this name, or this name is a group containing it,
-   fail with `BRANCH_NAME_CONFLICT`.
+   is a group containing this name, or this name is a group containing it, or
+   the two differ only in capitals where they differ first, fail with
+   `BRANCH_NAME_CONFLICT` (01 §4). The same checks apply to a branch made by a
+   push, a rollout or `undelete`.
 5. Build the workspace in `.store/tmp/`, then rename it to
-   `.store/branches/<project>/_b/<branch>`. A leftover directory at the target
-   with no ref is replaced, since `.store/branches/` is fully owned by
-   GitClade.
+   `.store/branches/<project>/_b/<branch>`. A leftover folder at the target
+   with no ref may hold someone's only copy of a file, so it is not deleted:
+   it moves to a new folder `.store/trash/leftover@<n>/`, where `maintain`
+   keeps it `trash.keepDays` days, and a note gives its path. An empty one is just removed. If
+   the command then fails, the folder goes back. `.store/branches/` is fully
+   owned by GitClade.
 6. `create` the branch ref (fails if it exists). main is not checked: the
    shared project lock already keeps the project from being deleted, and
    commits to main may go on meanwhile.
@@ -1485,6 +1627,9 @@ created branch region-filter of apps/sales-dash at 5d0e7b19c2aa
 head: 5d0e7b19c2aa4f6e8d0c1b3a5f7e9d2c4b6a8f0e
 workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
 ```
+
+A push through git that creates a branch shows the note on stderr; a push to a
+server does not show it.
 
 ### `clade branch list <project>`
 
@@ -1538,14 +1683,18 @@ Soft-deletes one branch other than `main`.
   at the head. Otherwise a tombstone commit captures the workspace first, as
   in `clade delete`.
 - The workspace goes to trash, and the ref is moved in one transaction. The
-  merge state file and index cache are removed.
+  merge state file and index cache are removed. It goes to
+  `.store/trash/<project>@<branch>-<unixNano>/<branch>` (`/` written as `%2F`
+  in both names): the outer folder is made at the delete, so `clade maintain`
+  keeps the files, ignored ones included, for `trash.keepDays` days from then,
+  however old they are. A missing workspace makes no trash entry.
 
 Output:
 
 ```text
 deleted branch region-filter of apps/sales-dash (merged into main)
 ref: refs/clade/deleted/apps/sales-dash/_b/region-filter/1765443292000000000
-trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1765443292000000000
+trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1765443292000000000/region-filter
 ```
 
 If the branch wasn't merged, the first line ends `(NOT merged into main)`
@@ -1813,8 +1962,8 @@ hint: to abort:                       clade restore apps/hr-portal --rev HEAD --
   base is reachable there. The `diff` hint names the first conflicted path that isn't a lockfile
   (the first path when all are).
 - The lockfile hint appears when a conflicted path's base name is
-  `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lockb`, `Cargo.lock`,
-  `poetry.lock` or `go.sum`; it repeats `-b` and `--rev` when given.
+  `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`,
+  `Cargo.lock`, `poetry.lock`, `uv.lock` or `go.sum`; it repeats `-b` and `--rev` when given.
 - `taken (upstream): …` and `kept (own): …` list the files `--take-upstream`
   and `--keep-own` set differently from the merge, as `kept (owned)` does for
   owned paths. Conflicts are sorted by path, as in `merge`.
@@ -1862,7 +2011,11 @@ project's conflict, dirty workspace or lock never stops the others.
    this update (an update from a source containing `F` in progress there, or
    `F` in its head), the result is `conflict → branch <name> (already)` and
    nothing changes; any other branch of that name is `BRANCH_EXISTS` and the
-   project is skipped. `--leave-conflicts` leaves the markers in `main` like a
+   project is skipped. From making the branch to updating it an interrupt
+   doesn't stop the project (04 §6). A branch that was made but not updated (a
+   killed run, a failed update) is updated by the next run of the same rollout:
+   one with the same `rollout` value, at `main`'s head, with no merge state.
+   `--leave-conflicts` leaves the markers in `main` like a
    single update. The two flags together are a usage error. An agent resolves
    a conflict branch the normal way: fix the markers, `clade commit -b
    <name>`, review, `clade merge <project> <name>`.
@@ -2082,12 +2235,23 @@ clade log <project> [-b <branch>] [--rev <rev>] [--path <path>]
   the op column; `--full` adds `updated from: <project>@<short sha>` for the
   first two and `emancipated from: <project>@<branch>` for `emancipate`.
 - A commit that came through git (the `clade::` remote) has no `Clade-Op`: it
-  shows with op `commit`, and its actor is its author name. When the branch's
+  shows with op `commit`, and its actor is its author name, any name at all
+  (01 §5: escaped in text where it could drive a terminal). When the branch's
   reflog says someone other than the author pushed it, the line ends
   `(pushed by <actor>)` and `--full` adds `pushed by: <actor>`. JSON gets
   `pushed: true` (and `pushed_by`) for these commits.
+  The reflog doesn't say which commits were new in the push that made a branch,
+  so that push records it: the branch's creation record holds the commits the
+  new ones build on (01 §6), and `log` names the pusher for exactly the commits
+  the push brought, never one the store already had. This holds after later
+  pushes, after other branches move or go, and after `undelete`. A push that
+  builds on more than 100 commits records nothing, and nothing is claimed.
 - `--path` keeps only commits that touch that path or prefix.
 - The default limit is 20, with a maximum of 200. Takes no lock.
+
+Control characters in a commit message are escaped in text output (`\x1b`), as in
+an author's name, since anyone who can push may write one; JSON has the message as
+it is.
 
 The default is one line per commit: SHA, date, actor, op, subject. A subject
 longer than 100 characters is cut to 99 followed by `…`; `--full` prints the
@@ -2159,7 +2323,10 @@ workspace, agents use normal file tools on the workspace path.
 - `--max-bytes` defaults to 256 KiB, with a maximum of 10 MiB. If the file is
   longer, stderr gets
   `note: truncated at 262144 of 1048576 bytes; continue with --offset 262144`.
-  UTF-8 text is cut back to the last complete character.
+  UTF-8 text is cut back to the last complete character. A page always holds at
+  least one whole character, so it can be up to 3 bytes over `--max-bytes`: an
+  empty page would repeat its offset for ever. An offset inside a character is
+  `INVALID_ARGUMENT`. A byte that isn't valid UTF-8 counts on its own.
 - A binary file (NUL bytes or invalid UTF-8 in the first 8 KiB) isn't printed
   unless `--binary` is given. Instead stdout gets
   `binary file, 48213 bytes; use --binary to print it`.

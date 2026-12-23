@@ -31,6 +31,8 @@ type pushCheck struct {
 	// upstream branch while the project follows it, else "".
 	Heads        map[string]string
 	UpstreamHead string
+	// maxFileBytes is the store's limit, for the message of a refusal.
+	maxFileBytes int64
 }
 
 type violation struct {
@@ -39,18 +41,11 @@ type violation struct {
 	Commit, Detail string
 }
 
-// checkPush checks every commit the push brings. It returns how many there
-// are, or the error of the first rule that was broken (the rules in the order
-// of pushPriority), listing every commit and path that breaks it.
-func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck) (int, error) {
-	commits, tooMany, err := clone.NewCommits(ctx, c.Tip, c.Exclude, maxPushCommits)
-	if err != nil {
-		return 0, err
-	}
-	if tooMany {
-		return 0, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("a push may bring at most %d new commits", maxPushCommits),
-			Hints: []clierr.Hint{clierr.Say("Push in steps: git push origin <commit>:refs/heads/" + c.Branch + " for an earlier commit first.")}}
-	}
+// checkPush checks every commit a ref brings, as pushed read them. It returns
+// how many there are, or the error of the first rule that was broken (the rules
+// in the order of pushPriority), listing every commit and path that breaks it.
+func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck, pushed *pushedCommits, commits []git.PushedCommit) (int, error) {
+	c.maxFileBytes = pushed.maxFileBytes
 	if len(commits) == 0 {
 		return 0, nil
 	}
@@ -59,29 +54,16 @@ func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck)
 		inPush[commit.SHA] = true
 	}
 	var found []violation
-	cross, err := s.crossProjectHistory(ctx, c, commits, inPush)
+	cross, err := s.crossProjectHistory(ctx, c, commits, inPush, pushed.known)
 	if err != nil {
 		return 0, err
 	}
 	found = append(found, cross...)
-	for _, commit := range commits {
-		if commit.Author == "" {
-			found = append(found, violation{clierr.InvalidAuthor, commit.SHA, "no author name"})
-		} else if _, err := ParseActor(commit.Author); err != nil {
-			found = append(found, violation{clierr.InvalidAuthor, commit.SHA, "author " + strconv.Quote(commit.Author)})
-		}
-		for _, line := range validate.ReservedTrailerLines(commit.Message) {
-			found = append(found, violation{clierr.TrailerNotAllowed, commit.SHA, "line " + strconv.Itoa(line) + ": " + messageLine(commit.Message, line)})
-		}
-		if problem := validate.PushedMessageProblem(commit.Message); problem != "" {
-			found = append(found, violation{clierr.InvalidArgument, commit.SHA, "message " + problem})
+	for _, v := range pushed.found {
+		if inPush[v.Commit] {
+			found = append(found, v)
 		}
 	}
-	files, err := s.checkPushedFiles(ctx, clone, commits, inPush)
-	if err != nil {
-		return 0, err
-	}
-	found = append(found, files...)
 	if c.UpstreamHead != "" {
 		upstream, err := s.checkUpstreamMerges(ctx, clone, c, commits, inPush)
 		if err != nil {
@@ -95,6 +77,22 @@ func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck)
 	return len(commits), nil
 }
 
+// checkPushedCommit applies the rules a commit's author and message must meet.
+func checkPushedCommit(commit git.PushedCommit) []violation {
+	var found []violation
+	// Any name will do: who pushed is recorded in the reflog, apart from it.
+	if strings.TrimSpace(commit.Author) == "" {
+		found = append(found, violation{clierr.InvalidAuthor, commit.SHA, "no author name"})
+	}
+	for _, line := range validate.ReservedTrailerLines(commit.Message) {
+		found = append(found, violation{clierr.TrailerNotAllowed, commit.SHA, "line " + strconv.Itoa(line) + ": " + messageLine(commit.Message, line)})
+	}
+	if problem := validate.PushedMessageProblem(commit.Message); problem != "" {
+		found = append(found, violation{clierr.InvalidArgument, commit.SHA, "message " + problem})
+	}
+	return found
+}
+
 func messageLine(message string, number int) string {
 	lines := strings.Split(strings.TrimRight(message, " \t\r\n"), "\n")
 	if number < 1 || number > len(lines) {
@@ -102,7 +100,7 @@ func messageLine(message string, number int) string {
 	}
 	text := strings.TrimSpace(lines[number-1])
 	if len(text) > 80 {
-		text = text[:80] + "…"
+		text = clierr.Prefix(text, 80) + "…"
 	}
 	return text
 }
@@ -114,15 +112,7 @@ func messageLine(message string, number int) string {
 // is that project's, and a commit may not have it for a parent. Looking at the
 // oldest commits the store already has is enough: whatever builds on them has
 // them in its history.
-func (s *Store) crossProjectHistory(ctx context.Context, c pushCheck, commits []git.PushedCommit, inPush map[string]bool) ([]violation, error) {
-	shas := make([]string, len(commits))
-	for i, commit := range commits {
-		shas[i] = commit.SHA
-	}
-	known, err := s.Executor().ExistingObjects(ctx, shas)
-	if err != nil {
-		return nil, err
-	}
+func (s *Store) crossProjectHistory(ctx context.Context, c pushCheck, commits []git.PushedCommit, inPush, known map[string]bool) ([]violation, error) {
 	if len(known) == 0 {
 		return nil, nil
 	}
@@ -175,8 +165,8 @@ func (s *Store) crossProjectHistory(ctx context.Context, c pushCheck, commits []
 
 // checkPushedFiles applies the path, ignore, symlink, gitlink and size rules
 // to every path a pushed commit adds or changes (for a merge, against each
-// parent), and the file-count limit to every commit's tree.
-func (s *Store) checkPushedFiles(ctx context.Context, clone *git.Executor, commits []git.PushedCommit, inPush map[string]bool) ([]violation, error) {
+// parent).
+func (s *Store) checkPushedFiles(ctx context.Context, clone *git.Executor, commits []git.PushedCommit, limits stageLimits) ([]violation, error) {
 	var first, others []git.DiffPair
 	for _, commit := range commits {
 		if len(commit.Parents) == 0 {
@@ -196,44 +186,7 @@ func (s *Store) checkPushedFiles(ctx context.Context, clone *git.Executor, commi
 	if err != nil {
 		return nil, err
 	}
-	limits := stageLimits{files: MaxFiles, bytes: MaxFileBytes}
-	if s.stagingLimits != nil {
-		limits = *s.stagingLimits
-	}
-
 	var found []violation
-	// File counts follow the first parents: a commit has its first parent's
-	// files, plus those it adds, minus those it removes.
-	counts := map[string]int{}
-	for _, commit := range commits {
-		base := 0
-		if len(commit.Parents) > 0 {
-			parent := commit.Parents[0]
-			if n, ok := counts[parent]; ok {
-				base = n
-			} else if !inPush[parent] {
-				files, _, err := clone.TreeSize(ctx, parent)
-				if err != nil {
-					return nil, err
-				}
-				base = int(files)
-				counts[parent] = base
-			}
-		}
-		for _, change := range againstFirst[commit.SHA] {
-			switch change.Status {
-			case "A":
-				base++
-			case "D":
-				base--
-			}
-		}
-		counts[commit.SHA] = base
-		if base > limits.files {
-			found = append(found, violation{clierr.TooManyFiles, commit.SHA, fmt.Sprintf("%d files (limit %d)", base, limits.files)})
-		}
-	}
-
 	type entry struct {
 		commit string
 		change git.RawChange
@@ -322,15 +275,6 @@ func isDeletion(change git.RawChange) bool { return change.NewMode == "000000" }
 // its first parent (spec 23), and a merge may not turn the upstream's history
 // into its own first-parent line, which is where lineage is read from.
 func (s *Store) checkUpstreamMerges(ctx context.Context, clone *git.Executor, c pushCheck, commits []git.PushedCommit, inPush map[string]bool) ([]violation, error) {
-	inUpstream := map[string]bool{}
-	upstream := func(sha string) (bool, error) {
-		if known, ok := inUpstream[sha]; ok {
-			return known, nil
-		}
-		reached, err := clone.IsAncestor(ctx, sha, c.UpstreamHead)
-		inUpstream[sha] = reached
-		return reached, err
-	}
 	heads := git.Heads{Current: c.Heads[MainBranch], Branches: c.Heads}
 	bySHA := map[string]git.PushedCommit{}
 	for _, commit := range commits {
@@ -360,6 +304,35 @@ func (s *Store) checkUpstreamMerges(ctx context.Context, clone *git.Executor, c 
 		}
 		return root
 	}
+	// Which of the commits the merges build on are in the upstream's history.
+	// The push's own commits can't be (the upstream's head is excluded from
+	// them), so one git process answers for all the others: asking about each
+	// merge parent walks the history each time.
+	var older []string
+	asked := map[string]bool{}
+	for _, commit := range commits {
+		if len(commit.Parents) < 2 {
+			continue
+		}
+		for _, sha := range append([]string{firstParentRoot(commit.Parents[0])}, commit.Parents[1:]...) {
+			if sha != "" && !inPush[sha] && !asked[sha] {
+				asked[sha] = true
+				older = append(older, sha)
+			}
+		}
+	}
+	notUpstream, err := clone.NotReachable(ctx, older, []string{c.UpstreamHead})
+	if err != nil {
+		return nil, err
+	}
+	inUpstream := make(map[string]bool, len(older))
+	for _, sha := range older {
+		inUpstream[sha] = true
+	}
+	for _, sha := range notUpstream {
+		delete(inUpstream, sha)
+	}
+	ownRoots := map[string]bool{}
 	var found []violation
 	for _, commit := range commits {
 		if len(commit.Parents) < 2 {
@@ -371,30 +344,23 @@ func (s *Store) checkUpstreamMerges(ctx context.Context, clone *git.Executor, c 
 		// project is being merged into the template, not the other way round.
 		base := commit.Parents[0]
 		root := firstParentRoot(base)
-		if root != "" {
-			rootUpstream, err := upstream(root)
-			if err != nil {
-				return nil, err
-			}
-			if rootUpstream {
-				ownHistory, err := clone.ReachableInProject(ctx, heads, root)
-				if err != nil {
+		if inUpstream[root] {
+			own, asked := ownRoots[root]
+			if !asked {
+				if own, err = clone.ReachableInProject(ctx, heads, root); err != nil {
 					return nil, err
 				}
-				if !ownHistory {
-					found = append(found, violation{clierr.CrossProjectHistory, commit.SHA,
-						"merges the project into " + shortSHA(root) + " of the upstream, so the upstream becomes its first parent"})
-					continue
-				}
+				ownRoots[root] = own
+			}
+			if !own {
+				found = append(found, violation{clierr.CrossProjectHistory, commit.SHA,
+					"merges the project into " + shortSHA(root) + " of the upstream, so the upstream becomes its first parent"})
+				continue
 			}
 		}
 		merged := false
 		for _, parent := range commit.Parents[1:] {
-			reached, err := upstream(parent)
-			if err != nil {
-				return nil, err
-			}
-			merged = merged || reached
+			merged = merged || inUpstream[parent]
 		}
 		if !merged {
 			continue
@@ -408,6 +374,10 @@ func (s *Store) checkUpstreamMerges(ctx context.Context, clone *git.Executor, c 
 			return nil, err
 		}
 		for _, path := range changed {
+			// Many rules against many paths take a while (both come from the push).
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if matcher.Owned(path) {
 				found = append(found, violation{clierr.OwnedPathChanged, commit.SHA, path})
 			}
@@ -443,7 +413,7 @@ const maxViolationLines = 50
 var pushPriority = []clierr.Code{
 	clierr.CrossProjectHistory, clierr.InvalidAuthor, clierr.TrailerNotAllowed, clierr.InvalidArgument,
 	clierr.InvalidPath, clierr.NestedRepository, clierr.SymlinkNotAllowed, clierr.IgnoredFilePushed,
-	clierr.FileTooLarge, clierr.TooManyFiles, clierr.OwnedPathChanged,
+	clierr.FileTooLarge, clierr.OwnedPathChanged,
 }
 
 // pushViolations is the error of the first broken rule, with every commit and
@@ -504,9 +474,9 @@ func pushViolations(c pushCheck, found []violation) error {
 		e.Message = fmt.Sprintf("%d pushed %s build on history from another project", count, noun)
 		e.Hints = []clierr.Hint{clierr.Say("This commit builds on history from another project. Recreate the change on top of " + base + ".")}
 	case clierr.InvalidAuthor:
-		e.Message = fmt.Sprintf("%d pushed %s ha%s an author that isn't <kind>:<id>", count, noun, plural(count, "s", "ve"))
+		e.Message = fmt.Sprintf("%d pushed %s ha%s no author name", count, noun, plural(count, "s", "ve"))
 		e.Hints = []clierr.Hint{
-			clierr.Say("git config user.name agent:<your-id>, then git commit --amend --reset-author"),
+			clierr.Say("git config user.name '<your name>', then git commit --amend --reset-author"),
 			clierr.Say("For older commits: git rebase -r " + base + " --exec 'git commit --amend --reset-author --no-edit'"),
 		}
 	case clierr.TrailerNotAllowed:
@@ -532,9 +502,7 @@ func pushViolations(c pushCheck, found []violation) error {
 		case clierr.NestedRepository:
 			e.Message = fmt.Sprintf("%d pushed %s contain%s nested git repositories", count, noun, plural(count, "s", ""))
 		case clierr.FileTooLarge:
-			e.Message = fmt.Sprintf("%d pushed %s contain%s files over %d bytes", count, noun, plural(count, "s", ""), MaxFileBytes)
-		case clierr.TooManyFiles:
-			e.Message = fmt.Sprintf("%d pushed %s ha%s too many files", count, noun, plural(count, "s", "ve"))
+			e.Message = fmt.Sprintf("%d pushed %s contain%s files over the %s limit", count, noun, plural(count, "s", ""), readableBytes(c.maxFileBytes))
 		case clierr.InvalidPath:
 			e.Message = fmt.Sprintf("%d pushed %s contain%s file names clade can't version", count, noun, plural(count, "s", ""))
 		}
@@ -574,11 +542,9 @@ func historyFixHints(code clierr.Code, base string, paths []string) []clierr.Hin
 	var hints []clierr.Hint
 	switch code {
 	case clierr.IgnoredFilePushed:
-		hints = append(hints, clierr.Say("The store never versions these files (.store/ignore: dependencies, build output, .env…). Keep them out of git too: add them to .gitignore."))
+		hints = append(hints, clierr.Say("The store never versions these files (see .store/ignore). Keep them out of git too: add them to .gitignore."))
 	case clierr.FileTooLarge:
-		hints = append(hints, clierr.Say("Files over 10 MiB aren't versioned. Add large or generated files to .gitignore."))
-	case clierr.TooManyFiles:
-		hints = append(hints, clierr.Say("A dependency or build folder is probably committed. Add it to .gitignore and remove it from git."))
+		hints = append(hints, clierr.Say(tooLargeHint))
 	case clierr.SymlinkNotAllowed:
 		hints = append(hints, clierr.Say("Replace symlinks with regular files."))
 	case clierr.NestedRepository:

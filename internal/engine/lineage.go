@@ -75,7 +75,7 @@ func (s *Store) lineagePath(project string) string {
 	return filepath.Join(s.Root, ".store", "lineage", filepath.FromSlash(project)+".json")
 }
 
-var hexSHA = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+var hexSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // parseForkedFrom reads a Clade-Forked-From value, <project>@<branch>@<sha>.
 func parseForkedFrom(value string) (LineageParent, bool) {

@@ -11,12 +11,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 )
 
 // The git side of clade serve (spec 31): handing out packs of what a project
 // may see, and taking a pushed pack into a quarantine.
 
-var objectName = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+var objectName = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // ValidObjectName reports whether s is a full lowercase object name.
 func ValidObjectName(s string) bool { return objectName.MatchString(s) }
@@ -43,9 +45,9 @@ func (e *Executor) ObjectTypes(ctx context.Context, shas []string) (map[string]s
 }
 
 // NotReachable returns the commits of shas that are not in the history of any
-// of tips (in the order of shas): the ones a `rev-list --no-walk` shows once
-// everything reachable from tips is hidden. Every sha must be a commit that
-// exists. With no tips, none is reachable.
+// of tips (in the order of shas): the ones rev-list shows once everything
+// reachable from tips is hidden. Every sha must be a commit that exists. With
+// no tips, none is reachable.
 func (e *Executor) NotReachable(ctx context.Context, shas, tips []string) ([]string, error) {
 	if len(shas) == 0 {
 		return nil, nil
@@ -66,7 +68,19 @@ func (e *Executor) NotReachable(ctx context.Context, shas, tips []string) ([]str
 	if err != nil {
 		return nil, Failure(err)
 	}
-	return strings.Fields(string(out)), nil
+	// With --not, rev-list walks the history even under --no-walk and lists the
+	// ancestors too. Those were not asked about, and may be another project's.
+	shown := map[string]bool{}
+	for _, sha := range strings.Fields(string(out)) {
+		shown[sha] = true
+	}
+	var outside []string
+	for _, sha := range shas {
+		if shown[sha] {
+			outside = append(outside, sha)
+		}
+	}
+	return outside, nil
 }
 
 // StreamPack writes to w the pack of everything reachable from wants and from
@@ -207,7 +221,7 @@ func packProblem(stderr string) error {
 	}
 	problem := &PackProblem{Message: first}
 	if len(problem.Message) > 200 {
-		problem.Message = problem.Message[:200] + "…"
+		problem.Message = clierr.Prefix(problem.Message, 200) + "…"
 	}
 	// A delta against an object the pack doesn't carry (a thin pack). Git says
 	// the same whether that base is in the store or nowhere; the message kept
@@ -220,8 +234,8 @@ func packProblem(stderr string) error {
 }
 
 // FirstStrayObject finds an object a push needs but did not send. It walks
-// every object reachable from tip and not from exclude (the objects the push is
-// bringing) and returns the first one the pack did not carry itself, or "" when
+// every object reachable from any of tips and not from exclude (the objects the
+// push is bringing) and returns the first one the pack did not carry itself, or "" when
 // the pack carries all of them. A pack that doesn't hold all of them leans on
 // objects already in the store, which may be another project's, or on ones
 // nobody has: the walk is what makes a pushed tree unable to point at a blob it
@@ -244,10 +258,10 @@ func packProblem(stderr string) error {
 // The walk stops after packObjects+1 objects: the pack holds at most
 // packObjects of them, so one of those is not in it, and nothing more is read
 // of a foreign history. A tip nobody has fails the walk (or is listed missing);
-// either way it is reported as the tip itself.
-func FirstStrayObject(ctx context.Context, overlay, own *Executor, tip string, exclude []string, packObjects int) (string, error) {
+// either way it is reported as the tip itself (with several tips, the first).
+func FirstStrayObject(ctx context.Context, overlay, own *Executor, tips, exclude []string, packObjects int) (string, error) {
 	var input strings.Builder
-	input.WriteString(tip + "\n--not\n")
+	input.WriteString(strings.Join(tips, "\n") + "\n--not\n")
 	for _, sha := range exclude {
 		input.WriteString(sha + "\n")
 	}
@@ -287,7 +301,7 @@ func FirstStrayObject(ctx context.Context, overlay, own *Executor, tip string, e
 		return "", ctx.Err()
 	}
 	if waitErr != nil && !stoppedEarly {
-		return tip, nil
+		return tips[0], nil
 	}
 	if len(listed) == 0 {
 		return "", nil

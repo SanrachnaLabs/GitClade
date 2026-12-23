@@ -15,8 +15,8 @@ import (
 // lockfiles are the files whose conflicts are best resolved by taking one side
 // and regenerating the file (spec 21).
 var lockfiles = map[string]bool{
-	"package-lock.json": true, "pnpm-lock.yaml": true, "yarn.lock": true, "bun.lockb": true,
-	"Cargo.lock": true, "poetry.lock": true, "go.sum": true,
+	"package-lock.json": true, "pnpm-lock.yaml": true, "yarn.lock": true, "bun.lock": true, "bun.lockb": true,
+	"Cargo.lock": true, "poetry.lock": true, "uv.lock": true, "go.sum": true,
 }
 
 type updateSourceJSON struct {
@@ -221,7 +221,7 @@ func printUpstreamChanges(out output, d *engine.UpdateDetails) {
 	}
 	out.Result("template changes (%d):\n", total)
 	for _, c := range d.Changes {
-		out.Result("  %s  %s\n", shortSHA(c.SHA), truncateSubject(c.Subject))
+		out.Result("  %s  %s\n", shortSHA(c.SHA), shownMessage(truncateSubject(c.Subject)))
 	}
 	if d.ChangesOmitted > 0 {
 		out.Result("  … and %d more\n", d.ChangesOmitted)

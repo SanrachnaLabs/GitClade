@@ -923,7 +923,7 @@ func TestVerifyReportsBadSnapshots(t *testing.T) {
 }
 
 func TestParseSnapshot(t *testing.T) {
-	refs := []git.FeedRef{{Name: "refs/clade/deleted/a/_b/main/1", SHA: strings.Repeat("a", 40)}, {Name: "refs/heads/projects/a/_b/main", SHA: strings.Repeat("b", 64)}}
+	refs := []git.FeedRef{{Name: "refs/clade/deleted/a/_b/main/1", SHA: strings.Repeat("a", 40)}, {Name: "refs/heads/projects/a/_b/main", SHA: strings.Repeat("b", 40)}}
 	id, content := encodeSnapshot(refs)
 	var buf bytes.Buffer
 	w := gzip.NewWriter(&buf)

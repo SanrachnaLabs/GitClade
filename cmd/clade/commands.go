@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/serve"
 )
 
 type command struct {
@@ -70,6 +71,7 @@ type commandFlags struct {
 	// serve (roadmap spec 31)
 	listen, tlsCert, tlsKey, maxBody, expires string
 	maxConcurrent                             int
+	requestTimeout                            time.Duration
 	readOnly                                  bool
 	// set names the flags that were given on the command line.
 	set map[string]bool
@@ -92,9 +94,25 @@ func commandTable() []*command {
 rules under --root or CLADE_ROOT. The root must be absent or an empty directory;
 do not use init to open or repair an existing store. Requires git 2.45 or newer.
 
+By default the store never saves .env files (except .env.example). Which other
+files belong in a project is set in its .gitignore. Edit .store/ignore to change
+the store-wide rules.
+
 Patterns use gitignore folder syntax and must end in /, including exclusions
 such as !apps/archive/. Marker file patterns are not supported in this version.
-With no --pattern, the default is apps/*/. Initialization does not need an actor.`,
+With no --pattern, the default is apps/*/. Initialization does not need an actor.
+
+Two settings may be changed in .store/config, a file in git's config format
+that init doesn't create:
+
+  [limits]
+          maxFileSize = 100m   # the largest file the store accepts; k, m or g
+  [trash]
+          keepDays = 7         # days a deleted workspace stays; 0 removes it
+                               # at the next clade maintain
+
+Those are the defaults. Another key, or a value that can't be read, is an
+INVALID_CONFIG error.`,
 			examples: []string{
 				"clade --root /srv/clade init",
 				"clade --root /srv/clade init --pattern 'apps/*/' --pattern 'teams/*/apps/*/'",
@@ -152,12 +170,14 @@ changes; info describes the committed project.`,
 			description: `Soft-delete the project and all its branches, capturing each workspace
 (including uncommitted work and merges in progress) in a tombstone commit, moving the workspace to store trash and preserving
 a deleted ref. The project path is then free to reuse. --confirm must exactly
-match the project ID. An actor is required.
+match the project ID. An actor is required. A branch ref that plain git made
+with a name clade can't read is not deleted, and a note names it (see verify).
 
 Use restore to undo changes while keeping the project. clade deleted lists
 deleted projects and clade undelete brings one back. Workspaces stay in store
-trash for 7 days (clade maintain removes older ones); after that, undelete
-rebuilds them from the tombstone commits, without ignored files.`,
+trash for 7 days, or trash.keepDays of .store/config, until clade maintain
+removes older ones; after that, undelete rebuilds them from the tombstone
+commits, without ignored files.`,
 			examples: []string{"clade delete apps/sales-dash --confirm apps/sales-dash", "clade delete apps/old-app --confirm apps/old-app -m 'Retire old app'"},
 		},
 		{
@@ -177,8 +197,9 @@ clade branch delete are not listed. Reads refs only and takes no lock.`,
 had, every workspace with the uncommitted changes it had at the time, and any
 merge in progress. Workspaces come back from store trash, ignored files
 included; if the trash copy is gone (clade maintain removes trash after 7
-days), the workspace is rebuilt from its tombstone commit instead, without
-ignored files. No commit is written; the reflog records the undelete.
+days, or trash.keepDays of .store/config), the workspace is rebuilt from its
+tombstone commit instead, without ignored files. No commit is written; the
+reflog records the undelete.
 
 If the path was deleted more than once, --at picks the deletion: a DELETED AT
 time from clade deleted, or the unixNano suffix of its deleted refs. If the
@@ -198,9 +219,12 @@ exported commit so a deploy can record it. Takes no lock and needs no actor.
 --format dir (the default) needs --to to be absent or an empty directory;
 anything else fails with EXPORT_TARGET_EXISTS. Files are written to a sibling
 <path>.clade-tmp-<random> folder and moved into place, so a reader never sees
-half an export. A killed export can leave that folder behind; the next export
-to the same path removes ones older than 24 hours. --format tar or tgz writes
-one archive file, which must not exist; --to - writes the archive to stdout and
+half an export. --format tar or tgz writes one archive file, which must not
+exist; it goes through a sibling <path>.clade-tmp-<random> file in the same
+way. On a file system without hard links the archive is copied into <path>
+instead, so a reader can see it grow and a killed export can leave it partial.
+A killed export can also leave that folder or file behind: clade never deletes
+it, and you can remove it yourself. --to - writes the archive to stdout and
 the summary to stderr (--json cannot be combined with --to -). Any other --to
 must be outside the store root: a path inside it would land in a project
 workspace or in clade's own folder, and is refused with INVALID_ARGUMENT.
@@ -216,6 +240,10 @@ export-ignore and export-subst attributes are not applied.`,
 			description: `Make <dir> a git repository of a project, for tools and agents that work
 with plain git: git status, git diff, git commit, git push all work in it.
 <dir> must not exist, or be an empty folder, and must not be inside the store.
+A clone never deletes or overwrites a file it did not make: a failed one removes
+only what it made. It is built in <dir>/.clade-tmp-<random> and moved into <dir>;
+a killed clone can leave that folder (or part of the clone) behind, and you can
+delete it.
 
 The clone copies no objects: it reads the store's own through git alternates,
 so it is instant whatever the project's size. Its remote origin is
@@ -229,8 +257,8 @@ main) is checked out, tracking origin.
 The clone's git config records the store (clade.root) and the project
 (clade.project). If an actor is given (--actor or CLADE_ACTOR), it also sets
 user.name to it and user.email to <id>@<kind>.clade.invalid, so commits made
-there already have a valid author; without one, set user.name to
-agent:<your-id> before committing.
+there have it as their author. A commit may have any author name; who pushed
+it is recorded separately.
 
 Reading needs no actor and takes no lock. Pushes are what a push is: only
 branches, no forced pushes, no tags; see "Working with plain git" in the
@@ -239,7 +267,9 @@ README for the rules and their hints.
 For a machine without the store, give the address of a clade serve instead
 of a project: clade+https://host:port/<project> (clade+http:// only for a
 loopback address). The clone then holds its own copy of the objects, needs no
-store and no --root, and its origin is clade::https://host:port/<project>.
+store and no --root, and its origin is clade::https://host:port/<project>,
+which clone takes as the same address. A bare https:// or http:// URL is
+refused with the command to type: clone a plain git repository with git clone.
 The token comes from CLADE_TOKEN, is never written to the clone, and has to be
 set for every later git fetch and git push. CLADE_CA_FILE names a PEM file of
 the certificate authorities to trust instead of the system's. user.name is
@@ -314,10 +344,18 @@ leading -) is INVALID_ARGUMENT, and nothing is started. Credentials in the
 URL are ignored: for HTTPS set CLADE_REMOTE_TOKEN (sent as a Basic header
 that never appears on a command line and is removed from git's messages); for
 SSH load a key into ssh-agent (SSH_AUTH_SOCK and GIT_SSH_COMMAND are passed
-through). git runs with no credential helpers, no ~/.gitconfig, no terminal
-prompts and no other part of your environment. A remote that asks for
-credentials fails with REMOTE_AUTH_FAILED, a network failure or --timeout
-(default 2m, for the whole push) with REMOTE_UNREACHABLE, which can be retried.`,
+through).
+
+Behind a proxy or with a private certificate authority, set what git reads:
+HTTP_PROXY, HTTPS_PROXY and NO_PROXY (in either case), and GIT_SSL_CAINFO,
+GIT_SSL_CAPATH, SSL_CERT_FILE or SSL_CERT_DIR. A proxy password is removed
+from git's messages. Certificates are always checked. CLADE_CA_FILE is not
+used here: it is for clade serve.
+
+git runs with no credential helpers, no ~/.gitconfig, no terminal prompts and
+no other part of your environment. A remote that asks for credentials fails
+with REMOTE_AUTH_FAILED, a network failure or --timeout (default 2m, for the
+whole push) with REMOTE_UNREACHABLE, which can be retried.`,
 			examples: []string{"clade push apps/sales-dash --remote git@github.com:acme/sales-dash.git", "CLADE_REMOTE_TOKEN=$TOKEN clade push apps/sales-dash --remote https://github.com/acme/sales-dash.git", "clade push apps/sales-dash -b release --as main --remote ssh://git@git.example.com/acme/sales-dash.git --timeout 30s"},
 		},
 		{
@@ -398,9 +436,12 @@ Paths are relative POSIX paths: no leading / or ./, trailing /, dot segments,
 backslashes, .git segments, NUL, newlines or tabs (4096 bytes total, 255/segment).
 
 The byte window defaults to 256 KiB (maximum 10 MiB); truncation notes give
-the next offset. UTF-8 text is cut back to the last complete character. Binary
-detection checks the first 8 KiB for NUL or invalid UTF-8; without --binary,
-print a size notice instead. Directories fail with NOT_A_FILE; use ls for them.`,
+the next offset. UTF-8 text is cut back to the last complete character; a
+character longer than --max-bytes is printed whole, so a page can be up to 3
+bytes over.
+Binary detection checks the first 8 KiB for NUL or invalid UTF-8; without
+--binary, print a size notice instead. Directories fail with NOT_A_FILE; use ls
+for them.`,
 			examples: []string{"clade cat apps/sales-dash src/App.tsx", "clade cat apps/sales-dash assets/logo.png --binary --max-bytes 1048576"},
 		},
 		{
@@ -441,9 +482,11 @@ recover by running restore --rev HEAD --discard again. WORKSPACE is not accepted
 its own workspace and index under .store/branches. No commit is written. The
 output gives the workspace path: edit files there, then commit with -b.
 
-Name branches however you like: 1–4 /-separated segments of lowercase letters,
-digits or hyphens (for example region-filter or agent/run-12). Only main is
-reserved. A name can't be both a branch and a group (agent and agent/x).
+Name branches however you like: letters, digits, . _ and -, with / to group,
+up to 200 bytes (for example release/v1.2, Feature_x or agent/run-12). Git's
+own rules apply, and a name can't start with - or be HEAD or HEAD/... . Only
+main is reserved. A name can't be both a branch and a group (agent and
+agent/x), and names can't differ only in capitals (fix and Fix).
 There is no limit on the number of branches.
 
 Who created the branch and why live beside the name, not in it: the actor
@@ -602,8 +645,14 @@ older than two weeks. The default uses incremental geometric repacking; --full
 recompresses all objects with a 250-object window and depth 50. Recent discarded
 workspace trees remain recoverable. Deleted project history stays reachable.
 
-Remove trash entries older than seven days and temporary entries older than
-24 hours, preserving the Git version cache and entries with newer contents.
+Remove trash entries older than 7 days (trash.keepDays in .store/config; 0
+removes all of them) and temporary entries older than 24 hours, preserving the
+Git version cache and entries with newer contents. Trash that a delete or
+undelete is using stays. With a .store/config that can't be read, maintain
+removes nothing and fails with INVALID_CONFIG.
+Read-only folders in an expired entry are made writable so it can be removed.
+What still can't be inspected or removed stays, a note says why, and the rest
+of the cleanup carries on.
 Takes only the maintenance lock and fails immediately with LOCKED (exit 3)
 if it is held. Runs alongside readers and writers. No actor is required.
 
@@ -633,8 +682,11 @@ and then a summary. Exit 1 (STORE_UNHEALTHY) if any issue is an error, else 0,
 so a nightly job can alert on the exit code. Warnings and info never fail.
 
 Errors: missing_workspace, nested_projects, stale_ref_lock,
-invalid_pattern_file, fsck. Warnings: orphan_workspace, orphan_project_dir,
-stale_merge_state, corrupt_index, bad_snapshot. Info: project_excluded,
+invalid_pattern_file, fsck, bad_ref (a ref made with plain git whose name clade
+can't read, which every other command leaves out, or two branches that differ
+only in capitals; the detail says what to do). Warnings: orphan_workspace, orphan_project_dir,
+stale_merge_state, corrupt_index, bad_snapshot, unknown_file (a file among
+the merge states or branch records that clade doesn't read). Info: project_excluded,
 untracked_candidate (at most 100 listed), stale_lineage (a lineage cache that
 disagrees with history; forks and maintain rewrite it). --full also runs git fsck --connectivity-only, which
 reads every object and is slow on a large store.
@@ -681,7 +733,7 @@ Takes no lock and needs no actor.`,
 		},
 		{
 			name: "serve", summary: "Serve the store over HTTPS, so remote agents can clone and push.",
-			usage: "clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]\n            [--max-body <size>] [--max-concurrent <n>]", minArgs: 0, maxArgs: 0,
+			usage: "clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]\n            [--max-body <size>] [--max-concurrent <n>]\n            [--request-timeout <duration>]", minArgs: 0, maxArgs: 0,
 			requiredFlags: []string{"listen"},
 			description: `Run in the foreground and answer the API of git-remote-clade (clone, fetch
 and push of projects) for clients that can't read the store's disk. Every
@@ -698,9 +750,15 @@ effect on the next request.
 One JSON line per request goes to stderr: time, token id, actor, project,
 operation, result code and duration; tokens are never logged. --max-body (default
 512MiB) bounds a push, --max-concurrent (default 32) the requests in flight
-(more get SERVER_BUSY, which is retryable), and a request may take 10 minutes.
-On SIGTERM the server stops accepting connections, lets running requests finish
-for up to 30 seconds, and exits 0.
+(more get SERVER_BUSY, which is retryable), and --request-timeout (default 1h)
+the time of one request, its whole transfer included: a clone or push that
+takes longer is cut off, and its log line says so. A push whose time runs out
+after some refs moved or were refused is still answered ref by ref: the ones not
+reached are INTERRUPTED and unchanged.
+A push is answered before the automatic maintenance it may call for, which the
+server runs in the background, one at a time.
+On SIGTERM the server stops accepting connections, lets running requests and
+maintenance finish for up to 30 seconds, and exits 0.
 
 Clients: export CLADE_TOKEN=<token>; clade clone clade+https://host:port/<project> <dir>.`,
 			examples: []string{"clade --root /srv/clade serve --listen 127.0.0.1:8417", "clade --root /srv/clade serve --listen 0.0.0.0:8417 --tls-cert cert.pem --tls-key key.pem --max-body 1GiB"},
@@ -714,8 +772,8 @@ its SHA-256 is stored, in .store/serve/tokens.json (mode 0600): the secret can't
 be shown again, so keep it in the client's CLADE_TOKEN.
 
 --actor is who the token acts as: every push made with it is recorded in the
-reflog and in changes as this actor (commits pushed must still carry a valid
-actor as their author). --project is a gitignore-style pattern of the
+reflog and in changes as this actor, whoever the authors of the pushed
+commits are. --project is a gitignore-style pattern of the
 projects the token may see, such as 'apps/sales-*'; repeat it for several.
 A project the pattern doesn't select doesn't exist for the token. A fork's
 upstream is readable with its fork, whatever the patterns say.
@@ -946,7 +1004,7 @@ func registerFlags(cmd *command) {
 		cursorFlag(f, &v.cursor)
 	case "restore":
 		branchFlag(f, &v.branch)
-		f.StringVar(&v.rev, "rev", "", "Required committed revision; HEAD, HEAD~N (1–10000), @<branch>[~N], or a 7–64 lowercase hex SHA.")
+		f.StringVar(&v.rev, "rev", "", "Required committed revision; HEAD, HEAD~N (1–10000), @<branch>[~N], or a 7–40 lowercase hex SHA.")
 		f.StringVar(&v.message, "m", "", "Commit message (default: Restore to <short>); normal message limits apply.")
 		expectedHeadFlag(f, &v.expectedHead)
 		f.BoolVar(&v.discard, "discard", false, "Explicitly allow dropping uncommitted workspace changes.")
@@ -977,13 +1035,14 @@ func registerFlags(cmd *command) {
 		f.StringVar(&v.tlsKey, "tls-key", "", "PEM private key file for TLS; needs --tls-cert.")
 		f.StringVar(&v.maxBody, "max-body", "512MiB", "Largest push body; bytes, or KiB, MiB or GiB.")
 		f.IntVar(&v.maxConcurrent, "max-concurrent", 32, "Most requests in flight; more get SERVER_BUSY (retryable).")
+		f.DurationVar(&v.requestTimeout, "request-timeout", serve.DefaultTimeout, "Longest one request may take, the whole transfer included, such as 90m or 2h.")
 	case "serve token add":
 		f.Var(&v.projects, "project", "Required gitignore-style pattern of projects the token may see, such as apps/sales-*; repeatable.")
 		f.BoolVar(&v.readOnly, "read-only", false, "The token can clone and fetch, not push.")
 		f.StringVar(&v.expires, "expires", "", "When the token stops working: an RFC 3339 time, a date, or a span such as 30d or 12h (default: never).")
 	case "update":
 		branchFlag(f, &v.branch)
-		f.StringVar(&v.rev, "rev", "", "Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–64 lowercase hex SHA on the upstream branch.")
+		f.StringVar(&v.rev, "rev", "", "Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–40 lowercase hex SHA on the upstream branch.")
 		f.StringVar(&v.message, "m", "", "Commit message (default: Update from <upstream> (<short>)); with --skip, the required reason.")
 		expectedHeadFlag(f, &v.expectedHead)
 		f.BoolVar(&v.dryRun, "dry-run", false, "Report the outcome without changing the workspace, refs or merge state.")
@@ -1006,7 +1065,7 @@ func branchFlag(f *flag.FlagSet, value *string) {
 }
 
 func revisionFlag(f *flag.FlagSet, value *string) {
-	f.StringVar(value, "rev", "HEAD", "Committed revision: HEAD, HEAD~N (1–10000), @<branch>[~N], or a 7–64 lowercase hex SHA reachable from this project.")
+	f.StringVar(value, "rev", "HEAD", "Committed revision: HEAD, HEAD~N (1–10000), @<branch>[~N], or a 7–40 lowercase hex SHA reachable from this project.")
 }
 
 func cursorFlag(f *flag.FlagSet, value *string) {
@@ -1153,6 +1212,8 @@ func flagPlaceholder(command, name string) string {
 		return "size"
 	case "max-concurrent":
 		return "n"
+	case "request-timeout":
+		return "duration"
 	case "expires":
 		return "time"
 	case "wait":
@@ -1187,6 +1248,8 @@ func runInit(ctx context.Context, inv invocation) error {
 	if inv.output.json {
 		return inv.output.JSON(initJSON{Schema: schemaVersion, Root: store.Root, Patterns: patterns})
 	}
-	inv.output.Result("initialized store at %s\npatterns: %s\n", store.Root, strings.Join(patterns, " "))
+	inv.output.Result("initialized store at %s\npatterns: %s\n"+
+		"never saved by default: .env files, except .env.example (change in .store/ignore)\n"+
+		"everything else: up to each project's .gitignore\n", store.Root, strings.Join(patterns, " "))
 	return nil
 }

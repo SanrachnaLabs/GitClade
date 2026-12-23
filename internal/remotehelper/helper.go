@@ -37,7 +37,9 @@ type Env struct {
 
 type helper struct {
 	Env
-	ctx     context.Context
+	ctx context.Context
+	// name is the remote's name as git gave it: its URL when it has none.
+	name    string
 	store   *engine.Store
 	opts    engine.Options
 	project string // the project the URL names
@@ -64,7 +66,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Err, "usage: %s <remote> <clade::project>\n", Name)
 		return 2
 	}
-	h := &helper{Env: env, ctx: ctx, listed: map[string]string{}}
+	h := &helper{Env: env, ctx: ctx, name: args[0], listed: map[string]string{}}
 	err := h.serve(args[1])
 	if err != nil {
 		clierr.Print(env.Err, err)
@@ -278,19 +280,26 @@ func (h *helper) list() error {
 	if err := h.loadView(); err != nil {
 		return err
 	}
+	h.remember()
 	var out strings.Builder
-	h.listed = map[string]string{}
 	for _, ref := range h.view.Branches {
 		fmt.Fprintf(&out, "%s refs/heads/%s\n", ref.SHA, ref.Name)
-		h.listed[ref.Name] = ref.SHA
 	}
 	if h.view.Head != "" {
 		fmt.Fprintf(&out, "@refs/heads/%s HEAD\n", h.view.Head)
 	}
 	out.WriteString("\n")
-	h.didList = true
 	h.reply(out.String())
 	return nil
+}
+
+// remember records the refs of the view as what this session has seen.
+func (h *helper) remember() {
+	h.listed = map[string]string{}
+	for _, ref := range h.view.Branches {
+		h.listed[ref.Name] = ref.SHA
+	}
+	h.didList = true
 }
 
 // readBatch reads the lines of one command batch ("fetch <sha> <ref>" or
@@ -339,15 +348,40 @@ func (h *helper) push(reader *bufio.Reader, first string) error {
 	if err != nil {
 		return err
 	}
-	if h.view == nil {
+	// git lists before it pushes. Without that, list now, so that every push is
+	// held to what was there when it began.
+	if !h.didList {
 		if err := h.loadView(); err != nil {
 			return err
 		}
+		h.remember()
 	}
-	var out strings.Builder
+	// What the refs share is read once. A source without a commit here is asked
+	// about alone by pushOne, which gives it its own error.
+	var srcs, tips []string
 	for _, spec := range lines {
-		dst, moved, err := h.pushOne(spec)
+		if src, _, _ := strings.Cut(strings.TrimPrefix(spec, "+"), ":"); src != "" {
+			srcs = append(srcs, src)
+		}
+	}
+	commits, _ := h.resolveAll(srcs)
+	for _, src := range srcs {
+		if commit := commits[src]; commit != "" {
+			tips = append(tips, commit)
+		}
+	}
+	refs := h.store.NewPush(tips)
+	var out strings.Builder
+	var pushed []string
+	for _, spec := range lines {
+		dst, moved, err := h.pushOne(refs, commits, spec)
 		h.changed = h.changed || moved
+		if moved {
+			pushed = append(pushed, dst)
+		}
+		if engine.Interrupted(err) {
+			err = engine.PushInterrupted(dst)
+		}
 		if err != nil {
 			// The one line git shows, then the full text for the person.
 			e := clierr.From(err)
@@ -356,6 +390,14 @@ func (h *helper) push(reader *bufio.Reader, first string) error {
 			continue
 		}
 		fmt.Fprintf(&out, "ok %s\n", dst)
+	}
+	// Ctrl-C reaches git too, which then dies without reading the answers: the
+	// terminal is the only place left to say which branches moved. It is said
+	// first, as writing to a git that is gone ends this process.
+	if h.ctx.Err() != nil {
+		for _, dst := range pushed {
+			fmt.Fprintf(h.Err, "note: pushed %s before the interrupt\n", dst)
+		}
 	}
 	out.WriteString("\n")
 	h.reply(out.String())
@@ -368,24 +410,28 @@ func firstLine(s string) string {
 }
 
 // pushOne applies "[+]<src>:<dst>". It returns the destination ref git named.
-func (h *helper) pushOne(spec string) (dst string, moved bool, err error) {
+// commits are the sources already resolved.
+func (h *helper) pushOne(refs *engine.Push, commits map[string]string, spec string) (dst string, moved bool, err error) {
 	spec = strings.TrimPrefix(spec, "+")
 	src, dst, ok := strings.Cut(spec, ":")
 	if !ok || dst == "" {
 		return spec, false, &clierr.Error{Code: clierr.InvalidArgument, Message: "invalid push refspec " + fmt.Sprintf("%q", spec)}
 	}
-	req := engine.ReceiveRequest{Project: h.project, ReadOnly: h.view.ReadOnly, Dst: dst, CloneGitDir: h.gitDir, DryRun: h.dryRun}
-	if name, ok := strings.CutPrefix(dst, "refs/heads/"); ok && h.didList {
+	req := engine.ReceiveRequest{Project: h.project, ReadOnly: h.view.ReadOnly, Dst: dst, CloneGitDir: h.gitDir, DryRun: h.dryRun, Listed: h.didList}
+	if name, ok := strings.CutPrefix(dst, "refs/heads/"); ok {
 		req.Expected = h.listed[name]
 	}
 	if src != "" {
-		commit, err := h.resolve(src)
-		if err != nil {
-			return dst, false, err
+		if req.Commit = commits[src]; req.Commit == "" {
+			if req.Commit, err = h.resolve(src); err != nil {
+				return dst, false, err
+			}
 		}
-		req.Commit = commit
 	}
-	result, err := h.store.Receive(h.ctx, h.opts, req)
+	result, err := refs.Receive(h.ctx, h.opts, req)
+	for _, note := range result.Notes {
+		fmt.Fprintf(h.Err, "note: %s\n", note)
+	}
 	return dst, err == nil && result.Changed(), err
 }
 

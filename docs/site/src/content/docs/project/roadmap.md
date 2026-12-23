@@ -29,7 +29,8 @@ These were left open on purpose when spec 31 shipped:
 
 - **Plain git clients over HTTPS.** Supporting `git clone https://…` without the `clade` binary would need git's smart-HTTP protocol with renamed refs. Possible, but larger. To be decided after the helper-based version has users.
 - **A remote CLI.** Whether `clade forks`, `update` and the like should talk to a server (a `CLADE_URL`) instead of running where the store is. Probably yes, later.
-- Not built in `serve`: `sha256` object-format stores, a per-token rate limit, and a token rotation command (add a new token, remove the old).
+- Not built in `serve`: a per-token rate limit, and a token rotation command (add a new token, remove the old).
+- Stores with SHA-256 object names are not supported, in `serve` or elsewhere.
 
 ## Not planned
 

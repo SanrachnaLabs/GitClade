@@ -31,7 +31,9 @@ head: d9b2a676f116f1d920f4777854dfba92c31ac94b
 workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
 ```
 
-Edit files in the printed workspace, then commit with `-b`. Errors: `INVALID_BRANCH_NAME`, `BRANCH_EXISTS` (also for `main`), `BRANCH_NAME_CONFLICT`, `REVISION_NOT_FOUND`, `PROJECT_NOT_FOUND`.
+Edit files in the printed workspace, then commit with `-b`.
+
+If a folder with files but no branch is already where the workspace goes (left by an interrupted command, or made by hand), it is moved to `.store/trash/`, where it is kept for 7 days (or [`trash.keepDays`](/reference/storage-layout/#settings)), and a note gives its path. `undelete` does the same. Errors: `INVALID_BRANCH_NAME`, `BRANCH_EXISTS` (also for `main`), `BRANCH_NAME_CONFLICT`, `REVISION_NOT_FOUND`, `PROJECT_NOT_FOUND`.
 
 
 ## `clade branch list`
@@ -84,8 +86,10 @@ clade branch delete apps/sales-dash region-filter --confirm region-filter
 ```text
 deleted branch region-filter of apps/sales-dash (merged into main)
 ref: refs/clade/deleted/apps/sales-dash/_b/region-filter/1797678149775626000
-trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1797678149775626000
+trash: /srv/clade/.store/trash/apps%2Fsales-dash@region-filter-1797678149775626000/region-filter
 ```
+
+The `trash:` folder holds the workspace as it was, ignored files such as `.env` included, for 7 days (or [`trash.keepDays`](/reference/storage-layout/#settings)) after the delete (`clade maintain` removes older ones).
 
 If the branch was not merged, the first line ends `(NOT merged into main)`. If a tombstone was written, a `tombstone: <sha>` line is added. Errors: `CANNOT_DELETE_MAIN`, `CONFIRMATION_REQUIRED`, `BRANCH_NOT_FOUND`.
 
@@ -183,7 +187,7 @@ clade update <project> [-b <branch>] [--rev <rev>] [--expected-head <sha>]
 | `-m <message>` | Commit message (default: Update from &lt;upstream&gt; (&lt;short&gt;)); with --skip, the required reason. |
 | `--only <pattern>` | With --all-forks-of: only projects matching this gitignore-style pattern; repeatable. |
 | `--recursive` | With --all-forks-of: also update forks of forks, after their parent. |
-| `--rev <rev>` | Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–64 lowercase hex SHA on the upstream branch. |
+| `--rev <rev>` | Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–40 lowercase hex SHA on the upstream branch. |
 | `--skip` | Decline the upstream change on the record (needs -m &lt;reason&gt;); changes no files. |
 | `--take-upstream <path>` | Take the upstream's version of this file, or folder if it ends in /, for this update only; repeatable. |
 

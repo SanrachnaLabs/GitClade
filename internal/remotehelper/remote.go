@@ -2,14 +2,15 @@ package remotehelper
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
 	"github.com/SanrachnaLabs/GitClade/internal/serveproto"
 	"github.com/SanrachnaLabs/GitClade/internal/validate"
@@ -34,8 +35,10 @@ type remoteSession struct {
 	project string
 }
 
-// maxHaves is how many commits of the clone are offered as haves.
-const maxHaves = 256
+// maxHaves is how many commits of the clone are offered as haves; the server
+// reads as many. More only makes a larger pack. Against 10,000 branches they add
+// under half a second to a fetch, and 100,000 would add six. A variable for tests.
+var maxHaves = 10_000
 
 func (h *helper) openRemote() error {
 	if h.remote.client != nil {
@@ -117,15 +120,18 @@ func (h *helper) remoteFetch(reader *bufio.Reader, first string) error {
 		return &clierr.Error{Code: clierr.InvalidArgument, Message: "fetch needs a git repository to put the objects in"}
 	}
 	seen := map[string]bool{}
-	var wants []string
+	var wants, branches []string
 	for _, line := range lines {
-		sha, _, _ := strings.Cut(line, " ")
+		sha, ref, _ := strings.Cut(line, " ")
+		if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			branches = append(branches, name)
+		}
 		if sha != "" && !seen[sha] {
 			seen[sha] = true
 			wants = append(wants, sha)
 		}
 	}
-	haves, err := h.haves(wants)
+	haves, err := h.haves(wants, branches)
 	if err != nil {
 		return err
 	}
@@ -148,9 +154,12 @@ func (h *helper) remoteFetch(reader *bufio.Reader, first string) error {
 
 // haves are the commits the clone already has that the server may build the
 // pack against: the heads of its branches and remote-tracking branches. The
-// server uses only those it can see in the project.
-func (h *helper) haves(wants []string) ([]string, error) {
-	out, err := h.cloneExecutor().Run(h.ctx, []string{"for-each-ref", "--format=%(objectname) %(objecttype)", "refs/heads", "refs/remotes"}, git.RunOptions{ReadOnly: true})
+// server uses only those it can see in the project. As no more than maxHaves are
+// sent, the likeliest to help come first: what the wanted branches were at this
+// remote's last fetch, then its other tracking branches, then the rest; each
+// group newest first.
+func (h *helper) haves(wants, branches []string) ([]string, error) {
+	out, err := h.cloneExecutor().Run(h.ctx, []string{"for-each-ref", "--sort=-committerdate", "--format=%(objectname) %(objecttype) %(refname)", "refs/heads", "refs/remotes"}, git.RunOptions{ReadOnly: true})
 	if err != nil {
 		return nil, git.Failure(err)
 	}
@@ -158,27 +167,68 @@ func (h *helper) haves(wants []string) ([]string, error) {
 	for _, sha := range wants {
 		isWant[sha] = true
 	}
-	seen := map[string]bool{}
-	var haves []string
+	wanted := map[string]bool{}
+	for _, name := range branches {
+		wanted[name] = true
+	}
+	tracking := "refs/remotes/" + h.name + "/"
+	var before, sameRemote, others []string
 	for _, line := range strings.Split(string(out), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) != 2 || fields[1] != "commit" || seen[fields[0]] || isWant[fields[0]] {
+		if len(fields) != 3 || fields[1] != "commit" || isWant[fields[0]] {
 			continue
 		}
-		seen[fields[0]] = true
-		haves = append(haves, fields[0])
+		name, ok := strings.CutPrefix(fields[2], tracking)
+		switch {
+		case ok && wanted[name]:
+			before = append(before, fields[0])
+		case ok:
+			sameRemote = append(sameRemote, fields[0])
+		default:
+			others = append(others, fields[0])
+		}
 	}
-	sort.Strings(haves)
-	if len(haves) > maxHaves {
-		haves = haves[:maxHaves]
+	seen := map[string]bool{}
+	var haves []string
+	for _, sha := range append(append(before, sameRemote...), others...) {
+		if !seen[sha] && len(haves) < maxHaves {
+			seen[sha] = true
+			haves = append(haves, sha)
+		}
 	}
 	return haves, nil
 }
 
 // pushSpec is one parsed "push" line.
 type pushSpec struct {
-	dst, commit, old string
-	err              error
+	src, dst, commit, old string
+	err                   error
+}
+
+// resolveAll names the commits of srcs with one git process, as a push may name
+// thousands of refs. A source that is not a commit has no entry.
+func (h *helper) resolveAll(srcs []string) (map[string]string, error) {
+	commits := map[string]string{}
+	if len(srcs) == 0 || h.gitDir == "" {
+		return commits, nil
+	}
+	var input strings.Builder
+	for _, src := range srcs {
+		input.WriteString(src + "^{commit}\n")
+	}
+	out, err := h.cloneExecutor().Run(h.ctx, []string{"cat-file", "--batch-check=%(objectname) %(objecttype)"},
+		git.RunOptions{ReadOnly: true, Stdin: strings.NewReader(input.String())})
+	if err != nil {
+		return nil, git.Failure(err)
+	}
+	// One line for each line of input, in order.
+	for i, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+		sha, kind, _ := strings.Cut(line, " ")
+		if i < len(srcs) && kind == "commit" && git.ValidObjectName(sha) && !strings.HasPrefix(srcs[i], "-") {
+			commits[srcs[i]] = sha
+		}
+	}
+	return commits, nil
 }
 
 func (h *helper) remotePush(reader *bufio.Reader, first string) error {
@@ -193,14 +243,13 @@ func (h *helper) remotePush(reader *bufio.Reader, first string) error {
 	}
 	refs := h.remote.refs
 	var specs []*pushSpec
-	var updates []serveproto.Update
-	var tips []string
+	var srcs []string
 	for _, line := range lines {
 		spec := &pushSpec{}
 		specs = append(specs, spec)
 		line = strings.TrimPrefix(line, "+")
 		src, dst, ok := strings.Cut(line, ":")
-		spec.dst = dst
+		spec.src, spec.dst = src, dst
 		switch {
 		case !ok || dst == "":
 			spec.dst = line
@@ -212,31 +261,61 @@ func (h *helper) remotePush(reader *bufio.Reader, first string) error {
 			spec.err = &clierr.Error{Code: clierr.ReadOnlyToken, Message: "this token can clone and fetch, not push",
 				Hints: []clierr.Hint{clierr.Say("Ask the operator for a token that can write.")}}
 		}
+		if spec.err == nil && spec.src != "" {
+			srcs = append(srcs, spec.src)
+		}
+	}
+	commits, err := h.resolveAll(srcs)
+	if err != nil {
+		return err
+	}
+	var updates []serveproto.Update
+	var tips []string
+	for _, spec := range specs {
 		if spec.err != nil {
 			continue
 		}
-		if name, ok := strings.CutPrefix(dst, "refs/heads/"); ok {
+		if name, ok := strings.CutPrefix(spec.dst, "refs/heads/"); ok {
 			spec.old = h.listed[name]
 		}
-		if src != "" {
-			if spec.commit, spec.err = h.resolve(src); spec.err != nil {
-				continue
+		if spec.src != "" {
+			if spec.commit = commits[spec.src]; spec.commit == "" {
+				// Not in the batch's answer: asking about it alone says why.
+				if spec.commit, spec.err = h.resolve(spec.src); spec.err != nil {
+					continue
+				}
 			}
 			tips = append(tips, spec.commit)
 		}
-		updates = append(updates, serveproto.Update{Ref: dst, Old: spec.old, New: spec.commit})
+		updates = append(updates, serveproto.Update{Ref: spec.dst, Old: spec.old, New: spec.commit})
 	}
 	var results []serveproto.Result
+	// lost says what became of a sent ref when an interrupt left no answer.
+	var lost func(ref string) error
 	if len(updates) > 0 {
-		if results, err = h.sendPush(updates, tips); err != nil {
+		results, err = h.sendPush(updates, tips)
+		switch {
+		case err == nil:
+		case h.dryRun && h.ctx.Err() != nil:
+			lost = engine.PushInterrupted
+		case errors.Is(err, errPushNotSent):
+			lost = pushNotSent
+		case errors.Is(err, errPushUnanswered):
+			lost = pushUnanswered
+		default:
 			return err
 		}
 	}
 	var out strings.Builder
+	var moved []string
 	next := 0
 	for _, spec := range specs {
 		if spec.err != nil {
 			h.pushError(&out, spec.dst, spec.err)
+			continue
+		}
+		if lost != nil {
+			h.pushError(&out, spec.dst, lost(spec.dst))
 			continue
 		}
 		if next >= len(results) {
@@ -250,7 +329,20 @@ func (h *helper) remotePush(reader *bufio.Reader, first string) error {
 			continue
 		}
 		h.changed = h.changed || (!h.dryRun && result.Outcome != "up_to_date")
+		switch {
+		case result.Outcome == "up_to_date":
+			moved = append(moved, spec.dst+" was already up to date")
+		case !h.dryRun:
+			moved = append(moved, "the server pushed "+spec.dst)
+		}
 		fmt.Fprintf(&out, "ok %s\n", spec.dst)
+	}
+	// As for a local push: git may be gone, so the terminal is told what
+	// moved, before anything is written to git.
+	if h.ctx.Err() != nil {
+		for _, note := range moved {
+			fmt.Fprintf(h.Err, "note: %s\n", note)
+		}
 	}
 	out.WriteString("\n")
 	h.reply(out.String())
@@ -265,7 +357,14 @@ func (h *helper) pushError(out *strings.Builder, dst string, err error) {
 }
 
 // sendPush builds the pack and sends it with the ref updates.
-func (h *helper) sendPush(updates []serveproto.Update, tips []string) ([]serveproto.Result, error) {
+func (h *helper) sendPush(updates []serveproto.Update, tips []string) (results []serveproto.Result, err error) {
+	sending := false
+	defer func() {
+		// Whatever an interrupt broke before the request was under way.
+		if err != nil && !sending && h.ctx.Err() != nil {
+			err = errPushNotSent
+		}
+	}()
 	file, err := os.CreateTemp(h.gitDir, "clade-push-")
 	if err != nil {
 		return nil, &clierr.Error{Code: clierr.Internal, Message: "could not create a temporary file in the clone", Cause: err}
@@ -299,7 +398,18 @@ func (h *helper) sendPush(updates []serveproto.Update, tips []string) ([]servepr
 	open := func() (io.Reader, error) {
 		return io.NewSectionReader(file, 0, size), nil
 	}
-	response, err := h.remote.client.Push(h.ctx, h.remote.project, open, size)
+	var waiting func()
+	if !h.dryRun {
+		waiting = func() {
+			// Only the answer is missing now. The second signal ends clade as it
+			// is, so the pack mustn't wait for this function to return.
+			_ = os.Remove(file.Name())
+			fmt.Fprintf(h.Err, "note: the push was already sent, so the server may apply it: waiting up to %s for its answer.\n", answerWait)
+			fmt.Fprintln(h.Err, "note: another Ctrl-C stops at once, and `git fetch` then shows the result. If your prompt is already back, git has ended and the answer is printed here.")
+		}
+	}
+	sending = true
+	response, err := h.remote.client.Push(h.ctx, h.remote.project, open, size, waiting)
 	if err != nil {
 		return nil, err
 	}

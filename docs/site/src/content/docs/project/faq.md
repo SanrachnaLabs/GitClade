@@ -33,7 +33,7 @@ No. There is no staging area. `clade commit` snapshots the whole workspace, skip
 
 ## What if I delete something by mistake?
 
-Deletes are soft. `clade deleted` lists deleted projects and `clade undelete` brings them back with every branch and any uncommitted work. Trash holds workspace folders for 7 days. After that the work is rebuilt from history (without ignored files). `restore` records a mistake as a new commit instead of erasing it, and `restore --discard` keeps the dropped files recoverable for two weeks. See [history and safety](/concepts/history-and-safety/).
+Deletes are soft. `clade deleted` lists deleted projects and `clade undelete` brings them back with every branch and any uncommitted work. Trash holds workspace folders for 7 days (a [setting](/reference/storage-layout/#settings)). After that the work is rebuilt from history (without ignored files). `restore` records a mistake as a new commit instead of erasing it, and `restore --discard` keeps the dropped files recoverable for two weeks. See [history and safety](/concepts/history-and-safety/).
 
 ## What happens when two agents write at once?
 
@@ -41,7 +41,7 @@ Commands on different apps (or branches) run in parallel. Commands on the same b
 
 ## Why was my `.env` not committed?
 
-`.store/ignore` skips `.env`, `.env.*` (except `.env.example`), `node_modules/`, `dist/`, `build/` and more. A project's `.gitignore` can add ignores but can **not** bring back what the store ignores, because `.gitignore` files travel with merges and forks, and one arriving from someone else's branch must not expose your local secrets. To version something the store ignores, edit `.store/ignore`.
+`.store/ignore` skips `.env` and `.env.*` (except `.env.example`), because history is never rewritten and a committed secret can't be taken back. Everything else is up to the project's `.gitignore`, which can add ignores but can **not** bring back what the store ignores, because `.gitignore` files travel with merges and forks, and one arriving from someone else's branch must not expose your local secrets. To version something the store ignores, edit `.store/ignore`.
 
 ## Can I rename or move a project?
 
@@ -69,7 +69,7 @@ Linux and macOS (amd64 and arm64), Git 2.45 or newer, the store on a local disk.
 
 ## How big can it get?
 
-The ref database is designed for 10,000 projects with 5 branches each. A project is limited to 20,000 files and 10 MiB per file. Commits take 0.2 to 0.3 seconds when nothing else is running. See [how it is tested](/project/testing/).
+The ref database is designed for 10,000 projects with 5 branches each. A file may be up to 100 MiB, a [setting](/reference/storage-layout/#settings) you can change. There is no limit on the number of files. Commits take 0.2 to 0.3 seconds when nothing else is running. See [how it is tested](/project/testing/).
 
 ## Where is the license?
 

@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
+	"github.com/SanrachnaLabs/GitClade/internal/lock"
 )
 
 // cloneFixture is what `clade clone` makes, without the helper: a repository
@@ -171,7 +173,7 @@ func TestReceiveHeadMovedAndRefRules(t *testing.T) {
 		code        clierr.Code
 	}{
 		{"refs/tags/v1", tip, clierr.RefNotAllowed},
-		{"refs/heads/Bad", tip, clierr.InvalidBranchName},
+		{"refs/heads/a+b", tip, clierr.InvalidBranchName},
 		{"refs/heads/main", "", clierr.CannotDeleteMain},
 	} {
 		_, err := s.Receive(ctx, projectOptions(), c.request("apps/site", test.dst, test.commit, ""))
@@ -184,6 +186,143 @@ func TestReceiveHeadMovedAndRefRules(t *testing.T) {
 	wantCode(t, err, clierr.UpstreamReadOnly)
 	_, err = s.Receive(ctx, Options{LockTimeout: projectOptions().LockTimeout}, c.request("apps/site", "refs/heads/new", tip, ""))
 	wantCode(t, err, clierr.ActorRequired)
+}
+
+// staleDelete is a branch the client listed at seen, with a workspace holding
+// an ignored file, and a clone to push from.
+func staleDelete(t *testing.T) (s *Store, c *cloneFixture, workspace, seen string) {
+	t.Helper()
+	s = projectStore(t)
+	createProject(t, s, "apps/site", map[string]string{"a.txt": "a\n"})
+	c = newCloneFixture(t, s, "apps/site")
+	b := createBranch(t, s, "apps/site", "agent/fix", "")
+	putFile(t, filepath.Join(b.Workspace, ".env"), "SECRET=1\n")
+	return s, c, b.Workspace, b.Head
+}
+
+// untouched fails unless every ref is as it was, the workspace is in place and
+// nothing went to trash.
+func untouched(t *testing.T, s *Store, workspace, refs string) {
+	t.Helper()
+	if got := runGit(t, s.Executor(), "for-each-ref"); got != refs {
+		t.Errorf("refs changed:\n%s\nwant:\n%s", got, refs)
+	}
+	if _, err := os.Stat(filepath.Join(workspace, ".env")); err != nil {
+		t.Errorf("workspace: %v", err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(s.Root, ".store", "trash")); err != nil || len(entries) != 0 {
+		t.Errorf("trash = %v, %v", entries, err)
+	}
+}
+
+func TestReceiveStaleDeleteIsRefused(t *testing.T) {
+	t.Parallel()
+	s, c, workspace, seen := staleDelete(t)
+	ctx := context.Background()
+	// A colleague commits after the client listed the branches.
+	putFile(t, filepath.Join(workspace, "theirs.txt"), "theirs\n")
+	theirs := commitOn(t, s, "apps/site", "agent/fix", "Theirs").Head
+	refs := runGit(t, s.Executor(), "for-each-ref")
+	for _, dryRun := range []bool{true, false} {
+		req := c.request("apps/site", "refs/heads/agent/fix", "", seen)
+		req.DryRun = dryRun
+		_, err := s.Receive(ctx, projectOptions(), req)
+		wantCode(t, err, clierr.HeadMoved)
+		failure := clierr.From(err)
+		if !failure.Retryable || failure.Data["expected"] != seen || failure.Data["head"] != theirs {
+			t.Errorf("dry run %v: %+v", dryRun, failure)
+		}
+		untouched(t, s, workspace, refs)
+	}
+	// The head the client sees now deletes; a dry run says so and does nothing.
+	req := c.request("apps/site", "refs/heads/agent/fix", "", theirs)
+	req.DryRun = true
+	if result, err := s.Receive(ctx, projectOptions(), req); err != nil || result.Outcome != ReceiveDeleted || result.Changed() {
+		t.Fatalf("dry run = %+v, %v", result, err)
+	}
+	untouched(t, s, workspace, refs)
+	req.DryRun = false
+	if result, err := s.Receive(ctx, projectOptions(), req); err != nil || result.Outcome != ReceiveDeleted || result.Previous != theirs {
+		t.Fatalf("delete = %+v, %v", result, err)
+	}
+	if got := runGit(t, s.Executor(), "for-each-ref", "refs/heads/projects/apps/site/_b/agent/fix"); got != "" {
+		t.Errorf("branch left: %s", got)
+	}
+}
+
+func TestReceiveDeleteRules(t *testing.T) {
+	t.Parallel()
+	s, c, workspace, seen := staleDelete(t)
+	ctx := context.Background()
+	refs := runGit(t, s.Executor(), "for-each-ref")
+	other := strings.Repeat("1", 40)
+	for _, dryRun := range []bool{true, false} {
+		for _, test := range []struct {
+			dst, expected string
+			code          clierr.Code
+		}{
+			{"refs/heads/agent/fix", "not-a-commit", clierr.InvalidArgument},
+			{"refs/heads/agent/fix", seen[:12], clierr.InvalidArgument},
+			{"refs/heads/main", other, clierr.CannotDeleteMain},
+			{"refs/heads/missing", other, clierr.BranchNotFound},
+			{"refs/heads/missing", "", clierr.BranchNotFound},
+		} {
+			req := c.request("apps/site", test.dst, "", test.expected)
+			req.DryRun = dryRun
+			// A dry run of deleting main writes nothing either way.
+			_, err := s.Receive(ctx, projectOptions(), req)
+			wantCode(t, err, test.code)
+		}
+	}
+	untouched(t, s, workspace, refs)
+	// A client that never listed the branches has no expected head to give.
+	if _, err := s.Receive(ctx, projectOptions(), c.request("apps/site", "refs/heads/agent/fix", "", "")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The head that counts is the one under the branch lock: a branch that advances
+// after the push's first look at it is not deleted.
+func TestReceiveDeleteChecksHeadUnderLock(t *testing.T) {
+	t.Parallel()
+	s, c, workspace, seen := staleDelete(t)
+	ctx := context.Background()
+	held, err := lock.Acquire(ctx, s.branchLockPath("apps/site", "agent/fix"), lock.Exclusive, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Receive(ctx, projectOptions(), c.request("apps/site", "refs/heads/agent/fix", "", seen))
+		done <- err
+	}()
+	// The delete takes the name lock just before the branch lock, after its
+	// first look: once that lock is busy, the look has happened.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		probe, err := lock.Acquire(ctx, s.nameLockPath("apps/site", "agent/fix"), lock.Exclusive, 0)
+		if err != nil {
+			wantCode(t, err, clierr.Locked)
+			break
+		}
+		if err := probe.Release(); err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the delete never reached the locks")
+		}
+	}
+	theirs, err := s.writeCommit(ctx, projectOptions(), commitInput{Tree: runGit(t, s.Executor(), "rev-parse", seen+"^{tree}"), Parent: seen, Message: "Theirs", Op: "commit", Branch: "agent/fix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, s.Executor(), "update-ref", s.BranchRef("apps/site", "agent/fix"), theirs, seen)
+	refs := runGit(t, s.Executor(), "for-each-ref")
+	if err := held.Release(); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, <-done, clierr.HeadMoved)
+	untouched(t, s, workspace, refs)
 }
 
 func TestReceiveNewBranchRecordsPush(t *testing.T) {

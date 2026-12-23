@@ -224,7 +224,7 @@ func TestReadCLIValidationAndLocks(t *testing.T) {
 		{[]string{"log", "apps/errors", "--limit", "bad"}, 1, "INVALID_ARGUMENT"},
 		{[]string{"cat", "apps/errors", "file", "--offset", "bad"}, 1, "INVALID_ARGUMENT"},
 		{[]string{"ls", "apps/errors", "--branch", "no-such"}, 1, "BRANCH_NOT_FOUND"},
-		{[]string{"ls", "apps/errors", "-b", "Bad"}, 1, "INVALID_BRANCH_NAME"},
+		{[]string{"ls", "apps/errors", "-b", "a+b"}, 1, "INVALID_BRANCH_NAME"},
 		{[]string{"ls", "apps/errors", "--rev", "@no-such"}, 1, "BRANCH_NOT_FOUND"},
 	} {
 		code, out, stderr := run(tc.args...)
@@ -306,9 +306,41 @@ func TestCatUTF8CLINote(t *testing.T) {
 	if code != 0 || out != "a" || stderr != "note: truncated at 1 of 8 bytes; continue with --offset 1\n" {
 		t.Fatalf("utf8: %d, %q, %q", code, out, stderr)
 	}
+	// A character longer than the window is printed whole, so paging goes on.
+	code, out, stderr = run("cat", "apps/utf8", "text", "--offset", "1", "--max-bytes", "1")
+	if code != 0 || out != "€" || stderr != "note: truncated at 4 of 8 bytes; continue with --offset 4\n" {
+		t.Fatalf("over the window: %d, %q, %q", code, out, stderr)
+	}
 	code, out, stderr = run("cat", "apps/utf8", "text", "--offset", "1")
 	if code != 0 || out != "€日z" || stderr != "" {
 		t.Fatalf("continuation: %d, %q, %q", code, out, stderr)
+	}
+}
+
+// A commit message may come from anyone who can push, so it must not be able to
+// drive the terminal of whoever reads the log.
+func TestLogEscapesControlCharactersInMessages(t *testing.T) {
+	t.Parallel()
+	root, run := projectCLI(t)
+	if code, _, stderr := run("create", "apps/esc"); code != 0 {
+		t.Fatal(stderr)
+	}
+	cliFile(t, root, "apps/esc/a", "a")
+	message := "Red \x1b[31msubject\n\nbody\ttab \x1b]0;title\x07 \u202eend\r\nlast"
+	if code, _, stderr := run("commit", "apps/esc", "-m", message); code != 0 {
+		t.Fatal(stderr)
+	}
+	for _, args := range [][]string{{"log", "apps/esc"}, {"log", "apps/esc", "--full"}} {
+		code, out, stderr := run(args...)
+		if code != 0 || strings.ContainsAny(out, "\x1b\x07\r\u202e") || !strings.Contains(out, `Red \x1b[31msubject`) {
+			t.Errorf("%v: %d, %q, %q", args, code, out, stderr)
+		}
+		if len(args) == 3 && !strings.Contains(out, "    body\ttab \\x1b]0;title\\a \\u202eend\n    last\n") {
+			t.Errorf("full message: %q", out)
+		}
+	}
+	if code, out, stderr := run("log", "apps/esc", "--json"); code != 0 || !strings.Contains(out, `"subject":"Red \u001b[31msubject"`) {
+		t.Errorf("json: %d, %q, %q", code, out, stderr)
 	}
 }
 

@@ -136,6 +136,56 @@ func (r *BlobReader) Close() error {
 	return nil
 }
 
+// StreamBlob runs read over the content of blob oid as git writes it, so the
+// caller keeps only what it needs. When read returns before the end, git is
+// stopped, and that is no failure. Git failing on its own is one, whatever read
+// made of what it got.
+func (e *Executor) StreamBlob(ctx context.Context, oid string, read func(io.Reader) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	running, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd := e.command(running, []string{"cat-file", "blob", oid}, RunOptions{ReadOnly: true})
+	stderr := &limitedBuffer{limit: maxStderrBytes}
+	cmd.Stderr = stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return startFailure(err)
+	}
+	out := &endReader{r: stdout}
+	readErr := read(out)
+	if !out.ended {
+		stop()
+	}
+	// Wait also after stopping git, so that no process is left behind.
+	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// After the end, any failure is git's. Before it, only an exit of its own
+	// is: being killed here is how it was stopped.
+	if waitErr != nil && (out.ended || (cmd.ProcessState.Exited() && !cmd.ProcessState.Success())) {
+		return commandFailure(waitErr, stderr.String())
+	}
+	return readErr
+}
+
+// endReader remembers that its reader was read to the end.
+type endReader struct {
+	r     io.Reader
+	ended bool
+}
+
+func (r *endReader) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	r.ended = r.ended || err != nil
+	return n, err
+}
+
 // ExportEntries lists every tracked file of a commit in tree order, with full
 // paths, modes and sizes; directories are not listed. A gitlink (a nested
 // repository) can't be exported and fails with NESTED_REPOSITORY.

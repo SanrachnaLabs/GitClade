@@ -224,8 +224,9 @@ func (a *app) run(ctx context.Context, args []string) int {
 	if err != nil {
 		return a.fail(ctx, err, cmd)
 	}
-	// A clone of a server's project (clade+https://…) reads no store: the server does.
-	remoteClone := cmd.name == "clone" && len(positional) > 0 && serveproto.IsUserURL(positional[0])
+	// A clone of a server's project (clade+https://…) reads no store: the server
+	// does. A bare https:// address reads none either: clone says what to type.
+	remoteClone := cmd.name == "clone" && len(positional) > 0 && (serveproto.IsUserURL(positional[0]) || serveproto.IsServerURL(positional[0]))
 	if options.Root == "" && !remoteClone {
 		return a.fail(ctx, &clierr.Error{
 			Code: clierr.StoreNotFound, Message: "no store root is set",
@@ -249,14 +250,16 @@ func (a *app) run(ctx context.Context, args []string) int {
 	}
 	err = cmd.handler(ctx, invocation{options: options, store: store, args: positional, flags: cmd.values, output: a.output, getenv: a.getenv, helperDir: a.helperDir})
 	failCtx := ctx
-	if cmd.name == "serve" && err == nil {
-		// SIGTERM is how a server is stopped: finishing in time is a success.
+	if err == nil && (cmd.write || cmd.name == "serve") {
+		// The command finished: an interrupt that came too late to stop a
+		// write, or the SIGTERM that stops a server, is not a failure.
 		failCtx = context.Background()
 	}
 	code := a.fail(failCtx, err, cmd)
 	// Engine handlers have returned, releasing all command locks. Maintenance
 	// errors (including cancellation during maintenance) cannot undo this result.
-	if code == 0 && cmd.write && !cmd.values.dryRun && a.getenv("CLADE_AUTO_MAINTAIN") != "0" {
+	// After a Ctrl-C that the write finished through, don't start more work.
+	if code == 0 && ctx.Err() == nil && cmd.write && !cmd.values.dryRun && a.getenv("CLADE_AUTO_MAINTAIN") != "0" {
 		if note := store.AutoMaintain(ctx); note != "" {
 			a.Note("%s", note)
 		}
@@ -265,7 +268,7 @@ func (a *app) run(ctx context.Context, args []string) int {
 }
 
 func (a *app) fail(ctx context.Context, err error, cmd *command) int {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && !clierr.IsFinal(err) {
 		err = ctx.Err()
 	}
 	if err == nil {

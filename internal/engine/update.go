@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -603,6 +604,11 @@ func (s *Store) settleUpdate(ctx context.Context, project string, specs []pathSp
 	}
 	sort.Strings(paths)
 	var edits []git.TreeEdit
+	// Which files the merge brings in changes with the sides taken.
+	incoming := map[string]bool{}
+	for _, path := range state.Incoming {
+		incoming[path] = true
+	}
 	for _, path := range paths {
 		spec := bestSpec(specs, path)
 		want, report := ours, &details.KeptOwn
@@ -611,6 +617,11 @@ func (s *Store) settleUpdate(ctx context.Context, project string, specs []pathSp
 		}
 		desired, hasDesired := want[path]
 		current, hasCurrent := work[path]
+		if _, inHead := ours[path]; hasDesired && !inHead {
+			incoming[path] = true
+		} else if !hasDesired {
+			delete(incoming, path)
+		}
 		same := hasDesired == hasCurrent && (!hasDesired || (desired.Mode == current.Mode && desired.SHA == current.SHA))
 		if !same {
 			edit := git.TreeEdit{Path: path}
@@ -623,15 +634,33 @@ func (s *Store) settleUpdate(ctx context.Context, project string, specs []pathSp
 			*report = append(*report, path)
 		}
 	}
+	left := *state
+	left.Incoming = nil
+	for path := range incoming {
+		left.Incoming = append(left.Incoming, path)
+	}
+	sort.Strings(left.Incoming)
+	var settled string
 	if len(edits) > 0 {
-		settled, err := s.editTree(ctx, tree, edits)
-		if err != nil {
+		if settled, err = s.editTree(ctx, tree, edits); err != nil {
 			return MergeResult{}, err
 		}
-		if err := s.checkIgnoredObstructions(ctx, project, into, tree, settled, opUpdate); err != nil {
+		if err := s.checkIgnoredObstructions(ctx, s.Executor(), project, into, tree, settled, opUpdate); err != nil {
 			return MergeResult{}, err
 		}
-		if !dryRun {
+	}
+	if !dryRun {
+		if ctx, err = noReturn(ctx); err != nil {
+			return MergeResult{}, err
+		}
+		// Recorded before the files appear, so a kill can't leave one that
+		// the next snapshot drops as ignored.
+		if !slices.Equal(left.Incoming, state.Incoming) {
+			if err := s.writeMergeState(project, into, left); err != nil {
+				return MergeResult{}, err
+			}
+		}
+		if len(edits) > 0 {
 			// The index holds exactly the workspace just staged, so read-tree
 			// changes only the named files, safely inside the workspace.
 			if _, err := s.BranchExecutor(project, into).Run(ctx, []string{"read-tree", "--reset", "-u", settled}, git.RunOptions{}); err != nil {
@@ -639,7 +668,6 @@ func (s *Store) settleUpdate(ctx context.Context, project string, specs []pathSp
 			}
 		}
 	}
-	left := *state
 	left.Conflicts = nil
 	for _, c := range state.Conflicts {
 		if bestSpec(specs, c.Path) == nil {

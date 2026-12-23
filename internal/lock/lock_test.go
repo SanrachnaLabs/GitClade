@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -278,4 +279,20 @@ func TestInvalidLockArguments(t *testing.T) {
 			t.Fatalf("invalid arguments accepted: %v", err)
 		}
 	}
+}
+
+// A process that another goroutine is just starting holds a copy of every
+// descriptor until its exec. Release must free the lock all the same.
+func TestReleaseFreesTheLockDespiteACopy(t *testing.T) {
+	path := MaintenancePath(t.TempDir())
+	held := takeLock(t, path, Exclusive)
+	duplicate, err := syscall.Dup(int(held.file.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(duplicate)
+	if err := held.Release(); err != nil {
+		t.Fatal(err)
+	}
+	takeLock(t, path, Exclusive)
 }

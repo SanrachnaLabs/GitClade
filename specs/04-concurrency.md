@@ -12,7 +12,8 @@ adds no lock and no state of its own: every request takes the locks the CLI
 command would, in the same order (§2), so a server and CLI processes on the same
 store coordinate exactly like two CLI processes. What it adds is bounded work: at
 most `--max-concurrent` requests in flight (the next gets `SERVER_BUSY` at once, it
-doesn't queue), a body of at most `--max-body`, a request time of 10 minutes
+doesn't queue), a body of at most `--max-body`, a request time of at most
+`--request-timeout` (default 1 h)
 (a request that waits longer for a lock is `LOCKED`, retryable, as with
 `--lock-timeout`), and a pushed pack goes to a private quarantine folder before
 it may touch the store (§6). The token file is rewritten under its own lock
@@ -57,7 +58,7 @@ All locks are **`flock(2)` advisory locks** on files under `.store/locks/`.
 | Creation | `_create.lock` | exclusive | `create`, `fork`, `delete` and `undelete`, only across the nesting check and the ref creation or deletion |
 | Project | `<project>/_p.lock` | shared / exclusive | Shared: every branch-level write, including a push through git. Exclusive: `create`, `fork`, `delete`, `undelete`. |
 | Branch | `<project>/_b/<branch>.lock` | exclusive | Every workspace command on that branch |
-| Branch name | `<project>/_n/<first-segment>.lock` | exclusive | `branch create` and `branch delete`, so `agent` and `agent/x` can't be created or removed at the same time |
+| Branch name | `<project>/_n/<first-part>.lock`, in lower case | exclusive | `branch create` and `branch delete`, so `agent` and `agent/x`, or `fix` and `Fix`, can't be created or removed at the same time |
 | Maintenance | `_maintenance.lock` | exclusive, no waiting | `maintain` |
 
 **Lock order is always creation → project → branch name → branch.** `delete` takes all
@@ -157,10 +158,12 @@ safe while commits are running because:
   messages and stdin is absent or can be rewound. That is safe because the
   failure comes before anything of that object is written, loose objects are
   content-addressed (writing one twice is harmless), and the index and refs
-  change only through lock files git has released when it exits. A git process
-  whose input is a stream (`unpack-objects` for a small push, 02 "Applying a
-  push") can't be run again; that push fails and the client retries it as any
-  push. `clade` never removes anything under `objects/` itself.
+  change only through lock files git has released when it exits. A small push
+  writes its objects with `unpack-objects`, which reads a stream (02 "Applying
+  a push"), so `clade` runs the pair again, `pack-objects` and
+  `unpack-objects`: the same errors, the same 10 times. The commits it packs
+  are still in the clone or the quarantine. `clade` never removes anything
+  under `objects/` itself.
 - Soft-deleted branches stay reachable through `refs/clade/deleted/*`, so their
   objects are never pruned.
 
@@ -170,23 +173,74 @@ Every write is ordered so that a crash or kill at any step leaves a state
 that is either valid, or detectable by `clade verify` and fixable with a
 documented command. **The ref update is always the commit point.**
 
+**Interrupts** (`SIGINT`, `SIGTERM`, a server time limit). Everything slow or
+harmless (reading, staging, writing commit objects, building in `tmp/`) stops at
+once. The **point of no return** is just before the first change to files that
+others can see. From there to the end of the ref update git runs without
+cancellation: the command finishes and reports its result, so an interrupted
+write either happened or didn't. Where the ref update is the only such change
+(`commit`, `update --skip`, `emancipate`, `rejoin`), and in `create`, whose new
+folder is removed again, the ref update itself is that point. A ref update is
+never killed: it has 60 s, above git's 30 s wait for the reftable lock. A second
+signal ends `clade` at once; that is a kill, as in the table. Git passes the
+signal that ends it on to `git-remote-clade`, which so gets one Ctrl-C twice:
+the helper takes signals within a second of the first as that one.
+
+A push of several refs that is interrupted between them answers for each: what
+moved, and `INTERRUPTED` (unchanged) for the refs not reached. In a terminal,
+Ctrl-C ends git as well, so the helper also names on stderr the refs that moved;
+the clone learns of them at its next fetch.
+
+A push to `clade serve` is applied by another process, which the signal doesn't
+reach. A server changes nothing before it has the whole request (a body that is
+cut off is refused), so:
+
+- **Before the last byte of the request is sent**, an interrupt ends the push at
+  once: each ref is `INTERRUPTED`, "… before the server had all of it; `<ref>`
+  was not changed". This includes the pause before trying a busy server again.
+  A dry run changes nothing, so it always ends at once.
+- **After that**, the helper says on stderr that it is waiting and gives the
+  server's answer 10 s to come. With an answer, it reports each ref as usual and
+  names on stderr the ones that moved. With none, each ref is `INTERRUPTED`, "…
+  may or may not have been pushed", and `git fetch` shows the result.
+- **A second signal** ends the helper at once, as everywhere. In a terminal, git
+  has ended at the first Ctrl-C and the shell has its prompt back, so a further
+  Ctrl-C no longer reaches the helper; the answer is printed there when it
+  comes, or after the 10 s.
+
+**A failed ref update** is judged by the refs, read back. With every ref at its
+new value it is a success. Otherwise the command fails and puts the files back;
+`restore` leaves its recovery hint instead, as it can be run again. If the refs
+can't be read, nothing is undone or deleted, and the error says to run
+`clade verify`.
+
 | Command | Order | If killed before the ref update |
 |---|---|---|
 | `commit` | stage → write commit → CAS ref → (if merging) delete state file | Ref and workspace unchanged. Running `commit` again redoes it. A kill after the CAS but before the state file is deleted is handled by the stale-merge-state check below. |
-| `restore` | stage → discard check → delete merge state → update workspace files → commit → CAS ref | Ref unchanged, but the workspace may be partly restored. `status` shows it as dirty. Run `restore --rev HEAD --discard`. |
-| `merge` (fast-forward or clean) | stage → update workspace files → (commit) → CAS ref | The same: the workspace may be partly merged. Run `restore --rev HEAD --discard`, then merge again. |
-| `merge` (conflict) | stage → write state file → update workspace files | No ref changes at all. The state exists, so `status` shows `merging`. Abort with `restore --rev HEAD --discard`, or resolve and commit. |
+| `restore` | stage → discard check → write commit → delete merge state → update workspace files → CAS ref | Ref unchanged, but the workspace may be partly restored. `status` shows it as dirty. Run `restore --rev HEAD --discard`. |
+| `merge` (fast-forward or clean) | stage → (write commit) → update workspace files → CAS ref | The same: the workspace may be partly merged. Run `restore --rev HEAD --discard`, then merge again. |
+| `merge` (conflict) | stage → write state file with `filesPending` → update workspace files → rewrite it without | No ref changes at all. The state exists, so `status` shows `merging`. While it has `filesPending`, files may be missing, so `commit` refuses (01 §6): abort with `restore --rev HEAD --discard` and merge again. |
 | `update` | as `merge`, with the owned-path and `--take-upstream`/`--keep-own` edits applied to the merge result before the workspace changes; `--skip`: write commit → CAS ref | As `merge`; the state says `updating`. A `--skip` that is killed before the CAS changes nothing. Settling paths of an update in progress (`--take-upstream`/`--keep-own`): stage → update the named workspace files → rewrite the state file; if killed in between, the files are settled and `status` still lists them only while they hold markers. |
-| `update --all-forks-of` | per project, as `update`; the record is rewritten after each project | Each finished project is updated (its ref update was the commit point) and every other one is untouched; a project killed mid-update is as for `update`. The record lists the finished projects and has no `finishedAt`. Run the same command again: finished projects are up to date. |
-| push through git (`clade::` remote, spec 30) | check new commits in the clone → copy objects (`pack-objects` → `unpack-objects` for fewer than 100 objects, else `index-pack --fix-thin`, in the store) → project shared + branch exclusive → recheck head → stage (clean) → update workspace (`read-tree -m -u`) → CAS ref | Ref and workspace unchanged; the store holds unreferenced objects, which `gc` keeps for 2 weeks (§5). A kill between the workspace update and the CAS leaves the workspace as in `merge`: run `restore --rev HEAD --discard`. A retry is an ordinary push. A new branch runs as `branch create`, a deletion as `branch delete`. After the session, a push that moved a ref runs the automatic maintenance (02 "Applying a push"), with no lock held and no effect on the push's result. |
-| push through `clade serve` | pack → quarantine folder (`index-pack --strict`, no `--fix-thin`) → object rule and the checks of a push (above), reading the quarantine with the store as alternate → copy the accepted refs' objects into the store → as a push through git: shared project + exclusive branch lock → … → CAS ref | As a push through git, and the quarantine is removed whatever happens. A kill leaves a `.store/tmp/quarantine-*` folder, which `maintain` removes after 24 h; the store has no object of a refused ref. A client that goes away mid-push doesn't stop a push that has begun to be applied (it ends, or not, as an ordinary push); a fetch stops when the client goes away. |
+| `update --all-forks-of` | per project, as `update`; the record is rewritten after each project | Each finished project is updated (its ref update was the commit point) and every other one is untouched; a project killed mid-update is as for `update`. The record lists the finished projects and has no `finishedAt`. Run the same command again: finished projects are up to date, and a `--conflicts-to-branch` branch that was made but not updated is updated. |
+| push through git (`clade::` remote, spec 30) | check new commits in the clone → project shared + branch exclusive → recheck head → stage (clean) → ignored files in the way → copy objects (`pack-objects` → `unpack-objects` for fewer than 100 objects, else `index-pack --fix-thin`, in the store) → update workspace (`read-tree -m -u`) → CAS ref | Ref and workspace unchanged. A refused push copies nothing; a kill or I/O error after the copy leaves unreferenced objects, which `gc` keeps for 2 weeks (§5). A kill between the workspace update and the CAS leaves the workspace as in `merge`: run `restore --rev HEAD --discard`. A retry is an ordinary push. A new branch runs as `branch create`, a deletion as `branch delete`. After the session, a push that moved a ref runs the automatic maintenance (02 "Applying a push"), with no lock held and no effect on the push's result. |
+| push through `clade serve` | pack → quarantine folder (`index-pack --strict`, no `--fix-thin`) → object rule and the checks of a push (above), reading the quarantine with the store as alternate → as a push through git, per ref: shared project + exclusive branch lock → recheck → copy that ref's objects into the store → … → CAS ref | As a push through git, and the quarantine is removed whatever happens. A kill leaves a `.store/tmp/quarantine-*` folder, which `maintain` removes after 24 h; the store has no object of a refused ref. A client that goes away mid-push doesn't stop a push that has begun to be applied (it ends, or not, as an ordinary push); a fetch stops when the client goes away. |
 | `create` | mkdir + `.clade-pending` → stage → commit → CAS create → remove `.clade-pending` | The folder has a `.clade-pending` file and no ref (`orphan_project_dir`). Retrying gives `WORKSPACE_EXISTS`, with a hint to use `--adopt`. |
 | `fork` | build in `.store/tmp/x` with `.clade-pending` → rename into place → CAS create → remove `.clade-pending` | If before the rename: garbage in `tmp/`, removed by `maintain` after 24 h. If after: the same as `create`. If the CAS fails: the folder is removed. |
-| `branch create` | build in tmp → rename into `.store/branches/...` → ref transaction | An orphan branch workspace. Harmless: the next `branch create` with that name replaces it, and `verify` reports it. |
-| `branch delete` / `delete` | stage → tombstones → rename into trash → ref transaction | If the transaction fails, the renames are undone. On a kill between the rename and the transaction: `missing_workspace`, with the files in `trash/`. Recovery is manual (operator README). |
+| `branch create` | build in tmp → rename into `.store/branches/...` → ref transaction | An orphan branch workspace. Harmless: the next `branch create` with that name moves it to trash, and `verify` reports it. |
+| `branch delete` / `delete` | stage → tombstones → new folder in `trash/` → rename workspaces into it → ref transaction | If the transaction fails, the renames are undone and the empty folder removed. On a kill between the rename and the transaction: `missing_workspace`, with the files in that folder (`trash/<project>@<branch>-<stamp>/<branch>` for a branch). Recovery is manual (operator README). |
 | `undelete` | rebuild missing workspaces in `tmp/` → move workspaces and records out of trash → ref transaction | If the transaction fails, every move is undone. On a kill between the moves and the transaction, the folders are in place but the deleted refs are unchanged, so a retry stops at `WORKSPACE_EXISTS`: move each folder back to `trash/<project>-<stamp>/<branch>` and run it again. |
 
-- **Index cache:** a kill can leave a half-written `<branch>.index.lock`. Git
+- **Clone:** `clone` writes nothing in the store and takes no lock. It builds
+  in `<dir>/.clade-tmp-<random>` and moves the result up without ever replacing
+  a file, `.git` first, so of two clones into one `<dir>` only one gets further.
+  A kill leaves that folder, and if it came during the move, part of the clone.
+  `maintain` can't see it; the user deletes it (02, `clade clone`).
+- **Export:** `export` takes no lock. It never replaces a file: a folder is
+  renamed into place, and an archive is hard-linked, or where links don't work
+  created exclusively and copied (02, `clade export`).
+- **Index cache:** every snapshot starts from the branch head, or from the
+  merge in progress, never from what an earlier command left in the index (01
+  §7), so a command that was killed or refused affects no later one. A kill can leave a half-written `<branch>@.index.lock`. Git
   refuses to write while it exists. Because only the branch-lock holder
   touches the index, `clade` deletes a leftover `.index.lock` **after
   acquiring the branch flock**. A dead process left it, by construction.

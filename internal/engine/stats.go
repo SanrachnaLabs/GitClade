@@ -20,7 +20,7 @@ type StoreStats struct {
 	MergesInProgress int
 	Objects          git.ObjectStats
 	// Workspace figures are the tracked files at every branch head: what the
-	// workspaces hold, not counting ignored files such as node_modules.
+	// workspaces hold, not counting ignored files such as .env.
 	WorkspaceFiles, WorkspaceBytes int64
 	TrashEntries                   int
 	TrashBytes                     int64
@@ -65,7 +65,7 @@ func (s *Store) Stats(ctx context.Context) (StoreStats, error) {
 		if err != nil {
 			return err
 		}
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") && !strings.HasPrefix(entry.Name(), ".") {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), stateSuffix) && !strings.HasPrefix(entry.Name(), ".") {
 			stats.MergesInProgress++
 		}
 		return nil

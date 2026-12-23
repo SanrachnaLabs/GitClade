@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -69,8 +71,8 @@ func TestBranchCreateListAndNames(t *testing.T) {
 		code clierr.Code
 	}{
 		{"main", clierr.BranchExists}, {"region-filter", clierr.BranchExists},
-		{"region-filter/x", clierr.BranchNameConflict}, {"Bad", clierr.InvalidBranchName},
-		{"a//b", clierr.InvalidBranchName}, {"a/b/c/d/e", clierr.InvalidBranchName}, {"_b", clierr.InvalidBranchName},
+		{"region-filter/x", clierr.BranchNameConflict}, {"Region-Filter", clierr.BranchNameConflict},
+		{"a//b", clierr.InvalidBranchName}, {"a b", clierr.InvalidBranchName}, {"-b", clierr.InvalidBranchName},
 	} {
 		_, err := s.CreateBranch(ctx, projectOptions(), p.Project, tc.name, BranchCreateOptions{})
 		wantCode(t, err, tc.code)
@@ -187,6 +189,108 @@ func TestBranchDelete(t *testing.T) {
 	}
 	_, err = s.Cat(ctx, p.Project, "wip.txt", CatOptions{Revision: result.Tombstone, MaxBytes: 100})
 	wantCode(t, err, clierr.RevisionNotFound)
+}
+
+// age sets the times of a folder and everything in it days into the past.
+func age(t *testing.T, root string, days int) {
+	t.Helper()
+	then := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+	err := filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(path, then, then)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A workspace nobody touched for weeks is trash from the moment it is deleted,
+// not from its last edit: maintain may run seconds after the delete.
+func TestDeletedBranchStaysInTrashSevenDays(t *testing.T) {
+	t.Parallel()
+	s := projectStore(t)
+	ctx := context.Background()
+	p := createProject(t, s, "apps/idle", map[string]string{"src/a.txt": "a\n"})
+	b := createBranch(t, s, p.Project, "agent/idle", "")
+	putFile(t, filepath.Join(b.Workspace, ".env"), "SECRET=1\n")
+	age(t, b.Workspace, 30)
+
+	result, err := s.DeleteBranch(ctx, projectOptions(), p.Project, "agent/idle", BranchDeleteOptions{Confirm: "agent/idle"})
+	if err != nil || result.Tombstone != "" {
+		t.Fatalf("delete = %+v, %v (.env must be in no commit)", result, err)
+	}
+	maintained, err := s.Maintain(ctx, false)
+	if err != nil || maintained.TrashRemoved != 0 {
+		t.Fatalf("maintain right after the delete = %+v, %v", maintained, err)
+	}
+	if got := readFile(t, filepath.Join(result.Trash, ".env")); got != "SECRET=1\n" {
+		t.Fatalf(".env in trash = %q", got)
+	}
+	stamp := strconv.FormatInt(projectOptions().Now().UnixNano(), 10)
+	container := filepath.Join(s.Root, ".store", "trash", "apps%2Fidle@agent%2Fidle-"+stamp)
+	if result.Trash != filepath.Join(container, "agent%2Fidle") {
+		t.Fatalf("trash = %s", result.Trash)
+	}
+
+	// Seven days after the delete it goes, container and all.
+	age(t, container, 8)
+	maintained, err = s.Maintain(ctx, false)
+	if err != nil || maintained.TrashRemoved != 1 {
+		t.Fatalf("maintain eight days later = %+v, %v", maintained, err)
+	}
+	if _, err := os.Lstat(container); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old trash left: %v", err)
+	}
+}
+
+func TestDeleteBranchFailureLeavesNoTrash(t *testing.T) {
+	t.Parallel()
+	s := projectStore(t)
+	ctx := context.Background()
+	p := createProject(t, s, "apps/back", map[string]string{"a.txt": "a\n"})
+	b := createBranch(t, s, p.Project, "agent/back", "")
+	putFile(t, filepath.Join(b.Workspace, ".env"), "SECRET=1\n")
+	trash := filepath.Join(s.Root, ".store", "trash")
+	noTrash := func() {
+		t.Helper()
+		if entries, err := os.ReadDir(trash); err != nil || len(entries) != 0 {
+			t.Fatalf("trash = %v, %v", entries, err)
+		}
+	}
+	moved := false
+	s.beforeDeleteRefs = func() {
+		_, err := os.Lstat(b.Workspace)
+		moved = errors.Is(err, os.ErrNotExist)
+		// A deleted ref in the way makes the real ref transaction fail.
+		ref := "refs/clade/deleted/" + p.Project + "/_b/agent/back/" + strconv.FormatInt(projectOptions().Now().UnixNano(), 10)
+		runGit(t, s.Executor(), "update-ref", ref, p.Head)
+	}
+	_, err := s.DeleteBranch(ctx, projectOptions(), p.Project, "agent/back", BranchDeleteOptions{Confirm: "agent/back"})
+	wantCode(t, err, clierr.GitFailed)
+	if !moved {
+		t.Fatal("the failure was injected before the workspace moved")
+	}
+	if got := readFile(t, filepath.Join(b.Workspace, ".env")); got != "SECRET=1\n" {
+		t.Fatalf(".env = %q", got)
+	}
+	if got := branchHead(t, s, p.Project, "agent/back"); got != b.Head {
+		t.Fatalf("head = %s", got)
+	}
+	noTrash()
+
+	// A workspace that is already gone leaves nothing to keep.
+	s.beforeDeleteRefs = nil
+	gone := createBranch(t, s, p.Project, "gone", "")
+	if err := os.RemoveAll(gone.Workspace); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.DeleteBranch(ctx, projectOptions(), p.Project, "gone", BranchDeleteOptions{Confirm: "gone"})
+	if err != nil || result.Trash != "" {
+		t.Fatalf("delete of a missing workspace = %+v, %v", result, err)
+	}
+	noTrash()
 }
 
 func TestMergeOutcomes(t *testing.T) {
@@ -656,6 +760,8 @@ func TestStoreIgnoreRulesWin(t *testing.T) {
 	t.Parallel()
 	s := projectStore(t)
 	ctx := context.Background()
+	// The operator's own rules, on top of the default .env ones.
+	putFile(t, s.IgnoreFile, readFile(t, s.IgnoreFile)+"node_modules/\n*.log\n")
 	p := createProject(t, s, "apps/rules", map[string]string{"a.txt": "a\n"})
 	reinclude := "!.env\n!.env.*\n!node_modules/\n!*.log\n.env.example\nlocal-only.txt\n"
 	putFile(t, filepath.Join(p.Workspace, ".gitignore"), reinclude)

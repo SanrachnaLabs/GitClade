@@ -88,8 +88,8 @@ type PushHeader struct {
 	DryRun  bool     `json:"dry_run,omitempty"`
 }
 
-// MaxHeader bounds a push's JSON header.
-const MaxHeader = 1 << 20
+// MaxHeader bounds a push's JSON header, and what the client reads of an error.
+const MaxHeader = 64 << 20
 
 // WritePush writes the header of a push in front of its pack: a 4-byte
 // big-endian length, then the JSON.
@@ -118,9 +118,14 @@ func ReadPushHeader(r io.Reader) (PushHeader, error) {
 	if n == 0 || n > MaxHeader {
 		return PushHeader{}, fmt.Errorf("push header of %d bytes", n)
 	}
-	data := make([]byte, n)
-	if _, err := io.ReadFull(r, data); err != nil {
+	// The length is only the client's word so far: the buffer grows with what
+	// arrives.
+	data, err := io.ReadAll(io.LimitReader(r, int64(n)))
+	if err != nil {
 		return PushHeader{}, err
+	}
+	if len(data) < int(n) {
+		return PushHeader{}, io.ErrUnexpectedEOF
 	}
 	var h PushHeader
 	if err := json.Unmarshal(data, &h); err != nil {
@@ -168,7 +173,7 @@ func Status(code clierr.Code) int {
 		return 503
 	case clierr.Locked, clierr.HeadMoved:
 		return 409
-	case clierr.Internal, clierr.GitFailed, clierr.GitUnsupported, clierr.StoreNotFound, clierr.UnsupportedFormat:
+	case clierr.Internal, clierr.GitFailed, clierr.GitUnsupported, clierr.StoreNotFound, clierr.UnsupportedFormat, clierr.InvalidConfig:
 		return 500
 	case clierr.Interrupted:
 		return 503
@@ -253,9 +258,19 @@ const (
 	HelperScheme    = "clade::"
 )
 
-// IsUserURL reports whether s is a clade+http(s):// URL, as given to clade clone.
+// IsUserURL reports whether s is an address of a server's project, as given to
+// clade clone: clade+http(s)://…, or the clade::http(s)://… that git remote -v
+// shows in a clone.
 func IsUserURL(s string) bool {
+	if rest, ok := strings.CutPrefix(s, HelperScheme); ok {
+		return IsServerURL(rest)
+	}
 	return strings.HasPrefix(s, UserSchemeHTTPS) || strings.HasPrefix(s, UserSchemeHTTP)
+}
+
+// Address is the http(s):// part of an address IsUserURL accepts.
+func Address(userURL string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(userURL, "clade+"), HelperScheme)
 }
 
 // HelperURL turns a clade+https:// URL into the clade:: URL git is given.
@@ -277,7 +292,9 @@ func Parse(rest string) (Target, error) {
 		return Target{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "not a server URL: " + redact(rest),
 			Hints: []clierr.Hint{clierr.Say("Use clade+https://<host>:<port>/<project>.")}}
 	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	// No host or project has an "@": one that is left is part of a password with
+	// an unescaped "/", which the rest of the URL would show.
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Contains(rest, "@") {
 		return Target{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "a server URL has no credentials, query or fragment",
 			Hints: []clierr.Hint{clierr.Say("The token comes from CLADE_TOKEN, never from the URL.")}}
 	}
@@ -287,7 +304,8 @@ func Parse(rest string) (Target, error) {
 }
 
 func redact(s string) string {
-	if i := strings.Index(s, "@"); i >= 0 {
+	// The last one: a password may hold an "@" of its own.
+	if i := strings.LastIndex(s, "@"); i >= 0 {
 		return "…" + s[i:]
 	}
 	return s

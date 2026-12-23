@@ -12,10 +12,11 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── clade.json                      # store format version, created by `clade init`, never rewritten
 │   ├── repo.git/                       # bare repository (reftable ref format)
 │   ├── ignore                          # store-wide file ignore rules (core.excludesFile, §8)
+│   ├── config                          # two optional settings (§1 "Settings"); not created by `clade init`
 │   ├── branches/<project>/_b/<branch>/ # workspaces of non-main branches
-│   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache, §7)
-│   ├── merges/<project>/_b/<branch>.json     # merge-in-progress state (02, `clade merge`)
-│   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why (§6)
+│   ├── indexes/<project>/_b/<branch>@.index  # per-branch git index (a cache, §7)
+│   ├── merges/<project>/_b/<branch>@.json    # merge-in-progress state (02, `clade merge`)
+│   ├── branch-created/<project>/_b/<branch>@.json  # who created a branch and why (§6)
 │   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor (02, `clade changes`); created on first use. Full (gzip) or a delta against another snapshot (§1 "Change-feed snapshots"); capped at 256 MiB by `maintain`
 │   ├── lineage/<project>.json          # lineage cache: a project's parent and whether it follows it (§5, 02 `clade forks`); a cache of history, rebuilt when missing
 │   ├── rollouts/<template>/<unixNano>.json   # one record per `update --all-forks-of` run (02 `clade update`); advisory, pruned by `maintain` after 90 days
@@ -26,7 +27,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── serve/tokens.json               # tokens of `clade serve` (02): SHA-256 of each secret, actor, project patterns; mode 0600 in a 0700 folder; created by `serve token add`; never served by any API
 │   ├── locks/<project>/_p.lock         # project lock
 │   ├── locks/<project>/_b/<branch>.lock      # branch lock
-│   ├── locks/<project>/_n/<first-segment>.lock   # branch name lock (create/delete)
+│   ├── locks/<project>/_n/<first-part>.lock      # branch name lock (create/delete), in lower case
 │   ├── tmp/                            # scratch space for in-flight operations (`quarantine-*`: a push through `clade serve` in flight, removed when it ends; 02)
 │   └── trash/                          # soft-deleted workspaces, merge states and branch records
 ├── apps/
@@ -44,7 +45,14 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
   branch folder can never match a pattern and look like a new project.
 - Everything internal sits under `.store/` with keys of the form
   `<project>/_b/<branch>`. The `_b` segment can never appear in a project path
-  (§4), so these keys are unambiguous and never collide as files and folders.
+  (§4), so these keys are unambiguous.
+- Clade's own files for a branch put an `@` before the suffix
+  (`<branch>@.index`, `<branch>@.json`). No branch name has an `@`, so the file
+  of branch `a` is never where the folder of a branch `a.index/b` goes. Lock
+  files are `<branch>.lock`: git refuses a part ending in `.lock`.
+- A file name in `.store/trash` is the project, `<project>@<branch>` or the
+  branch with every `/` written as `%2F`. One that would pass 255 bytes is cut
+  and ends in `~` and a hash of the whole name.
 
 `clade.json`:
 
@@ -57,6 +65,32 @@ Every command MUST refuse a store whose `format` is unknown (`UNSUPPORTED_FORMAT
 **There is no project registry file.** The set of projects and branches is
 exactly the set of refs under `refs/heads/projects/` (§3). Workspace paths are
 always derived from IDs.
+
+### Settings
+
+`.store/config` is a file in git's config format that a store need not have:
+
+```ini
+[limits]
+	maxFileSize = 100m
+[trash]
+	keepDays = 7
+```
+
+| Key | Meaning | Default |
+|---|---|---|
+| `limits.maxFileSize` | The largest file clade stores, in bytes; `k`, `m` and `g` multiply by 1024. Above 0. | 100 MiB |
+| `trash.keepDays` | Days `maintain` leaves trash. `0`: the next run removes it. | 7 |
+
+- Git parses it (`git config --file`, no includes), at most once in a command
+  and only in a command that needs it: one that stages a workspace, checks a
+  push, runs maintenance or starts a server. Without the file no git process
+  runs.
+- It is read again at each use, so an edit needs no restart of `clade serve`.
+- A file that can't be read, an unknown key or an invalid value is
+  `INVALID_CONFIG`; the message names the file and the key, and the hint the
+  valid keys. A mistyped key is an error so that it can't silently do nothing.
+  `maintain` then removes and repacks nothing.
 
 ### Change-feed snapshots
 
@@ -274,14 +308,38 @@ conformance tests (06 §3).
 
 - Branch names are chosen freely by whoever creates the branch. GitClade
   imposes no prefix and no naming convention. The only limits are what is
-  safe as a git ref and a folder name:
-  - 1 to 4 segments joined by `/`, at most 200 bytes in total.
-  - Each segment has the project ID segment grammar: lowercase letters,
-    digits and hyphens, 1–63 characters, not starting or ending with a hyphen.
-- `/` groups branches, for example `agent/run-12` or `sahil/new-chart`. A
+  safe for git refs, folders and clones:
+  - ASCII letters, digits, `.`, `_`, `-`, and any number of `/`-separated
+    parts, at most 200 bytes in total. No `@` (it separates project and branch
+    in clade's records), no spaces and no other characters.
+  - Git's rules: no empty part, no part starting with `.` or ending in
+    `.lock` (in any capitals: macOS takes `a.LOCK` for `a.lock`), no `..`, no
+    trailing `.`.
+  - The name doesn't start with `-`, which a command would read as an option.
+    A later part may, since it is never an argument of its own.
+  - The name isn't `HEAD` and doesn't start with `HEAD/`, in any capitals: a
+    clone keeps `origin/HEAD` there.
+- `/` groups branches, for example `agent/run-12` or `release/v1.2`. A
   name can't be both a branch and a group: `agent` and `agent/x` can't both
   exist (`BRANCH_NAME_CONFLICT`), because git refs and folders can't hold
   both.
+- Names must differ in more than capitals, in every part they share: `Fix`
+  next to `fix`, `Agent` next to `agent/x` and `Agent/x` next to `agent/y` are
+  all `BRANCH_NAME_CONFLICT`, since macOS would put them in one folder. The
+  rule is the same everywhere, so a store can move between systems. Deleted
+  branches don't count.
+- Plain git can still make such a pair. Then every command that writes to
+  one of the two branches or its workspace, or takes a snapshot of the
+  workspace (`status`, `diff` of the workspace, `commit`, `restore`, `merge`
+  into it, `update`, `emancipate`, `rejoin`, `branch delete`, a push to it),
+  fails with `BRANCH_NAME_CONFLICT` and changes nothing: the command would
+  read or change the other branch's files. Commands that only read commits
+  keep working. `clade verify` says how to rename one.
+- Selecting a branch is exact: if only `fix` exists, `Fix` is
+  `BRANCH_NOT_FOUND`.
+- A name that goes on from a deleted branch's record (`a/<unixNano>` after
+  branch `a` was deleted at that stamp) is `BRANCH_NAME_CONFLICT`: it could
+  never be deleted (§3).
 - `main` is the only reserved name. It always exists, and it can't be created
   or deleted with `clade branch` commands.
 - Invalid input returns `INVALID_BRANCH_NAME`.
@@ -306,7 +364,7 @@ The grammar is deliberately small. A rev is never passed to git unvalidated.
 | `HEAD~N` | N first-parent steps back from that head, 1 ≤ N ≤ 10000. |
 | `@<branch>` | Head of another branch of the same project, for example `@main`. |
 | `@<branch>~N` | N first-parent steps back from that branch's head. |
-| 7–64 lowercase hex characters | A commit, possibly abbreviated. It must be unambiguous. |
+| 7–40 lowercase hex characters | A commit, possibly abbreviated. It must be unambiguous. |
 | `WORKSPACE` | The current contents of that branch's workspace. Only allowed where the spec says so (`diff --to`). |
 
 **Reachability rule:** a resolved commit MUST be reachable from at least one
@@ -335,6 +393,13 @@ read its inherited history, which is reachable by construction.
 | committer | `clade <clade@system.clade.invalid>` |
 | dates | Wall-clock UTC at commit time |
 | message | The `-m` message, a blank line, then the trailers |
+
+The author above is what clade writes itself. A commit that came through git
+(02, "The `clade::` remote") keeps its author as written: **any non-empty
+name**, and any email. It has no `Clade-Actor`, so its author is not an actor:
+who pushed it is an actor, and the push's reflog entry records it. Text output
+shows control characters, characters that reorder a line and bytes that aren't
+UTF-8 in such a name escaped (`\x1b`, `\u202e`); JSON has the name as it is.
 
 Trailers, in this order:
 
@@ -380,7 +445,7 @@ folder under `rollouts/` is the template's project ID, nested as a project is.
 
 ## 6. Merge state file and branch creation record
 
-`.store/merges/<project>/_b/<branch>.json` exists only while a merge is in
+`.store/merges/<project>/_b/<branch>@.json` exists only while a merge is in
 progress on that branch:
 
 ```json
@@ -389,6 +454,7 @@ progress on that branch:
   "fromCommit": "<sha>",
   "base": "<sha of the target branch head when the merge started>",
   "conflicts": [ { "path": "src/App.tsx", "kind": "content" } ],
+  "incoming": ["src/filters.ts"],
   "startedAt": "2026-12-10T09:00:00Z",
   "actor": { "kind": "agent", "id": "builder-7" }
 }
@@ -399,11 +465,23 @@ An update (`clade update`) is a merge that also has `"op": "update"` and
 upstream project (with `@<branch>` unless main). Both fields are absent for a
 merge of a branch.
 
+`incoming` lists the files the merge brings into the workspace that `base`
+does not have, so staging (§7) keeps tracking them. It is left out when there
+are none. Settling a path of an update (`--take-upstream`, `--keep-own`)
+rewrites it.
+
+`"filesPending": true` is written before the workspace is updated and removed
+once all files are there. If a later command finds it, the merge was killed or
+failed in between: the workspace may lack what the merge brings, with no
+conflict markers to show it. So `commit` and settling a path then fail with
+`MERGE_IN_PROGRESS`, `status` says so, and a rollout doesn't count the branch
+as holding the update. Abort it and merge again.
+
 This file is GitClade's equivalent of git's `MERGE_HEAD`. It is written with
 write-to-temp, `fsync`, then `rename`. It is only read or written while
 holding the branch lock.
 
-**Branch creation record.** `.store/branch-created/<project>/_b/<branch>.json`
+**Branch creation record.** `.store/branch-created/<project>/_b/<branch>@.json`
 says who created a branch and why, so the name doesn't have to:
 
 ```json
@@ -417,6 +495,13 @@ says who created a branch and why, so the name doesn't have to:
 }
 ```
 
+A branch made by a push through git has `"from": "push"` and, when that push
+brought commits the store didn't have, `"push": {"builtOn": ["<sha>", …]}`: the
+commits of the push are those reachable from `fromCommit` and from none of
+`builtOn`. `log` reads it to name their pusher (02 `clade log`). A push that
+builds on more than 100 commits writes no `push`, as do older records.
+`branch list` doesn't show the field.
+
 `branch create` writes it (temp, `fsync`, rename) before creating the ref,
 and removes it if the create fails. `branch delete` and `delete` remove it
 after the ref transaction (`delete` keeps them in trash for `undelete`). A record left without a ref (a crash in between)
@@ -429,19 +514,43 @@ creator.
 ## 7. Per-branch index
 
 Each branch has a permanent index at
-`.store/indexes/<project>/_b/<branch>.index`. It is **purely a cache** of
-"workspace as last staged". It lets git skip re-hashing files whose size and
-modification time haven't changed.
+`.store/indexes/<project>/_b/<branch>@.index`. It is **purely a cache**. It
+lets git skip re-hashing files whose size and modification time haven't
+changed. It never decides what is in a snapshot: git treats every path in its
+index as tracked, so ignore rules no longer apply to it. Every snapshot
+therefore starts from the branch head, or from the merge in progress, never
+from what an earlier command saw.
+
+A snapshot depends only on the branch head, the files on disk, the ignore
+rules (§8) and the merge in progress, if there is one. A file the head tracks
+stays tracked even if a `.gitignore` matches it, and so does a file the merge
+brings in. Any other file is included only if no ignore rule matches it now.
 
 - It is never exposed as a staging area. A commit is always a snapshot of the
   whole workspace.
 - If it is missing or corrupt, rebuild it with `read-tree <head>`. That is
-  slower once, but loses no data.
+  slower once, but loses no data. Before the first commit there is no head, and
+  staging starts from an empty index.
 - It is only read or written while holding the branch lock.
 
 ### Staging algorithm, shared by `status`, `commit`, `diff --to WORKSPACE`, `restore`, `merge` and the delete commands
 
+0. Reset the index to the head with `git read-tree -m -i <head>`. Entries that
+   match the head keep their stat data, so unchanged files are not hashed
+   again (changed ones are, by every command until they are committed). `-i`
+   because the workspace may have changed since the index was written. While a
+   merge is in progress (the state file's `base` is the head), then add the
+   files in `incoming` (§6) that are on disk, with `update-index --add
+   --replace`. A state file for another head, or one that can't be parsed,
+   counts as no merge.
 1. `git add -A -- .` with the branch's `GIT_WORK_TREE` and `GIT_INDEX_FILE`.
+   New objects go to a folder of the command's own in `.store/tmp/`
+   (`GIT_OBJECT_DIRECTORY`, with the store's objects as an alternate), and
+   are moved into the store before step 5. So a snapshot that is refused
+   leaves nothing in the store.
+   On macOS it runs with `core.fsyncMethod=batch`: one disk flush for all the
+   new objects instead of one each, so the first commit of a large project
+   takes seconds, not minutes. git documents it as just as safe there.
 2. Reject any gitlink entries in the index (mode `160000`). These mean a nested
    repository, for example an agent ran `git init` in a subfolder. Error:
    `NESTED_REPOSITORY`, listing the paths.
@@ -449,9 +558,11 @@ modification time haven't changed.
    paths.
    Reject any path containing a newline or a tab with `INVALID_PATH`, so that
    line-based CLI output stays unambiguous (05 §2).
-4. Check limits against newly staged blobs and fail before writing a tree:
-   - `FILE_TOO_LARGE`: any blob larger than `MaxFileBytes`, default 10 MiB.
-   - `TOO_MANY_FILES`: more index entries than `MaxFiles`, default 20,000.
+4. Check the size limit against the staged blobs and fail before writing a
+   tree: `FILE_TOO_LARGE` for any blob larger than `limits.maxFileSize`
+   (§1 "Settings"), default 100 MiB. Content that the head, or the other side of
+   a merge in progress, already has is accepted at any size, so lowering the
+   limit never blocks a project. There is no limit on the number of files.
 5. `git write-tree` produces the workspace tree `W`.
 6. Compare `W` with the head's tree `H`. `W == H` means clean.
 
@@ -472,8 +583,13 @@ included, ignores it. So an app's `.gitignore` can add ignores but can never
 re-include what the store ignores: a `!.env` line has no effect. This
 matters because `.gitignore` files are versioned content. They arrive through
 merges, forks and later pulls, and must not be able to expose a local
-secret or a dependency folder. Ignore policy belongs to whoever runs the
-store: to version a file the store ignores, edit `.store/ignore`.
+secret. Ignore policy for the store belongs to whoever runs it: to version a
+file the store ignores, edit `.store/ignore`.
+
+The store's own defaults cover only `.env` files, because history is never
+rewritten and a committed secret can't be taken back. Which other files
+belong in a project (dependencies, build output, logs) is the project's
+choice, made in its `.gitignore`.
 
 git itself gives `.gitignore` precedence over `core.excludesFile`, so
 staging adds a step: after `git add -A`, `git ls-files --cached --ignored
@@ -491,23 +607,12 @@ The sources:
    these defaults:
 
    ```gitignore
-   node_modules/
-   .pnpm-store/
-   dist/
-   build/
-   .next/
-   .nuxt/
-   .svelte-kit/
-   .turbo/
-   .cache/
-   .vercel/
-   coverage/
-   *.log
-   .DS_Store
    .env
    .env.*
    !.env.example
    ```
+
+   It writes the file once. clade never changes it afterwards.
 
 3. `repo.git/info/exclude`, which is internal and fixed. It contains only
    `.clade-pending`, the file left by an interrupted create or fork
@@ -532,7 +637,7 @@ A file the store ignores that a commit still tracks is dropped from the next
 snapshot: `status` shows it as deleted, and the file stays on disk, ignored.
 This happens when a rule is added to `.store/ignore` after the file was
 committed, and when a project comes from a store whose rules differ (a pull
-or a fork of a project that versioned `dist/`). This is intended: the local
+or a fork of a project that versioned `.env.test`). This is intended: the local
 store's ignore policy applies to every snapshot it makes, whatever earlier
 commits tracked. Until the deletion is committed the workspace counts as
 dirty, so `merge` into that branch fails with `DIRTY_WORKSPACE`; `restore
@@ -562,7 +667,7 @@ All git access goes through one internal executor (`internal/git`). Rules:
   ```text
   GIT_DIR=<root>/.store/repo.git
   GIT_WORK_TREE=<branch workspace>            # only for workspace operations
-  GIT_INDEX_FILE=<root>/.store/indexes/<project>/_b/<branch>.index
+  GIT_INDEX_FILE=<root>/.store/indexes/<project>/_b/<branch>@.index
   GIT_CONFIG_NOSYSTEM=1
   GIT_CONFIG_GLOBAL=/dev/null
   GIT_ATTR_NOSYSTEM=1
@@ -584,7 +689,13 @@ All git access goes through one internal executor (`internal/git`). Rules:
   gc.auto=0
   maintenance.auto=false
   advice.detachedHead=false
+  pack.windowMemory=100m
   ```
+
+  `pack.windowMemory` bounds the memory git takes to pack large files. It
+  still compares each file with the one before, so large files that are alike
+  are still stored as deltas, and packs of small files don't change. It is a
+  `-c` flag because a push packs in the user's clone.
 
 - **One exception: remote operations.** `clade push` (02) is the only command
   that talks to the network, and it uses a second runner, `git.Remote`, that
@@ -607,14 +718,17 @@ All git access goes through one internal executor (`internal/git`). Rules:
   GIT_CONFIG_COUNT=1                    # only with CLADE_REMOTE_TOKEN, https only
   GIT_CONFIG_KEY_0=http.extraHeader
   GIT_CONFIG_VALUE_0=Authorization: Basic <base64("x-access-token:" + token)>
+  HTTP_PROXY= HTTPS_PROXY= NO_PROXY=    # the caller's, if set; lowercase too
+  GIT_SSL_CAINFO= GIT_SSL_CAPATH=       # the caller's, if set
+  SSL_CERT_FILE= SSL_CERT_DIR=          # the caller's, if set
   ```
 
   `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL=/dev/null`
   stay, so there is no `~/.gitconfig` and no terminal prompt. Nothing else of
-  the caller's environment is passed (no proxy variables, no `GIT_*`).
-  The token is never put in argv and never printed; git's stderr is redacted
-  (the token, its base64 form and any `Authorization:` value) **before** it is
-  cut to 2 KiB. The process runs in its own process group (`Setpgid`), and on
+  the caller's environment is passed (no other `GIT_*`, and never
+  `GIT_SSL_NO_VERIFY`). The token is never put in argv and never printed; git's
+  stderr is redacted (the token, its base64 form, a proxy's password and any
+  `Authorization:` value) **before** it is cut to 2 KiB. The process runs in its own process group (`Setpgid`), and on
   `--timeout` or an interrupt the whole group is killed. The `file://`
   transport exists only behind a hook that Go tests set; no flag or variable
   reaches it, and the released binary refuses `file://` and local paths
@@ -630,13 +744,15 @@ All git access goes through one internal executor (`internal/git`). Rules:
 - Filter, diff and merge drivers are configured nowhere. A `.gitattributes`
   file in a workspace that names a driver has no effect and can't run code.
 - On `SIGINT` or `SIGTERM`, `clade` kills its running git process group,
-  releases its locks and exits with `INTERRUPTED`. Because the ref update is
-  always the last step, an interrupted write leaves the ref unchanged.
+  releases its locks and exits with `INTERRUPTED`. A write that has begun to
+  change files others can see is finished instead, and reports its result
+  (04 §6). So an interrupted write either happened or changed no ref and no
+  file. A second signal ends `clade` at once.
 
 ## 10. Repository settings written by `clade init`
 
 ```text
-git init --bare --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
+git init --bare --object-format=sha1 --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
 gc.pruneExpire=2.weeks.ago
 core.logAllRefUpdates=always
 core.fsync=committed
@@ -647,6 +763,11 @@ repack.writeBitmaps=false
 merge.conflictStyle=diff3
 ```
 
+- A store is a SHA-1 repository, and object names are 40 hex characters.
+  clade does not support SHA-256 repositories: `init` names the format, so
+  that no environment variable, config or newer git default can change it, and
+  opening a store whose config says another format fails with
+  `UNSUPPORTED_FORMAT`.
 - `pack.window=250` deliberately trades repack CPU for better compression
   between similar files in different projects.
 - `merge.conflictStyle=diff3` adds the common ancestor's text to each

@@ -188,6 +188,10 @@ func (s *Store) Create(ctx context.Context, opts Options, project string, input 
 		return ProjectResult{}, err
 	}
 	if err := s.Executor().UpdateRef(ctx, s.MainRef(project), head, "", "create", opts.Actor.String()); err != nil {
+		if errors.Is(err, git.ErrRefStateUnknown) {
+			committed = true // nothing is undone
+			err = leftBehind(err, clierr.Say("The folder "+workspace+" was left as it is. If clade list doesn't show "+project+", clade create "+project+" --adopt takes it over."))
+		}
 		return ProjectResult{}, err
 	}
 	committed = true
@@ -281,6 +285,9 @@ func (s *Store) Fork(ctx context.Context, opts Options, source, project string, 
 	if err != nil {
 		return ProjectResult{}, err
 	}
+	if ctx, err = noReturn(ctx); err != nil {
+		return ProjectResult{}, err
+	}
 	workspace := s.WorkspacePath(project)
 	var parents []string
 	renamed, indexMoved, committed := false, false, false
@@ -316,6 +323,10 @@ func (s *Store) Fork(ctx context.Context, opts Options, source, project string, 
 	}
 	indexMoved = true
 	if err := s.Executor().UpdateRef(ctx, s.MainRef(project), newHead, "", "fork", opts.Actor.String()); err != nil {
+		if errors.Is(err, git.ErrRefStateUnknown) {
+			committed = true // nothing is undone
+			err = leftBehind(err, clierr.Say("The folder "+workspace+" was left as it is. If clade list doesn't show "+project+", remove the folder and fork again."))
+		}
 		return ProjectResult{}, err
 	}
 	committed = true
@@ -384,10 +395,6 @@ func (s *Store) InfoBranch(ctx context.Context, project, branch string) (Project
 	if err != nil {
 		return ProjectInfo{}, err
 	}
-	origin, err := s.Executor().OriginCommit(ctx, head)
-	if err != nil {
-		return ProjectInfo{}, err
-	}
 	info := ProjectInfo{Project: project, Branch: branch, Workspace: s.BranchWorkspace(project, branch), Head: head, Updated: commit.Time}
 	info.Branches, err = s.Branches(ctx, project)
 	if err != nil {
@@ -406,18 +413,24 @@ func (s *Store) InfoBranch(ctx context.Context, project, branch string) (Project
 			info.Head, info.Updated = b.Head, b.Updated
 		}
 	}
-	if origin.Op == "fork" {
-		parts := strings.Split(origin.ForkedFrom, "@")
-		if len(parts) == 3 && len(parts[2]) >= 12 {
-			info.ForkedFrom = parts[0] + "@" + parts[2][:12]
-			info.Origin = origin.ForkedFrom
-		}
-	}
 	lineage, err := s.Lineage(ctx, project)
 	if err != nil {
 		return ProjectInfo{}, err
 	}
 	info.Parent, info.Emancipated, info.Forks = lineage.Parent, lineage.Emancipated, lineage.Forks
+	// Only a fork has a "forked from". The lineage is cached, so this keeps
+	// info from reading the history of every other project.
+	if lineage.Parent != nil {
+		origin, err := s.Executor().OriginCommit(ctx, head)
+		if err != nil {
+			return ProjectInfo{}, err
+		}
+		parts := strings.Split(origin.ForkedFrom, "@")
+		if origin.Op == "fork" && len(parts) == 3 && len(parts[2]) >= 12 {
+			info.ForkedFrom = parts[0] + "@" + parts[2][:12]
+			info.Origin = origin.ForkedFrom
+		}
+	}
 	matcher, _, parseErr, err := s.ownFileAt(ctx, info.Head)
 	if err != nil {
 		return ProjectInfo{}, err

@@ -49,7 +49,6 @@ const (
 	NestedRepository  Code = "NESTED_REPOSITORY"
 	SymlinkNotAllowed Code = "SYMLINK_NOT_ALLOWED"
 	FileTooLarge      Code = "FILE_TOO_LARGE"
-	TooManyFiles      Code = "TOO_MANY_FILES"
 	Locked            Code = "LOCKED"
 	Interrupted       Code = "INTERRUPTED"
 	StoreNotFound     Code = "STORE_NOT_FOUND"
@@ -98,6 +97,10 @@ const (
 	IgnoredFilePushed     Code = "IGNORED_FILE_PUSHED"
 	OwnedPathChanged      Code = "OWNED_PATH_CHANGED"
 
+	// InvalidConfig is a .store/config that can't be read, or says something
+	// clade doesn't know.
+	InvalidConfig Code = "INVALID_CONFIG"
+
 	// The network view (spec 31): what clade serve answers a client it won't
 	// serve. ServerBusy is the only one worth retrying unchanged.
 	Unauthenticated Code = "UNAUTHENTICATED"
@@ -118,6 +121,9 @@ type Error struct {
 	Data      map[string]any
 	Retryable bool
 	Cause     error
+	// Final marks an error that says what was left behind: it is the answer
+	// even when the command was also interrupted.
+	Final bool
 }
 
 // Hint is one next step. Text is the line printed after "hint: ". Argv, when
@@ -193,6 +199,19 @@ func Usage(message string) error {
 func IsUsage(err error) bool {
 	var usage *UsageError
 	return errors.As(err, &usage)
+}
+
+// Final marks err as one that says what was left behind (Error.Final).
+func Final(err error) error {
+	result := *From(err)
+	result.Final = true
+	return &result
+}
+
+// IsFinal reports whether err must be shown even after an interrupt.
+func IsFinal(err error) bool {
+	var result *Error
+	return errors.As(err, &result) && result.Final
 }
 
 // From hides unexpected implementation errors and raw subprocess diagnostics.

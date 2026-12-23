@@ -57,7 +57,9 @@ Formatting rules for stdout:
 
 - Records are `key: value` lines, and lists are indented two spaces.
 - Tables have a header row and whitespace-aligned columns. No value contains
-  whitespace, except a commit subject, which is always the **last** column.
+  whitespace, except a commit subject, which is always the **last** column, and
+  the author of a commit that came through git in `log` (any name, 01 §5);
+  programs read `--json`.
 - Times are RFC 3339 UTC: `2026-12-11T09:14:52Z`.
 - SHAs are 12 hex characters in lists and 40 in `head:` and `commit` headers.
 - Paths are workspace-relative POSIX paths (01 §4). Project IDs are
@@ -177,8 +179,8 @@ never needs stderr when the exit code is 0 or 4.
 - Optional fields are left out when they don't apply (for example
   `forked_from` of a project that isn't a fork). Lists that can be empty are
   printed as `[]`.
-- Keys are `snake_case`. SHAs are full (40 hex characters, 64 for SHA-256
-  stores). Times are RFC 3339 UTC strings. Counts and sizes are numbers.
+- Keys are `snake_case`. SHAs are full (40 hex characters; see 01 §10).
+  Times are RFC 3339 UTC strings. Counts and sizes are numbers.
 - Strings are UTF-8. Paths, project IDs and messages are given verbatim,
   never quoted or shortened. Bytes that aren't valid UTF-8 (only possible in
   a `diff` patch) become U+FFFD; `cat` uses base64 instead (below).
@@ -215,7 +217,7 @@ Some codes add fields with the same facts as their detail lines:
 | `PROJECT_NESTED` | `existing_project`. |
 | `BRANCH_EXISTS` | `head`, `workspace` (when the branch is not `main`). |
 | `MERGE_IN_PROGRESS` | `merging` (branch), `merging_commit`, `started_at`, `started_by`. |
-| `UNRESOLVED_CONFLICTS`, `SYMLINK_NOT_ALLOWED`, `INVALID_PATH` (workspace names), `TOO_MANY_FILES`, `FILE_TOO_LARGE`, `NESTED_REPOSITORY` | `paths`. |
+| `UNRESOLVED_CONFLICTS`, `SYMLINK_NOT_ALLOWED`, `INVALID_PATH` (workspace names), `FILE_TOO_LARGE`, `NESTED_REPOSITORY` | `paths`. |
 | `IGNORED_FILES_IN_THE_WAY` | `paths` (at most 20), `paths_omitted`, `workspace`. |
 | `AMBIGUOUS_REVISION` | `candidates` (SHAs). |
 | `CURSOR_EXPIRED` | `cursor`. |
@@ -248,7 +250,7 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `serve token add` | `id`, `actor`, `projects` (the patterns), `write`, `expires` (left out when it never does), `token` (the secret, the only time it is shown). |
 | `serve token list` | Per token: `id`, `actor`, `projects`, `write`, `expires`. Never a secret or hash. |
 | `serve token remove` | `id`, `removed`: `true`. |
-| `serve` | Prints no result. With `--json` stderr carries the events (`listening`, `shutting_down`, `stopped`) and the per-request log as one JSON object each; they are always JSON, with or without `--json`. |
+| `serve` | Prints no result. With `--json` stderr carries the events (`listening`, `shutting_down`, `stopped`) and the per-request log as one JSON object each; they are always JSON, with or without `--json`. `listening` carries the limits (`max_body`, `max_concurrent`, `request_timeout`), and a request that ran out of `--request-timeout` says so in the `cause` of its line. |
 | `ref` | `project`, `branch`, `ref`, `head`; with `--git-dir`: `git_dir` only. |
 | `push` | `project`, `branch`, `remote` (the URL as shown: no password, and for https no user), `as`, `outcome` (`pushed` or `up_to_date`), `head` (full SHA), `previous_remote_head` (full SHA, or `null` on a first push), `commits_sent` (0 when up to date), `actor`. A rejected, unreachable or unauthorised push is an error object on stderr (03). |
 | `emancipate` | `project`, `outcome` (`emancipated` or `already`), `head` (full SHA), `parent` `{project, branch}`, `reason`, `since`, `actor` (the emancipation's own, also for `already`), `notes`. |
@@ -262,11 +264,11 @@ from_commit, meta}`, `meta` being an object of the `--meta` notes.
 | `cat` | `path`, `size`, `offset`, `end`, `truncated` (continue with `--offset <end>`), `binary`, and unless a binary file was left out (no `--binary`), `encoding` and `content`. `encoding` is `utf-8` when the bytes are valid UTF-8 and `base64` otherwise. |
 | `ls` | Per entry: `path` (no trailing `/`), `type` (`blob`, `tree` or `commit`), `mode`, `sha`, `size` (files only), `executable`. `-l` changes nothing. Then `next_cursor`. |
 | `restore` | `project`, `branch`, `target`, `outcome` (`already_at`, `restored`: a new commit, or `reset`: the workspace went back to the head without a commit), `dry_run`, `new_commit`, `head` (the branch's head afterwards; unchanged by a dry run), a change list, `merge_aborted`, `discarded_tree` and `recover` (the command that gets the discarded files back). |
-| `branch create` | `project`, `branch`, `head`, `workspace`. |
+| `branch create` | `project`, `branch`, `head`, `workspace`, `notes` (left out when there are none). |
 | `branch list` | Per branch: `project` and a branch. `--full` changes nothing. |
 | `branch delete` | `project`, `branch`, `merged`, `ref`, `tombstone`, `trash`, `notes`. |
 | `merge` | `project`, `from`, `into`, `from_commit`, `outcome` (`up_to_date`, `fast_forward`, `merged` or `conflict`), `dry_run`, `previous`, `head`, a change list for a fast-forward or merge, and for a conflict `conflicts`: `[{path, kind, message}]` and `workspace`. A conflict exits 4, with the `MERGE_CONFLICT` error object on stderr. |
-| `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `snapshots_removed`, `snapshot_bytes_removed`, `rollouts_removed`, `lineage_refreshed`, `duration_ms`. |
+| `maintain` | `mode`, `before` and `after` (`{loose, packs, bytes}`), `trash_removed`, `tmp_removed`, `snapshots_removed`, `snapshot_bytes_removed`, `rollouts_removed`, `lineage_refreshed`, `duration_ms`, `notes` (what couldn't be cleaned up; left out when empty). |
 | `update --all-forks-of` | One object per project: `project`, `depth`, `result` (`updated`, `up_to_date`, `conflict`, `skipped`; a dry run `would_update`, `would_conflict`, `would_skip`, `would_wait`), `head`, `previous`, `conflicts` `[{path, kind}]`, `branch`, `already`, `code`, `message`, `after` (dry run: the parent a `would_update` or `would_wait` depends on); the last line `{"schema":1,"summary":{"total","updated","up_to_date","conflicts","skipped","emancipated","deleted"},"commit":"<F>","record":"<path>"}` (every count key is always present; a dry run: `would_update`, `would_conflict`, `would_skip`, `would_wait` in place of `updated`, `conflicts`, `skipped`, no `record`; `lines_omitted` when `--limit` cut lines). Exit 1, 3 or 4 adds the `ROLLOUT_INCOMPLETE` or `MERGE_CONFLICT` error object on stderr. |
 | `update` | As `merge` (`from` is the upstream project, with `@<branch>` unless main; `outcome` is `up_to_date`, `merged`, `conflict` or `skipped`; never `fast_forward`), plus `source` `{project, branch, commit}`, `merge_base`, `upstream_changes` `[{sha, subject}]` (newest first, at most 10) and `upstream_changes_omitted`, `kept_owned`, `taken_upstream` and `kept_own` (paths; always present). A conflict exits 4 with the `MERGE_CONFLICT` error object, whose hints carry `argv`. |
 | `stats` | `projects`, `branches`, `deleted_projects`, `deleted_branches`, `merges_in_progress`, `objects` (`{loose, in_pack, packs, loose_bytes, pack_bytes}`), `workspace_files`, `workspace_bytes`, `trash_entries`, `trash_bytes`, `notes`. |

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +29,9 @@ type MaintainResult struct {
 	RolloutsRemoved int
 	// LineageRefreshed counts lineage cache files written (spec 20).
 	LineageRefreshed int
-	Duration         time.Duration
+	// Notes name what couldn't be cleaned up; the rest of the run still happens.
+	Notes    []string
+	Duration time.Duration
 }
 
 // Maintain tries the maintenance lock once and passes ownership to its Git
@@ -47,6 +50,11 @@ func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResul
 	}
 	defer locks.Release()
 	ctx = locks.Context(ctx)
+	// Before anything is deleted: with a config that can't be read, nothing is.
+	config, err := s.Config(ctx)
+	if err != nil {
+		return MaintainResult{}, err
+	}
 	result := MaintainResult{Full: full}
 	result.Before, err = s.Executor().ObjectStats(ctx)
 	if err != nil {
@@ -57,11 +65,11 @@ func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResul
 	}
 	// Use one cutoff for the whole run. A directory is eligible only if every
 	// descendant is old too; an old scratch directory may still be in use.
-	result.TrashRemoved, err = s.removeOldEntries(ctx, "trash", started.Add(-7*24*time.Hour))
+	result.TrashRemoved, err = s.removeOldEntries(ctx, "trash", trashCutoff(started, config.TrashKeepDays), &result.Notes)
 	if err != nil {
 		return MaintainResult{}, err
 	}
-	result.TmpRemoved, err = s.removeOldEntries(ctx, "tmp", started.Add(-24*time.Hour))
+	result.TmpRemoved, err = s.removeOldEntries(ctx, "tmp", started.Add(-24*time.Hour), &result.Notes)
 	if err != nil {
 		return MaintainResult{}, err
 	}
@@ -70,7 +78,8 @@ func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResul
 		return MaintainResult{}, err
 	}
 	result.SnapshotsRemoved, result.SnapshotBytesRemoved = pruned.Removed, pruned.Bytes
-	result.RolloutsRemoved, err = s.removeOldRollouts(ctx, started.Add(-RolloutRecordMaxAge))
+	result.Notes = append(result.Notes, pruned.Notes...)
+	result.RolloutsRemoved, err = s.removeOldRollouts(ctx, started.Add(-RolloutRecordMaxAge), &result.Notes)
 	if err != nil {
 		return MaintainResult{}, err
 	}
@@ -85,7 +94,24 @@ func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResul
 	return result, err
 }
 
-func (s *Store) removeOldEntries(ctx context.Context, name string, cutoff time.Time) (int, error) {
+// trashCutoff is the time before which a whole trash entry must have changed
+// last to be removed.
+func trashCutoff(now time.Time, keepDays int64) time.Time {
+	const day = 24 * time.Hour
+	switch {
+	case keepDays == 0:
+		// Everything goes, also what holds a file dated in the future.
+		return now.AddDate(1000, 0, 0)
+	case keepDays > int64(math.MaxInt64/day):
+		return time.Time{}
+	}
+	return now.Add(-time.Duration(keepDays) * day)
+}
+
+// removeOldEntries removes the entries of .store/<name> in which everything is
+// older than cutoff. One that can't be inspected or removed gets a note and
+// stays, so that it never stops the rest of the cleanup.
+func (s *Store) removeOldEntries(ctx context.Context, name string, cutoff time.Time, notes *[]string) (int, error) {
 	dir := filepath.Join(s.Root, ".store", name)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -97,38 +123,153 @@ func (s *Store) removeOldEntries(ctx context.Context, name string, cutoff time.T
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
-		old := true
-		err := filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
-			if err != nil {
-				return err
+		old, newest, err := entryAge(ctx, path, cutoff)
+		if old && errors.Is(err, fs.ErrPermission) {
+			// Part of it is out of sight, so its age is unknown. Open the
+			// folders and look again. A recent entry gets its modes back.
+			restore := openFolders(ctx, path)
+			old, newest, err = entryAge(ctx, path, cutoff)
+			if !old || err != nil {
+				restore()
 			}
-			if err := ctx.Err(); err != nil {
-				return err
+			if !old && err == nil && ctx.Err() == nil {
+				*notes = append(*notes, "kept "+path+": a folder in it couldn't be read, and it holds something recent")
+				continue
 			}
-			info, err := entry.Info()
-			if err != nil {
-				return err
-			}
-			if !info.ModTime().Before(cutoff) {
-				old = false
-				return fs.SkipAll
-			}
-			return nil
-		})
+		}
+		if err := ctx.Err(); err != nil {
+			return removed, err
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			continue // A concurrent command finished cleaning its own scratch.
 		}
 		if err != nil {
-			return removed, storeIOError("inspect cleanup entry", path, err)
+			*notes = append(*notes, fmt.Sprintf("kept %s: could not inspect it: %v", path, err))
+			continue
 		}
-		if old {
-			if err := os.RemoveAll(path); err != nil {
-				return removed, storeIOError("remove old entry", path, err)
+		if !old {
+			continue
+		}
+		release, free := claimTrash(path)
+		if !free {
+			continue // A delete or undelete is using it.
+		}
+		err = s.removeEntry(ctx, path)
+		release()
+		if err != nil {
+			if ctx.Err() != nil {
+				return removed, ctx.Err()
 			}
-			removed++
+			keepAge(path, newest)
+			*notes = append(*notes, fmt.Sprintf("could not remove %s: %v", path, err))
+			continue
 		}
+		removed++
 	}
 	return removed, nil
+}
+
+// entryAge reports whether everything in path, itself included, was last
+// changed before cutoff, and the newest of those times. Links aren't followed.
+// A folder that can't be read doesn't end the walk: old then speaks only for
+// what could be seen, and err says what couldn't.
+func entryAge(ctx context.Context, path string, cutoff time.Time) (old bool, newest time.Time, err error) {
+	old = true
+	var hidden error
+	err = filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var info fs.FileInfo
+		if err == nil {
+			info, err = entry.Info()
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			if hidden == nil {
+				hidden = err
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.ModTime().Before(cutoff) {
+			old = false
+			return fs.SkipAll
+		}
+		if info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+		return nil
+	})
+	if err == nil && old {
+		err = hidden
+	}
+	return old, newest, err
+}
+
+// removeEntry removes an entry that is old enough to go. Read-only folders,
+// such as Go's module cache, refuse that until their owner may write in them.
+func (s *Store) removeEntry(ctx context.Context, path string) error {
+	remove := os.RemoveAll
+	if s.removeAll != nil {
+		remove = s.removeAll
+	}
+	err := remove(path)
+	if errors.Is(err, fs.ErrPermission) {
+		openFolders(ctx, path)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		err = remove(path)
+	}
+	return err
+}
+
+// openFolders gives the owner read, write and search permission on every real
+// folder in path, path included, and returns a function that puts the old modes
+// back. It does what it can; the caller finds out what is still shut.
+//
+// Chmod follows links, so only what is a folder itself is changed. WalkDir
+// doesn't go through links either, which keeps all of this inside path.
+func openFolders(ctx context.Context, path string) (restore func()) {
+	type folder struct {
+		path string
+		mode fs.FileMode
+	}
+	var changed []folder
+	// A folder is visited before it is read, so opening it here lets the walk in.
+	_ = filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil || !entry.IsDir() {
+			return nil
+		}
+		info, err := os.Lstat(path)
+		if err == nil && info.IsDir() && info.Mode().Perm()&0o700 != 0o700 && os.Chmod(path, info.Mode()|0o700) == nil {
+			changed = append(changed, folder{path, info.Mode()})
+		}
+		return nil
+	})
+	return func() {
+		// Deepest first: a parent's old mode may shut its children in.
+		for i := len(changed) - 1; i >= 0; i-- {
+			_ = os.Chmod(changed[i].path, changed[i].mode)
+		}
+	}
+}
+
+// keepAge dates the folders left of a partly removed entry back. Removing files
+// made them look recent, so later runs would pass over the entry in silence
+// instead of trying again.
+func keepAge(path string, newest time.Time) {
+	_ = filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chtimes(path, newest, newest)
+		}
+		return nil
+	})
 }
 
 // autoPackLimit is git's gc.autoPackLimit default: more packs than this make a
@@ -137,7 +278,7 @@ func (s *Store) removeOldEntries(ctx context.Context, name string, cutoff time.T
 // pack it has to search.
 const autoPackLimit = 50
 
-// AutoMaintain returns at most one note; its caller must have released every
+// AutoMaintain returns at most one note, on one line; its caller must have released every
 // command lock and must preserve the already successful command's exit code.
 // Sampling one fanout directory and counting the pack files avoids both a git
 // process and an object walk.
@@ -159,7 +300,12 @@ func (s *Store) AutoMaintain(ctx context.Context) string {
 		}
 		return "automatic maintenance failed: " + clierr.From(err).Error()
 	}
-	return fmt.Sprintf("automatic maintenance ran (default): %d loose objects, %d packs; took %s", result.After.Loose, result.After.Packs, result.Duration.Round(100*time.Millisecond))
+	note := fmt.Sprintf("automatic maintenance ran (default): %d loose objects, %d packs; took %s", result.After.Loose, result.After.Packs, result.Duration.Round(100*time.Millisecond))
+	if len(result.Notes) > 0 {
+		// Only the count: the list would follow every write that runs this.
+		note += fmt.Sprintf("; cleanup problems: %d, details: clade maintain", len(result.Notes))
+	}
+	return note
 }
 
 // autoMaintainDue is true when the store has about as many loose objects as

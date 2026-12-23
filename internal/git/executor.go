@@ -38,7 +38,9 @@ type Config struct {
 	Alternates []string
 	// Env is extra KEY=VALUE entries for the process, set by trusted code only:
 	// the settings the remote helper's git processes need to reach a server
-	// (CLADE_TOKEN, CLADE_CA_FILE, proxy variables). No other code sets it.
+	// (CLADE_TOKEN, CLADE_CA_FILE, proxy variables), and
+	// GIT_NO_REPLACE_OBJECTS for reading a clone a push comes from. No other
+	// code sets it.
 	Env []string
 }
 
@@ -96,17 +98,31 @@ func Failure(err error) error {
 func (e *Executor) Run(ctx context.Context, args []string, opts RunOptions) ([]byte, error) {
 	for attempt := 0; ; attempt++ {
 		out, err := e.run(ctx, args, opts)
-		var commandErr *CommandError
-		if attempt == objectDirRetries || !errors.As(err, &commandErr) || !objectDirRemoved(commandErr) || !rewindStdin(opts.Stdin) {
+		if !repeatable(attempt, err) || !rewindStdin(opts.Stdin) {
 			return out, err
 		}
-		timer := time.NewTimer(time.Duration(attempt+1) * 5 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return out, ctx.Err()
-		case <-timer.C:
+		if err := pauseBeforeRepeat(ctx, attempt); err != nil {
+			return out, err
 		}
+	}
+}
+
+// repeatable reports whether err, of try number attempt, is the lost race of
+// objectDirRemoved and there is a try left.
+func repeatable(attempt int, err error) bool {
+	var commandErr *CommandError
+	return attempt < objectDirRetries && errors.As(err, &commandErr) && objectDirRemoved(commandErr)
+}
+
+// pauseBeforeRepeat waits before the next try, longer each time.
+func pauseBeforeRepeat(ctx context.Context, attempt int) error {
+	timer := time.NewTimer(time.Duration(attempt+1) * 5 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }
 
@@ -270,13 +286,27 @@ func (e *Executor) environment(readOnly bool) []string {
 		env = append(env, "GIT_OBJECT_DIRECTORY="+e.config.ObjectDir)
 	}
 	if len(e.config.Alternates) > 0 {
-		env = append(env, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+strings.Join(e.config.Alternates, string(os.PathListSeparator)))
+		env = append(env, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+alternatesList(e.config.Alternates))
 	}
 	env = append(env, e.config.Env...)
 	if readOnly {
 		env = append(env, "GIT_OPTIONAL_LOCKS=0")
 	}
 	return env
+}
+
+// alternatesList joins folders as git reads them: a path that holds the
+// separator, or starts as a quoted one does, is quoted (git help git,
+// GIT_ALTERNATE_OBJECT_DIRECTORIES).
+func alternatesList(folders []string) string {
+	list := make([]string, len(folders))
+	for i, folder := range folders {
+		if strings.HasPrefix(folder, `"`) || strings.ContainsAny(folder, string(os.PathListSeparator)+"\n") {
+			folder = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(folder) + `"`
+		}
+		list[i] = folder
+	}
+	return strings.Join(list, string(os.PathListSeparator))
 }
 
 func (e *Executor) configArgs() []string {
@@ -289,6 +319,11 @@ func (e *Executor) configArgs() []string {
 		"core.excludesFile=" + filepath.Join(e.config.Root, ".store", "ignore"),
 		"gc.auto=0",
 		"maintenance.auto=false",
+		// Bounds what pack-objects holds while it looks for deltas: without
+		// it a few large files take gigabytes. It still compares each with the
+		// one before, so they are still stored as deltas. Set here and not in
+		// the store's config, because a push packs in the user's clone.
+		"pack.windowMemory=100m",
 		"advice.detachedHead=false",
 	}
 	args := make([]string, 0, 2*len(settings))
@@ -305,11 +340,12 @@ type limitedBuffer struct {
 	limit  int
 }
 
-func (b *limitedBuffer) String() string { return b.buffer.String() }
+func (b *limitedBuffer) String() string { return clierr.Prefix(b.buffer.String(), b.limit) }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
 	n := len(p)
-	if remaining := b.limit - b.buffer.Len(); remaining > 0 {
+	// One byte more than the limit tells String whether it cuts a character.
+	if remaining := b.limit + 1 - b.buffer.Len(); remaining > 0 {
 		if len(p) > remaining {
 			p = p[:remaining]
 		}

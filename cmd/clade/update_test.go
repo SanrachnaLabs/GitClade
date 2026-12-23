@@ -8,6 +8,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
+	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
 // updateFixture is templates/react and its fork apps/hr-portal. The fork edited
@@ -85,6 +89,15 @@ func TestUpdateConflictOutput(t *testing.T) {
 		hints[2] != "hint: resolve the markers, then:      clade commit apps/hr-portal -m 'Update from templates/react'" ||
 		hints[3] != "hint: to abort:                       clade restore apps/hr-portal --rev HEAD --discard" {
 		t.Errorf("stderr =\n%s", stderr)
+	}
+	// Each lockfile gets that advice, in any folder, and is not the one to diff.
+	for _, lock := range []string{"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "Cargo.lock", "poetry.lock", "uv.lock", "go.sum"} {
+		conflicts := []git.Conflict{{Path: "web/" + lock}, {Path: "z.ts"}}
+		result := engine.MergeResult{Conflicts: conflicts, Into: "main", Update: &engine.UpdateDetails{}}
+		advice := fmt.Sprint(clierr.From(updateConflictError("apps/x", &commandFlags{}, result)).HintTexts())
+		if !strings.Contains(advice, "--take-upstream web/"+lock) || diffPath(conflicts) != "z.ts" {
+			t.Errorf("%s: diff %s, hints %s", lock, diffPath(conflicts), advice)
+		}
 	}
 	// The diff hint works as printed.
 	fields := strings.Fields(hints[0])

@@ -16,20 +16,10 @@ import (
 
 const DefaultPattern = "apps/*/"
 
-const defaultIgnore = `node_modules/
-.pnpm-store/
-dist/
-build/
-.next/
-.nuxt/
-.svelte-kit/
-.turbo/
-.cache/
-.vercel/
-coverage/
-*.log
-.DS_Store
-.env
+// defaultIgnore holds only what protects someone: history is never rewritten,
+// so a committed secret can't be taken back. Which other files belong in a
+// project is its own choice, made in its .gitignore.
+const defaultIgnore = `.env
 .env.*
 !.env.example
 `
@@ -110,7 +100,7 @@ func Init(ctx context.Context, opts Options, patternLines []string) (_ *Store, e
 	if err := os.WriteFile(store.IgnoreFile, []byte(defaultIgnore), 0644); err != nil {
 		return nil, storeIOError("write ignore rules", store.IgnoreFile, err)
 	}
-	if _, err := bootstrap.Run(ctx, []string{"init", "--bare", "--ref-format=reftable", "--initial-branch=clade-unused", "--", store.GitDir}, git.RunOptions{}); err != nil {
+	if _, err := bootstrap.Run(ctx, []string{"init", "--bare", "--object-format=sha1", "--ref-format=reftable", "--initial-branch=clade-unused", "--", store.GitDir}, git.RunOptions{}); err != nil {
 		return nil, git.Failure(err)
 	}
 	for _, setting := range [][2]string{

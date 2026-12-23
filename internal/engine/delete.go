@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -66,6 +67,30 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 	if err != nil {
 		return DeleteResult{}, err
 	}
+	var names []string
+	listed := map[string]bool{}
+	for _, branch := range branches {
+		names, listed[branch.Name] = append(names, branch.Name), true
+	}
+	// Plain git can make two branches whose folders are one on macOS; moving
+	// them to trash one by one would go wrong.
+	if pairs := capitalClashes(names); len(pairs) > 0 {
+		return DeleteResult{}, &clierr.Error{Code: clierr.BranchNameConflict,
+			Message: fmt.Sprintf("branches %s and %s of project %s differ only in capitals", pairs[0][0], pairs[0][1], project),
+			Hints:   []clierr.Hint{clierr.Command("It says how to rename one: ", "verify")}}
+	}
+	// A ref clade can't read is not a branch it can delete. It stays, and the
+	// result says so.
+	all, err := s.Executor().BranchRefNames(ctx, project)
+	if err != nil {
+		return DeleteResult{}, err
+	}
+	var unread []string
+	for _, name := range all {
+		if !listed[name] {
+			unread = append(unread, s.BranchRef(project, name))
+		}
+	}
 	var requests []lock.Request
 	for _, branch := range branches {
 		if branch.Name != MainBranch {
@@ -109,20 +134,22 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 		deletions = append(deletions, git.RefDeletion{Ref: s.BranchRef(project, branch.Name), Deleted: deleted.Ref, Tombstone: tombstone, Head: branch.Head})
 		missing = append(missing, isMissing)
 	}
-	container := filepath.Join(s.Root, ".store", "trash", strings.ReplaceAll(project, "/", "%2F")+"-"+stamp)
+	if ctx, err = noReturn(ctx); err != nil {
+		return DeleteResult{}, err
+	}
+	container := s.deletionContainer(project, stamp)
 	// Mkdir is exclusive: never replace an earlier deletion's workspace.
 	if err := os.Mkdir(container, 0755); err != nil {
 		return DeleteResult{}, storeIOError("create trash directory", container, err)
 	}
 	defer os.Remove(container) // Only removes an empty container after rollback.
+	defer holdTrash(container)()
 	var moved []int
 	rollback := func(failure error) error {
 		for i := len(moved) - 1; i >= 0; i-- {
 			b := result.Branches[moved[i]]
 			if rollbackErr := os.Rename(b.Trash, s.BranchWorkspace(project, b.Branch)); rollbackErr != nil {
-				wrapped := *clierr.From(failure)
-				wrapped.Hints = append(append([]clierr.Hint(nil), wrapped.Hints...), clierr.Say("Move "+b.Trash+" back to "+s.BranchWorkspace(project, b.Branch)+" to recover the workspace."))
-				failure = &wrapped
+				failure = leftBehind(failure, clierr.Say("Move "+b.Trash+" back to "+s.BranchWorkspace(project, b.Branch)+" to recover the workspace."))
 			}
 		}
 		return failure
@@ -132,7 +159,7 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 			continue
 		}
 		b := &result.Branches[i]
-		b.Trash = filepath.Join(container, strings.ReplaceAll(b.Branch, "/", "%2F"))
+		b.Trash = filepath.Join(container, trashName(b.Branch, maxName))
 		if err := os.Rename(s.BranchWorkspace(project, b.Branch), b.Trash); err != nil {
 			b.Trash = ""
 			return DeleteResult{}, rollback(storeIOError("move workspace to trash", s.BranchWorkspace(project, b.Branch), err))
@@ -143,6 +170,13 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 		s.beforeDeleteRefs()
 	}
 	if err := s.Executor().DeleteRefs(ctx, deletions, opts.Actor.String()); err != nil {
+		if errors.Is(err, git.ErrRefStateUnknown) {
+			for _, i := range moved {
+				b := result.Branches[i]
+				err = leftBehind(err, clierr.Say("If clade list still shows "+project+", move "+b.Trash+" back to "+s.BranchWorkspace(project, b.Branch)+"."))
+			}
+			return DeleteResult{}, err
+		}
 		return DeleteResult{}, rollback(err)
 	}
 	main := result.Branches[0]
@@ -166,11 +200,24 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 		filepath.Join(s.Root, ".store", "indexes", filepath.FromSlash(project), "_b"),
 		filepath.Join(s.Root, ".store", "merges", filepath.FromSlash(project), "_b"),
 		filepath.Join(s.Root, ".store", "branch-created", filepath.FromSlash(project), "_b"),
-		filepath.Join(s.Root, ".store", "branches", filepath.FromSlash(project), "_b"),
 	} {
 		if err := os.RemoveAll(dir); err != nil {
 			result.Notes = append(result.Notes, "project deleted; could not remove "+dir)
 		}
+	}
+	// A folder still under branches/ has no branch that clade can read: a
+	// leftover, or the workspace of a ref renamed with plain git. It may hold
+	// someone's only copy of a file, so it goes to trash.
+	left := filepath.Join(s.Root, ".store", "branches", filepath.FromSlash(project), "_b")
+	removeEmptyTree(left)
+	kept := filepath.Join(container, ".branches")
+	if err := os.Rename(left, kept); err == nil {
+		result.Notes = append(result.Notes, "folders with files but no branch were under the project; moved to trash, where maintain removes them in time: "+kept)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		result.Notes = append(result.Notes, "project deleted; could not move "+left+" to trash, so it was left")
+	}
+	if len(unread) > 0 {
+		result.Notes = append(result.Notes, "not deleted, as clade can't read their names: "+strings.Join(unread, ", ")+"; see clade verify")
 	}
 	return result, nil
 }

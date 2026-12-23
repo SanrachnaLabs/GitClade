@@ -2,9 +2,7 @@ package remotehelper
 
 import (
 	"context"
-	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
@@ -15,7 +13,7 @@ import (
 
 // CloneOptions are the settings of a clone of a server's project.
 type CloneOptions struct {
-	// URL is what the user gave: clade+https://host:port/<project>.
+	// URL is what the user gave: an address serveproto.IsUserURL accepts.
 	URL, Dir, Branch string
 	// Actor is who the clone's commits are made as; without one, the actor of
 	// the token is used (the server says it with the listing).
@@ -36,7 +34,7 @@ var passEnv = []string{serveproto.EnvToken, serveproto.EnvCAFile,
 // no alternates, so the first fetch downloads the project's history. The token
 // is read from CLADE_TOKEN by the helper, and is never written to the clone.
 func CloneRemote(ctx context.Context, in CloneOptions) (result engine.CloneResult, err error) {
-	target, err := serveproto.Parse(strings.TrimPrefix(in.URL, "clade+"))
+	target, err := serveproto.Parse(serveproto.Address(in.URL))
 	if err != nil {
 		return engine.CloneResult{}, err
 	}
@@ -55,8 +53,8 @@ func CloneRemote(ctx context.Context, in CloneOptions) (result engine.CloneResul
 	if err != nil {
 		return engine.CloneResult{}, &clierr.Error{Code: clierr.Internal, Message: "could not resolve " + in.Dir, Cause: err}
 	}
-	existed, err := engine.CheckCloneTarget(dir)
-	if err != nil {
+	// Refuse a used folder before asking the server; BuildClone checks again.
+	if _, err := engine.CheckCloneTarget(dir); err != nil {
 		return engine.CloneResult{}, err
 	}
 	client, err := NewClient(target, in.Getenv)
@@ -88,55 +86,52 @@ func CloneRemote(ctx context.Context, in CloneOptions) (result engine.CloneResul
 		result.Upstream = engine.RemoteScheme + target.Base + "/" + refs.Upstream.Project
 	}
 
-	created := !existed
-	defer func() {
-		if err != nil {
-			engine.RemoveFailedClone(dir, created)
+	err = engine.BuildClone(ctx, dir, func(into string) error {
+		var env []string
+		for _, name := range passEnv {
+			if value := in.Getenv(name); value != "" {
+				env = append(env, name+"="+value)
+			}
 		}
-	}()
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return engine.CloneResult{}, &clierr.Error{Code: clierr.Internal, Message: "could not create " + dir, Cause: err}
-	}
-	var env []string
-	for _, name := range passEnv {
-		if value := in.Getenv(name); value != "" {
-			env = append(env, name+"="+value)
+		plain := git.New(git.Config{})
+		if _, err := plain.Run(ctx, []string{"init", "-q", "--initial-branch=" + branch, "--", into}, git.RunOptions{}); err != nil {
+			return git.Failure(err)
 		}
-	}
-	plain := git.New(git.Config{})
-	if _, err := plain.Run(ctx, []string{"init", "-q", "--initial-branch=" + branch, "--", dir}, git.RunOptions{}); err != nil {
-		return engine.CloneResult{}, git.Failure(err)
-	}
-	repo := git.New(git.Config{GitDir: filepath.Join(dir, ".git"), WorkTree: dir, PathPrefix: helperDir, Env: env})
-	settings := [][2]string{
-		{"remote.origin.url", origin},
-		{"remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"},
-	}
-	if refs.Upstream != nil {
-		settings = append(settings,
-			[2]string{"remote.upstream.url", result.Upstream},
-			[2]string{"remote.upstream.fetch", "+refs/heads/" + refs.Upstream.Branch + ":refs/remotes/upstream/" + refs.Upstream.Branch})
-	}
-	settings = append(settings, [2]string{engine.ConfigProject, project})
-	if actor.String() != "" {
-		settings = append(settings, [2]string{"user.name", actor.String()}, [2]string{"user.email", actor.ID + "@" + actor.Kind + ".clade.invalid"})
-	}
-	for _, setting := range settings {
-		if _, err := repo.Run(ctx, []string{"config", "--local", setting[0], setting[1]}, git.RunOptions{}); err != nil {
-			return engine.CloneResult{}, git.Failure(err)
+		repo := git.New(git.Config{GitDir: filepath.Join(into, ".git"), WorkTree: into, PathPrefix: helperDir, Env: env})
+		settings := [][2]string{
+			{"remote.origin.url", origin},
+			{"remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"},
 		}
-	}
-	remotes := []string{"origin"}
-	if refs.Upstream != nil {
-		remotes = append(remotes, "upstream")
-	}
-	for _, remote := range remotes {
-		if _, err := repo.Run(ctx, []string{"fetch", "-q", remote}, git.RunOptions{}); err != nil {
-			return engine.CloneResult{}, engine.CloneFetchFailure(err)
+		if refs.Upstream != nil {
+			settings = append(settings,
+				[2]string{"remote.upstream.url", result.Upstream},
+				[2]string{"remote.upstream.fetch", "+refs/heads/" + refs.Upstream.Branch + ":refs/remotes/upstream/" + refs.Upstream.Branch})
 		}
-	}
-	if _, err := repo.Run(ctx, []string{"checkout", "-q", "-B", branch, "--track", "origin/" + branch}, git.RunOptions{}); err != nil {
-		return engine.CloneResult{}, git.Failure(err)
+		settings = append(settings, [2]string{engine.ConfigProject, project})
+		if actor.String() != "" {
+			settings = append(settings, [2]string{"user.name", actor.String()}, [2]string{"user.email", actor.ID + "@" + actor.Kind + ".clade.invalid"})
+		}
+		for _, setting := range settings {
+			if _, err := repo.Run(ctx, []string{"config", "--local", setting[0], setting[1]}, git.RunOptions{}); err != nil {
+				return git.Failure(err)
+			}
+		}
+		remotes := []string{"origin"}
+		if refs.Upstream != nil {
+			remotes = append(remotes, "upstream")
+		}
+		for _, remote := range remotes {
+			if _, err := repo.Run(ctx, []string{"fetch", "-q", remote}, git.RunOptions{}); err != nil {
+				return engine.CloneFetchFailure(err)
+			}
+		}
+		if _, err := repo.Run(ctx, []string{"checkout", "-q", "-B", branch, "--track", "origin/" + branch}, git.RunOptions{}); err != nil {
+			return git.Failure(err)
+		}
+		return nil
+	})
+	if err != nil {
+		return engine.CloneResult{}, err
 	}
 	return result, nil
 }

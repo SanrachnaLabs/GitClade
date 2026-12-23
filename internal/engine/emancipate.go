@@ -192,7 +192,8 @@ func (s *Store) Emancipate(ctx context.Context, opts Options, project string, in
 		return EmancipateResult{}, err
 	}
 	// The emancipation is read back from the commit that was just written.
-	commit, err := s.Executor().ReadCommit(ctx, head)
+	// The ref has moved, so an interrupt from here on changes nothing.
+	commit, err := s.Executor().ReadCommit(context.WithoutCancel(ctx), head)
 	if err != nil {
 		return EmancipateResult{}, err
 	}
@@ -249,7 +250,8 @@ func (s *Store) Rejoin(ctx context.Context, opts Options, project string, input 
 	next.Emancipated = nil
 	result.Outcome, result.Head = RejoinDone, head
 	result.Notes = s.refreshLineageCache(project, "rejoin", head, next)
-	result.Behind, err = s.behindParent(ctx, project, parent, head)
+	// The ref has moved, so an interrupt from here on changes nothing.
+	result.Behind, err = s.behindParent(context.WithoutCancel(ctx), project, parent, head)
 	return result, err
 }
 

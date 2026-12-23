@@ -25,7 +25,7 @@ Every branch head update states the value it expects to replace. Two writers can
 
 ## The ref update is the commit point
 
-Each write command works in this order: build objects and workspaces first, then move the ref last. A crash or kill at any step leaves a state that is either valid, or detectable by `clade verify` and fixable with a documented command. If a write fails, **every ref is unchanged**. Workspaces are unchanged too, except for one documented case: an interrupted workspace update in `restore`, `merge` or `update`. Recovery for that is:
+Each write command works in this order: build objects and workspaces first, then move the ref last. A crash or kill at any step leaves a state that is either valid, or detectable by `clade verify` and fixable with a documented command. If a write fails, **every ref is unchanged**, and so are workspaces. The exception is a kill, or git or the disk failing, in the middle of a workspace update. Recovery for that is:
 
 ```bash
 clade restore <project> -b <branch> --rev HEAD --discard
@@ -41,7 +41,7 @@ See [agents and concurrency](/concepts/agents-and-concurrency/) for locks, and t
 2. The workspace folder moves to `.store/trash/`.
 3. The head is kept under a deleted ref, `refs/clade/deleted/…`, so its objects are never pruned.
 
-`clade deleted` lists deleted projects and `clade undelete` brings one back, with every branch and its uncommitted work. The workspace folders stay in trash for **7 days** (`clade maintain` removes older ones). After that, `undelete` rebuilds workspaces from the tombstone commits, but without ignored files such as `.env`.
+`clade deleted` lists deleted projects and `clade undelete` brings one back, with every branch and its uncommitted work. The workspace folders stay in trash for **7 days** ([`trash.keepDays`](/reference/storage-layout/#settings) changes this) (`clade maintain` removes older ones). After that, `undelete` rebuilds workspaces from the tombstone commits, but without ignored files such as `.env`.
 
 Branches deleted on their own with `branch delete` are not listed by `deleted`. Their refs stay under `refs/clade/deleted/`.
 
@@ -60,7 +60,7 @@ Every git call `clade` makes goes through one executor:
 - System and global git config are ignored, `HOME` points at an empty folder, hooks never run (`core.hooksPath=/dev/null`), and there are no terminal prompts.
 - A `.gitattributes` file in a workspace that names a filter or merge driver has no effect.
 - Revisions follow a small grammar and are never passed to git unvalidated. A commit is only readable if it is reachable from a live branch of the **same project**, so one project can not read another's content by SHA.
-- On `SIGINT` or `SIGTERM`, `clade` kills its running git process group, releases its locks and exits `INTERRUPTED` (exit 130). Because the ref update is last, an interrupted write leaves the ref unchanged.
+- On `SIGINT` or `SIGTERM`, `clade` stops and exits `INTERRUPTED` (exit 130) with nothing changed. A write that has already started to change files finishes instead and reports its result. A second signal ends `clade` at once.
 
 The only command that talks to the network is `clade push` (and `clade serve` with its clients), through a separate, tighter runner. See [getting apps out](/guides/getting-apps-out/).
 

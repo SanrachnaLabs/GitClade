@@ -6,6 +6,7 @@ package integration
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -345,6 +346,27 @@ func TestPushedByAnotherActor(t *testing.T) {
 	}
 }
 
+// Branches made by one push from a clone on the store's machine share commits:
+// both name who pushed them, whichever branch brought them in.
+func TestPushedByForBranchesOfOnePush(t *testing.T) {
+	t.Parallel()
+	root := seeded(t)
+	c := cloneOf(t, root, "apps/site")
+	c.mustGit("config", "user.name", "Jane Doe")
+	c.mustGit("checkout", "-q", "-b", "one")
+	c.commit("one.txt", "1\n", "One")
+	c.mustGit("checkout", "-q", "-b", "two")
+	c.commit("two.txt", "2\n", "Two")
+	c.env = append(c.env, "CLADE_ACTOR=user:pusher")
+	c.mustGit("push", "-q", "origin", "one", "two")
+	for branch, want := range map[string]int{"one": 1, "two": 2} {
+		text := mustRun(t, root, "log", "apps/site", "-b", branch).stdout
+		if got := strings.Count(text, "(pushed by user:pusher)"); got != want {
+			t.Errorf("%s: %d commits name the pusher, want %d:\n%s", branch, got, want, text)
+		}
+	}
+}
+
 func TestPushNewBranchDeleteAndRefusals(t *testing.T) {
 	t.Parallel()
 	root := seeded(t)
@@ -380,7 +402,7 @@ func TestPushNewBranchDeleteAndRefusals(t *testing.T) {
 	if r := c.git("push", "origin", "main:refs/notes/x"); r.code == 0 || !strings.Contains(r.stderr, "REF_NOT_ALLOWED") {
 		t.Errorf("notes ref: %d\n%s", r.code, r.stderr)
 	}
-	if r := c.git("push", "origin", "main:refs/heads/Upper"); r.code == 0 || !strings.Contains(r.stderr, "INVALID_BRANCH_NAME") {
+	if r := c.git("push", "origin", "main:refs/heads/a+b"); r.code == 0 || !strings.Contains(r.stderr, "INVALID_BRANCH_NAME") {
 		t.Errorf("bad name: %d\n%s", r.code, r.stderr)
 	}
 	// Forced push of a rewritten branch.
@@ -463,7 +485,8 @@ func TestPushRefusesBadHistory(t *testing.T) {
 	if r.code == 0 {
 		t.Fatal("history with .env was accepted")
 	}
-	mustContain(t, r.stderr, "IGNORED_FILE_PUSHED", ".env", "git reset --soft origin/main", "git rm --cached")
+	mustContain(t, r.stderr, "IGNORED_FILE_PUSHED", ".env", "git reset --soft origin/main", "git rm --cached",
+		"The store never versions these files (see .store/ignore). Keep them out of git too")
 	if got := refSnapshot(t, root); got != snapshot {
 		t.Errorf("a refused push changed the store:\n%s\n--\n%s", snapshot, got)
 	}
@@ -500,18 +523,15 @@ func TestPushRefusesCladeTrailersAndAuthors(t *testing.T) {
 
 	c.write("b.txt", "b\n")
 	c.mustGit("add", "-A")
-	c.mustGit("commit", "-q", "-m", "Wrong author", "--author", "Some Body <body@example.invalid>")
-	r = c.git("push", "origin", "main")
-	mustContain(t, r.stderr, "INVALID_AUTHOR", "git config user.name agent:", "--reset-author")
-	c.mustGit("commit", "-q", "--amend", "--reset-author", "--no-edit")
+	c.mustGit("commit", "-q", "-m", "Other author", "--author", "Some Body <body@example.invalid>")
 	if r := c.git("push", "origin", "main"); r.code != 0 {
-		t.Fatalf("after reset-author: %d\n%s", r.code, r.stderr)
+		t.Fatalf("another author: %d\n%s", r.code, r.stderr)
 	}
 	if refSnapshot(t, root) == snapshot {
 		t.Error("nothing was pushed")
 	}
 	entries := jsonLines(t, mustRun(t, root, "--json", "log", "apps/site", "--limit", "2").stdout)
-	if entries[0]["actor"] != "agent:integration" || entries[0]["subject"] != "Wrong author" {
+	if entries[0]["actor"] != "Some Body" || entries[0]["subject"] != "Other author" {
 		t.Errorf("log = %v", entries[0])
 	}
 }
@@ -534,16 +554,32 @@ func TestPushContentRules(t *testing.T) {
 	}
 	c.mustGit("reset", "-q", "--hard", "origin/main")
 
-	big := strings.Repeat("x", 10*1024*1024+1)
+	big := strings.Repeat("x", 100<<20+1)
 	c.commit("big.bin", big, "Big")
 	if r := c.git("push", "origin", "main"); r.code == 0 || !strings.Contains(r.stderr, "FILE_TOO_LARGE") {
 		t.Errorf("big file: %d\n%s", r.code, r.stderr)
 	}
 	c.mustGit("reset", "-q", "--hard", "origin/main")
 
+	// The operator's own rules are checked, not only the default ones.
+	rules, err := os.OpenFile(filepath.Join(root, ".store", "ignore"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = rules.WriteString("node_modules/\n")
+	if err := errors.Join(err, rules.Close()); err != nil {
+		t.Fatal(err)
+	}
 	c.commit("node_modules/pkg/index.js", "x\n", "Dependencies")
 	if r := c.git("push", "origin", "main"); r.code == 0 || !strings.Contains(r.stderr, "IGNORED_FILE_PUSHED") {
 		t.Errorf("node_modules: %d\n%s", r.code, r.stderr)
+	}
+	c.mustGit("reset", "-q", "--hard", "origin/main")
+
+	// Build output is the project's choice: the default rules don't refuse it.
+	c.commit("dist/app.js", "x\n", "Build output")
+	if r := c.git("push", "origin", "main"); r.code != 0 {
+		t.Errorf("dist: %d\n%s", r.code, r.stderr)
 	}
 	c.mustGit("reset", "-q", "--hard", "origin/main")
 

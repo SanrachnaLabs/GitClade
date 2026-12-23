@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"strconv"
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
@@ -134,18 +133,24 @@ func (s *Store) Log(ctx context.Context, project string, input LogOptions) (LogP
 	return page, nil
 }
 
-// maxPushEntries bounds how many reflog entries of a branch are read to find
-// who pushed the commits of a page of the log.
-const maxPushEntries = 500
-
 // attributePushes sets PushedBy on the entries of commits that came through
 // git (no Clade-Op): the branch's reflog says which push moved the branch over
-// each of them. Without a reflog entry, nothing is claimed.
+// each of them. Without a reflog entry, nothing is claimed. The commits that
+// came with the push that made the branch are in its creation record instead.
+//
+// Every reflog entry counts, and git runs once for all of them: it lists the
+// parents, and the walk here goes through the entries oldest first, giving each
+// the commits that no earlier one had reached.
 func (s *Store) attributePushes(ctx context.Context, project, branch string, entries []LogEntry) error {
 	want := map[string]int{}
 	for i, entry := range entries {
 		if entry.Commit.Op == "" {
 			want[entry.Commit.SHA] = i
+		}
+	}
+	if len(want) > 0 && branch != MainBranch {
+		if err := s.attributeCreation(ctx, project, branch, entries, want); err != nil {
+			return err
 		}
 	}
 	if len(want) == 0 {
@@ -157,21 +162,84 @@ func (s *Store) attributePushes(ctx context.Context, project, branch string, ent
 		return err
 	}
 	log := reflogs[ref]
-	for i := len(log) - 1; i >= 1 && len(want) > 0 && len(log)-i <= maxPushEntries; i-- {
+	var tips strings.Builder
+	pushed := false
+	for _, entry := range log {
+		tips.WriteString(entry.SHA + "\n")
+		pushed = pushed || strings.HasPrefix(entry.Message, "clade "+opReceive+" ")
+	}
+	if !pushed {
+		return nil
+	}
+	// A reflog entry may name a commit that no longer exists.
+	out, err := s.Executor().Run(ctx, []string{"rev-list", "--parents", "--ignore-missing", "--stdin"},
+		git.RunOptions{ReadOnly: true, Stdin: strings.NewReader(tips.String())})
+	if err != nil {
+		return git.Failure(err)
+	}
+	// Each commit's parents; a commit leaves the map once it is reached.
+	parents := map[string][]string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 {
+			parents[fields[0]] = fields[1:]
+		}
+	}
+	var queue []string
+	for i := 0; i < len(log) && len(want) > 0; i++ {
 		pusher, ok := strings.CutPrefix(log[i].Message, "clade "+opReceive+" ")
-		if !ok {
-			continue
-		}
-		out, err := s.Executor().Run(ctx, []string{"rev-list", "--max-count=" + strconv.Itoa(maxPushCommits), log[i].SHA, "^" + log[i-1].SHA}, git.RunOptions{ReadOnly: true})
-		if err != nil {
-			// A reflog entry may name a commit that no longer exists.
-			continue
-		}
-		for _, sha := range strings.Fields(string(out)) {
-			if index, ok := want[sha]; ok {
-				entries[index].PushedBy = pusher
+		// The first entry made the branch: it brought nothing new to it.
+		claims := ok && i > 0
+		for queue = append(queue[:0], log[i].SHA); len(queue) > 0; {
+			sha := queue[len(queue)-1]
+			queue = queue[:len(queue)-1]
+			above, fresh := parents[sha]
+			if !fresh {
+				continue
+			}
+			delete(parents, sha)
+			queue = append(queue, above...)
+			if index, wanted := want[sha]; wanted {
+				if claims {
+					entries[index].PushedBy = pusher
+				}
 				delete(want, sha)
 			}
+		}
+	}
+	return nil
+}
+
+// attributeCreation names the pusher of the commits that came with the push
+// that made the branch, and takes them out of want. The reflog doesn't say
+// which commits were new then, and a restored branch has lost it; the creation
+// record says both and stays. An unreadable record, or one without them,
+// claims nothing.
+func (s *Store) attributeCreation(ctx context.Context, project, branch string, entries []LogEntry, want map[string]int) error {
+	record, err := s.readBranchCreation(project, branch)
+	if err != nil || record == nil || record.Push == nil {
+		return nil
+	}
+	var revisions strings.Builder
+	for i, sha := range append([]string{record.FromCommit}, record.Push.BuiltOn...) {
+		// These are read by git, which takes options there too.
+		if !hexSHA.MatchString(sha) {
+			return nil
+		}
+		if i > 0 {
+			revisions.WriteString("^")
+		}
+		revisions.WriteString(sha + "\n")
+	}
+	// Nothing is listed when FromCommit is gone; BuiltOn are its ancestors.
+	out, err := s.Executor().Run(ctx, []string{"rev-list", "--ignore-missing", "--stdin"},
+		git.RunOptions{ReadOnly: true, Stdin: strings.NewReader(revisions.String())})
+	if err != nil {
+		return git.Failure(err)
+	}
+	for _, sha := range strings.Fields(string(out)) {
+		if index, wanted := want[sha]; wanted {
+			entries[index].PushedBy = record.Actor
+			delete(want, sha)
 		}
 	}
 	return nil

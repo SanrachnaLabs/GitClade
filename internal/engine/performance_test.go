@@ -35,9 +35,11 @@ func TestWorkspaceGitInvocationCounts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// read-tree starts the snapshot from the head (01 §7), so that a
+			// file an earlier command saw can still be ignored.
 			// Two ls-files: one lists what the store's ignore rules alone
 			// match (they override .gitignore), one reads the index.
-			want := []string{"rev-parse", "add", "ls-files", "ls-files", "write-tree", "diff-tree"}
+			want := []string{"for-each-ref", "read-tree", "add", "ls-files", "ls-files", "write-tree", "diff-tree"}
 			if command == "status" {
 				_, err = opened.Status(ctx, opts, p.Project)
 			} else {
@@ -79,7 +81,7 @@ func TestInitAlwaysChecksGitVersion(t *testing.T) {
 func TestStagingSizesMeasureStoredBlobs(t *testing.T) {
 	s := projectStore(t)
 	p := createProject(t, s, "apps/sizes", map[string]string{".gitattributes": "*.txt text eol=lf\n"})
-	s.stagingLimits = &stageLimits{files: 10, bytes: 32}
+	s.stagingLimits = &stageLimits{bytes: 32}
 	// The workspace file exceeds the limit; its normalized staged blob does
 	// not. Reading filesystem/index stat sizes would incorrectly reject it.
 	putFile(t, filepath.Join(p.Workspace, "lines.txt"), "a\r\na\r\na\r\na\r\na\r\na\r\na\r\na\r\na\r\na\r\na\r\n")

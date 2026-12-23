@@ -14,7 +14,8 @@ the network"). The code is `internal/serve` (tokens, HTTP server),
 
 - **URL form.** `clade clone clade+https://host:port/<project> <dir>` writes
   `clade::https://host:port/<project>` into the clone, so git runs the existing
-  `git-remote-clade`. The token comes from `CLADE_TOKEN`, a private CA from
+  `git-remote-clade`; `clade clone` takes that `clade::` form too, and answers a
+  bare `https://` URL with the command to type. The token comes from `CLADE_TOKEN`, a private CA from
   `CLADE_CA_FILE` (it replaces the system roots, so a self-signed server in a
   test, or a private CA, is exact). There is no skip-verify option. `clade+http://`
   is for loopback only.
@@ -76,6 +77,7 @@ this version (see Open questions).
 ```text
 clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
             [--max-body <size>] [--max-concurrent <n>]
+            [--request-timeout <duration>]
 ```
 
 - **TLS is required** unless `--listen` is a loopback address. Behind a TLS
@@ -85,8 +87,10 @@ clade serve --listen <addr:port> [--tls-cert <file> --tls-key <file>]
   never logged.
 - Every operation runs the same engine code as the CLI, with the same locks.
   The server holds no state of its own beyond open connections.
-- `SIGTERM`: stop accepting connections, let running requests finish
-  (at most 30 s), exit.
+- `SIGTERM`: stop accepting connections, let running requests and
+  maintenance finish (at most 30 s), exit.
+- Automatic maintenance after a push runs in the background, one at a time,
+  so the push is answered at once.
 
 ## Authentication and scope
 
@@ -103,8 +107,8 @@ edits:
 - The client sends `Authorization: Bearer <token>`. The server compares
   SHA-256 hashes in constant time.
 - **The actor comes from the token,** never from the client. Pushed
-  commits must still have a valid actor as author (spec 30), but the reflog
-  and `changes` record the token's actor as the pusher.
+  commits may have any author name (spec 30); the reflog and `changes` record
+  the token's actor as the pusher.
 - `projects` uses gitignore syntax. A project the token can't see doesn't
   exist for it (`PROJECT_NOT_FOUND`, never "forbidden"). Upstream reads are
   allowed for the parent of an allowed project.
@@ -121,7 +125,7 @@ edits:
 |---|---|
 | `GET /v1/projects/<project>/refs` | Branch list, as the helper's `list`. Upstream: `?upstream=1`. |
 | `POST /v1/projects/<project>/fetch` | Body: wants and haves. Response: a pack from `pack-objects --revs`, containing **only** objects reachable from the wants. Every want must be reachable from this project's refs or its upstream branch: this is where isolation is enforced. |
-| `POST /v1/projects/<project>/push` | Body: ref updates (old, new, name) plus a pack. The server indexes the pack into a **quarantine** directory, runs every spec 30 check, and only then moves the objects into the store and applies the ref updates. A refused push leaves no objects behind. |
+| `POST /v1/projects/<project>/push` | Body: ref updates (old, new, name) plus a pack. The server indexes the pack into a **quarantine** directory, runs every spec 30 check, and only then, under each ref's locks and after its last check, moves the objects into the store and applies the ref update. A refused push leaves no objects behind; a crash or an I/O error may. |
 
 Fetching pays for objects once: a remote clone has no alternates, so its
 first clone downloads the project's full history (including the template's).
@@ -129,7 +133,10 @@ first clone downloads the project's full history (including the template's).
 ## Limits
 
 - `--max-body` (default 512 MiB) per push; `--max-concurrent` (default 32)
-  requests; per-request timeout 10 min.
+  requests; `--request-timeout` (default 1 h) per request, the whole transfer
+  included.
+- No limit on how many commits a fetch names or refs a push updates. Their
+  lists are bounded by size: 64 MiB for a fetch body and for a push's header.
 - Fetch and push of one project serialize only where the CLI would (branch
   locks); different projects run in parallel.
 

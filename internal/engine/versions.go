@@ -84,6 +84,9 @@ func (s *Store) StatusBranch(ctx context.Context, opts Options, project, branch 
 		if err != nil {
 			return StatusResult{}, err
 		}
+		if state.FilesPending {
+			result.Notes = append(result.Notes, state.Display()+": "+filesPendingNote)
+		}
 	}
 	return result, nil
 }
@@ -133,6 +136,9 @@ func (s *Store) Commit(ctx context.Context, opts Options, project string, input 
 	}
 	if err := s.requireWorkspace(project, branch); err != nil {
 		return CommitResult{}, err
+	}
+	if state != nil && state.FilesPending {
+		return CommitResult{}, mergeInProgress(project, branch, state)
 	}
 	if state != nil && !input.AllowConflictMarkers {
 		unresolved, err := s.unresolvedFiles(project, branch, state)

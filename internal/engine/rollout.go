@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -437,7 +438,8 @@ func (s *Store) Rollout(ctx context.Context, opts Options, template string, inpu
 		}()
 	}
 	wg.Wait()
-	if err := ctx.Err(); err != nil {
+	// An interrupt that came after every project was done changes nothing.
+	if err := ctx.Err(); err != nil && len(report.Results) < len(nodes) {
 		return report, err
 	}
 	record.finish()
@@ -530,7 +532,7 @@ func (s *Store) rolloutProject(ctx context.Context, opts Options, plan *rolloutP
 // rolloutFailure turns a project's error into a skip, or says the run was
 // interrupted.
 func (s *Store) rolloutFailure(ctx context.Context, plan *rolloutPlan, out RolloutProject, err error) (RolloutProject, bool) {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && !clierr.IsFinal(err) {
 		return out, false
 	}
 	e := clierr.From(err)
@@ -559,9 +561,15 @@ func (s *Store) rolloutConflictBranch(ctx context.Context, opts Options, plan *r
 	if err != nil {
 		return s.rolloutFailure(ctx, plan, out, err)
 	}
+	made := false
 	for _, ref := range refs {
 		if ref.Name != name {
 			continue
+		}
+		// An earlier run made the branch and was killed, or failed, before
+		// updating it. It holds nothing, so it gets the update now.
+		if made = s.emptyRolloutBranch(project, ref, out.Previous, plan.meta[0]); made {
+			break
 		}
 		// The branch exists: it's fine only when it already holds this update.
 		if conflicts, already := s.branchHasUpdate(ctx, project, ref, main.FromCommit); already {
@@ -581,9 +589,16 @@ func (s *Store) rolloutConflictBranch(ctx context.Context, opts Options, plan *r
 		out.Result = RolloutWouldConflict
 		return out, true
 	}
-	if _, err := s.CreateBranch(ctx, opts, project, name, BranchCreateOptions{From: "@main", Metadata: plan.meta}); err != nil {
-		out.Branch, out.Conflicts = "", nil
+	// From making the branch to updating it the run can't be interrupted: the
+	// branch alone would be only half of this project's result.
+	if ctx, err = noReturn(ctx); err != nil {
 		return s.rolloutFailure(ctx, plan, out, err)
+	}
+	if !made {
+		if _, err := s.CreateBranch(ctx, opts, project, name, BranchCreateOptions{From: "@main", Metadata: plan.meta}); err != nil {
+			out.Branch, out.Conflicts = "", nil
+			return s.rolloutFailure(ctx, plan, out, err)
+		}
 	}
 	res, err := s.update(ctx, opts, project, UpdateOptions{Branch: name, Message: plan.message}, updateExtras{Pinned: extras.Pinned})
 	if err != nil {
@@ -594,13 +609,25 @@ func (s *Store) rolloutConflictBranch(ctx context.Context, opts Options, plan *r
 	return out, true
 }
 
+// emptyRolloutBranch says whether the branch is as this rollout made it from
+// main's head: nothing committed on it and no update or merge in progress.
+// Changes in its workspace are for the update to refuse.
+func (s *Store) emptyRolloutBranch(project string, ref git.BranchRef, mainHead string, why validate.MetadataEntry) bool {
+	record, err := s.readBranchCreation(project, ref.Name)
+	if err != nil || record == nil || ref.Head != mainHead || record.FromCommit != mainHead || !slices.Contains(record.Meta, BranchMeta{Key: why.Key, Value: why.Value}) {
+		return false
+	}
+	state, err := s.readMergeState(project, ref.Name)
+	return err == nil && state == nil
+}
+
 // branchHasUpdate says whether a branch of the project already holds the
 // update: it is in progress there from a source containing commit, or its
 // head contains commit. The conflicted files of an update in progress go with
 // it.
 func (s *Store) branchHasUpdate(ctx context.Context, project string, ref git.BranchRef, commit string) ([]git.Conflict, bool) {
 	ex := s.Executor()
-	if state, err := s.readMergeState(project, ref.Name); err == nil && state != nil && state.IsUpdate() && state.Base == ref.Head {
+	if state, err := s.readMergeState(project, ref.Name); err == nil && state != nil && state.IsUpdate() && !state.FilesPending && state.Base == ref.Head {
 		if ok, err := ex.IsAncestor(ctx, commit, state.FromCommit); err == nil && ok {
 			var conflicts []git.Conflict
 			for _, c := range state.Conflicts {

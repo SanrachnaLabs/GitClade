@@ -79,7 +79,7 @@ func TestInitLayout(t *testing.T) {
 			if err != nil || !strings.HasSuffix(createdAt, "Z") || created.Before(before) || created.After(time.Now()) {
 				t.Fatalf("createdAt = %q, %v", createdAt, err)
 			}
-			wantIgnore := "node_modules/\n.pnpm-store/\ndist/\nbuild/\n.next/\n.nuxt/\n.svelte-kit/\n.turbo/\n.cache/\n.vercel/\ncoverage/\n*.log\n.DS_Store\n.env\n.env.*\n!.env.example\n"
+			wantIgnore := ".env\n.env.*\n!.env.example\n"
 			if got := readFile(t, store.IgnoreFile); got != wantIgnore {
 				t.Fatalf("ignore = %q; want %q", got, wantIgnore)
 			}
@@ -184,7 +184,7 @@ func TestStorePathsAndExecutors(t *testing.T) {
 	project := "teams/finance/apps/budget"
 	for name, paths := range map[string][2]string{
 		"workspace": {store.WorkspacePath(project), filepath.Join(root, project)},
-		"index":     {store.IndexPath(project), filepath.Join(root, ".store/indexes/teams/finance/apps/budget/_b/main.index")},
+		"index":     {store.IndexPath(project), filepath.Join(root, ".store/indexes/teams/finance/apps/budget/_b/main@.index")},
 		"creation":  {store.CreationLockPath(), filepath.Join(root, ".store/locks/_create.lock")},
 		"project":   {store.ProjectLockPath(project), filepath.Join(root, ".store/locks/teams/finance/apps/budget/_p.lock")},
 		"branch":    {store.BranchLockPath(project), filepath.Join(root, ".store/locks/teams/finance/apps/budget/_b/main.lock")},

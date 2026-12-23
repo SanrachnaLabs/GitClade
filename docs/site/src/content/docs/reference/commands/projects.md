@@ -36,7 +36,7 @@ eligible by: folder rule, line 1 "apps/*/"
 - With `--adopt`, the folder's files become the first commit. Ignored files are left out.
 - Use [`fork`](#clade-fork) to start from another project's history instead.
 
-Errors: `INVALID_PROJECT_ID`, `PROJECT_PATH_NOT_ALLOWED`, `PROJECT_NESTED`, `PROJECT_EXISTS`, `WORKSPACE_EXISTS`, `INVALID_PATTERN_FILE`, `ACTOR_REQUIRED`, `LOCKED`, and the workspace content errors (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`).
+Errors: `INVALID_PROJECT_ID`, `PROJECT_PATH_NOT_ALLOWED`, `PROJECT_NESTED`, `PROJECT_EXISTS`, `WORKSPACE_EXISTS`, `INVALID_PATTERN_FILE`, `ACTOR_REQUIRED`, `LOCKED`, and the workspace content errors (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`).
 
 
 ## `clade fork`
@@ -51,7 +51,7 @@ clade fork <source> <project> [--branch <source-branch>] [--rev <rev>] [-m <mess
 |---|---|
 | `-b, --branch <branch>` | Source branch to fork from. (default main) |
 | `-m <message>` | Commit message (default: Fork from &lt;source&gt;@&lt;short&gt;); normal message limits apply. |
-| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA reachable from this project. (default HEAD) |
+| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA reachable from this project. (default HEAD) |
 
 Examples:
 
@@ -180,7 +180,9 @@ trash: /srv/clade/.store/trash/apps%2Fhr-portal-1797678170638314000/main
 
 With several branches the first line is `deleted apps/sales-dash (3 branches)`.
 
-`--confirm` must equal the project ID exactly (`CONFIRMATION_REQUIRED`). Workspaces stay in trash for 7 days. After that, `undelete` rebuilds them from the tombstone commits, without ignored files. Use `restore` to undo changes while keeping the project.
+`--confirm` must equal the project ID exactly (`CONFIRMATION_REQUIRED`). Workspaces stay in trash for 7 days, or [`trash.keepDays`](/reference/storage-layout/#settings). After that, `undelete` rebuilds them from the tombstone commits, without ignored files. Use `restore` to undo changes while keeping the project.
+
+A branch ref that plain git made with a name clade can not read is not deleted. A note names it, and [`verify`](/reference/commands/store/) reports it.
 
 
 ## `clade deleted`
@@ -245,7 +247,7 @@ note: uncommitted changes from before the delete are back in the workspace of ma
 ```
 
 - No commit is written. The reflog records `clade undelete <actor>`.
-- If the trash copy is gone (removed by `maintain` after 7 days), the workspace is rebuilt from its tombstone commit, **without ignored files**. A `note:` says so.
+- If the trash copy is gone (removed by `maintain` after 7 days, or `trash.keepDays`), the workspace is rebuilt from its tombstone commit, **without ignored files**. A `note:` says so.
 - A path deleted more than once needs `--at` (`AMBIGUOUS_DELETION` lists each `--at` value). If the path is in use again, use `--as <project>` (`PROJECT_EXISTS` suggests it).
 
 Errors: `DELETION_NOT_FOUND`, `AMBIGUOUS_DELETION`, `PROJECT_EXISTS`, `WORKSPACE_EXISTS`, `PROJECT_PATH_NOT_ALLOWED`, `PROJECT_NESTED`.
@@ -264,7 +266,7 @@ clade export <project> [-b <branch>] [--rev <rev>] --to <path>
 |---|---|
 | `-b, --branch <branch>` | Branch to use; HEAD refers to its head. (default main) |
 | `--format <format>` | Output format: dir, tar or tgz. (default dir) |
-| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA reachable from this project. (default HEAD) |
+| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA reachable from this project. (default HEAD) |
 | `--to <path>` | Required target: a new or empty folder (dir), a new archive file, or - for an archive on stdout. |
 
 Examples:
@@ -280,6 +282,8 @@ clade export apps/sales-dash --format tar --to - | tar -x -C out
 exported apps/sales-dash@main (7fd51b73d17142f6124d2fc670bec2568025d0f8) to /deploy/sales-dash
 128 files, 1.4 MiB
 ```
+
+An export never overwrites an existing file. On a file system without hard links, an archive is copied into a newly created file, so a reader there can see it grow.
 
 The summary names the commit in full so a deploy can record it. With `--to -`, the archive goes to stdout and the summary to stderr (`--json` can not be combined with `--to -`).
 
@@ -313,11 +317,15 @@ origin clade::apps/sales-dash
 upstream clade::templates/react
 ```
 
-`origin` is `clade::<project>`. A fork that follows its parent also gets a read-only `upstream`. If an actor is given (`--actor` or `CLADE_ACTOR`), the clone's `user.name` and `user.email` are set so commits there have a valid author.
+`origin` is `clade::<project>`. A fork that follows its parent also gets a read-only `upstream`. If an actor is given (`--actor` or `CLADE_ACTOR`), the clone's `user.name` and `user.email` are set, so commits there have it as their author.
 
-A `clade+https://host:port/<project>` address in place of `<project>` clones from a [`clade serve`](/reference/commands/store/#clade-serve) server instead. That form needs no store, no `--root` and no `--actor`, and reads the token from `CLADE_TOKEN`.
+`<dir>` must not exist or be empty. A clone never deletes or overwrites a file it did not make: if it fails or is cancelled, it removes only what it made, and if a name it needs was taken meanwhile it fails with `CLONE_TARGET_EXISTS`. It is built in `<dir>/.clade-tmp-<random>` first. A killed clone can leave that folder behind (or, if killed at the very end, part of the clone); delete it yourself before cloning there again.
 
-Errors: `CLONE_TARGET_EXISTS`, `CLONE_TARGET_NOT_ALLOWED`, `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `GIT_FAILED` (no `git-remote-clade` found).
+A `clade+https://host:port/<project>` address in place of `<project>` clones from a [`clade serve`](/reference/commands/store/#clade-serve) server instead. That form needs no store, no `--root` and no `--actor`, and reads the token from `CLADE_TOKEN`. `clade+http://` is accepted only for a loopback address. The `clade::https://…` form that `git remote -v` shows in a clone is the same address.
+
+A bare `https://` or `http://` URL is refused with `INVALID_ARGUMENT` and the command to run instead. A plain git repository is cloned with `git clone`, not `clade clone`.
+
+Errors: `CLONE_TARGET_EXISTS`, `CLONE_TARGET_NOT_ALLOWED`, `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `INVALID_ARGUMENT` (a bare or unsafe server URL), `GIT_FAILED` (no `git-remote-clade` found).
 
 Guide: [working with plain git](/guides/plain-git/).
 
@@ -460,6 +468,8 @@ actor: agent:builder-7
 ```
 
 Only `https://host/path`, `ssh://user@host/path` and `user@host:path` URLs are accepted. Credentials come from `CLADE_REMOTE_TOKEN` (HTTPS) or ssh-agent (SSH), never from the URL.
+
+Behind a proxy, or with a private certificate authority, set `HTTPS_PROXY`, `NO_PROXY` or `GIT_SSL_CAINFO` as you would for git; see [environment](/reference/environment/). Certificates are always checked.
 
 Errors: `INVALID_ARGUMENT`, `INVALID_BRANCH_NAME`, `REMOTE_REJECTED`, `REMOTE_AUTH_FAILED`, `REMOTE_UNREACHABLE` (retryable), `GIT_FAILED`, `ACTOR_REQUIRED`.
 

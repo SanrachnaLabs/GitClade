@@ -22,8 +22,10 @@ A flag always takes precedence over its environment variable.
 | `CLADE_REMOTE_TOKEN` | Token for `https://` remotes. Sent as an `Authorization: Basic` header (`x-access-token:<token>`) through git's config environment, so it never appears on a command line, and it is removed from everything shown. A token with a line break or NUL is `INVALID_ARGUMENT`. Not sent to ssh remotes. |
 | `SSH_AUTH_SOCK` | Passed through to ssh, so ssh-agent keys work. |
 | `GIT_SSH_COMMAND` | Passed through. Without it, `ssh -o BatchMode=yes` is used, so ssh never asks anything. |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | The proxy to use, also in lowercase. A password in a proxy URL is removed from everything shown. |
+| `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR` | Certificate authorities for `https://` remotes, such as a private one. Which of them git reads depends on how your git was built; `GIT_SSL_CAINFO` is git's own. |
 
-No other part of your environment reaches git in a push: no proxy variables, no `GIT_*`, no credential helpers.
+No other part of your environment reaches git in a push: no other `GIT_*` and no credential helpers. `GIT_SSL_NO_VERIFY` is never passed on, so certificates are always checked. `CLADE_CA_FILE` is not used here; it is for `clade serve`.
 
 ## Clients of `clade serve`
 

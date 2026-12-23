@@ -24,7 +24,7 @@ workspaces:         189 B in 5 files (tracked files at heads)
 trash:              1 entry, 112 B
 ```
 
-It only reads, so figures are a snapshot over a short time while writers run. `workspaces` sums the tracked files at every branch head, without ignored files such as `node_modules`. A `note:` suggests `clade maintain` above 6700 loose objects, and `clade maintain --full` above 50 packs.
+It only reads, so figures are a snapshot over a short time while writers run. `workspaces` sums the tracked files at every branch head, without ignored files such as `.env`. A `note:` suggests `clade maintain` above 6700 loose objects, and `clade maintain --full` above 50 packs.
 
 ## `clade maintain`: repack and clean up
 
@@ -47,17 +47,19 @@ took: 200ms
 It:
 
 - repacks objects, compacts refs and prunes unreachable objects **older than two weeks**,
-- removes **trash** entries older than 7 days (after that, `undelete` rebuilds workspaces from history, without ignored files),
+- removes **trash** entries older than 7 days, or [`trash.keepDays`](/reference/storage-layout/#settings) (after that, `undelete` rebuilds workspaces from history, without ignored files),
 - removes temporary entries (`.store/tmp/`) older than 24 hours,
 - removes change-feed snapshots unused for 7 days and evicts the least recently used snapshots until they total at most 256 MiB. A cursor whose snapshot is gone returns `CURSOR_EXPIRED`,
 - removes rollout records older than 90 days,
 - rewrites missing or wrong lineage caches.
 
-Soft-deleted history stays reachable, so it is never pruned. Copy ignored files you need before deleting a branch because [trash cleanup can remove an old workspace immediately](/project/known-issues/#export-trash-and-clones). `maintain` fails at once with `LOCKED` (exit 3) if another run holds the maintenance lock. Snapshot eviction shares a separate lock with snapshot writes.
+Read-only folders, such as Go's module cache, don't block the cleanup: `maintain` makes them writable inside an expired entry and removes it. Links are never followed. If something still can't be inspected or removed, `maintain` leaves it, prints a `note:` with the path and the reason, carries on with the rest and exits 0. `--json` lists these under `notes`. The automatic run only says how many there are.
+
+Soft-deleted history stays reachable, so it is never pruned. A deleted branch's or app's workspace, ignored files such as `.env` included, stays in trash for 7 days (or `trash.keepDays`) from the delete, however old its files are. `maintain` fails at once with `LOCKED` (exit 3) if another run holds the maintenance lock. Snapshot eviction shares a separate lock with snapshot writes.
 
 ### Automatic repacking
 
-After a successful `create`, `fork`, `commit`, `restore` or `delete`, and after a push that moved a ref, clade runs the default maintenance when the estimated loose-object count passes **6700** (or, for pushes, there are more than 50 packs). It happens after locks are released, and a busy maintenance lock skips it. Failures appear only as notes. Disable it with `CLADE_AUTO_MAINTAIN=0`.
+After a successful `create`, `fork`, `commit`, `restore` or `delete`, and after a push that moved a ref, clade runs the default maintenance when the estimated loose-object count passes **6700** (or, for pushes, there are more than 50 packs). It happens after locks are released, and a busy maintenance lock skips it. `clade serve` answers a push first and runs it in the background, one at a time. Failures appear only as notes. Disable it with `CLADE_AUTO_MAINTAIN=0`.
 
 ## `clade verify`: is it healthy?
 
@@ -82,11 +84,13 @@ A clean store prints `0 errors, 0 warnings, 0 info`. `verify` exits **1** (`STOR
 | `nested_projects` | error | Two projects nest. Only possible if refs were edited by hand. |
 | `invalid_pattern_file` | error | `.cladeprojects` can not be parsed. |
 | `fsck` | error | `git fsck` reported a problem (`--full` only). |
+| `bad_ref` | error | A ref made with plain git that clade can not work with: a name it can not read, so every other command leaves it out, or two branches that differ only in capitals. The line says how to rename or remove it. |
 | `orphan_workspace` | warning | A folder under `.store/branches/` belongs to no live branch. |
 | `orphan_project_dir` | warning | A folder with `.clade-pending`: an interrupted `create` or `fork`. Fix: `clade create <project> --adopt`, or remove the folder. |
 | `stale_merge_state` | warning | A merge state file for a branch that is gone, or does not match its head. |
 | `corrupt_index` | warning | A branch's index cache is damaged. Rebuilt on next use. |
 | `bad_snapshot` | warning | A change-feed snapshot does not parse. A cursor naming it gets `CURSOR_EXPIRED`. |
+| `unknown_file` | warning | A file under `.store/merges/` or `.store/branch-created/` that clade does not read, so it may hold a merge or a branch record nothing uses. Look at it, then remove it. |
 | `project_excluded` | info | An existing project no longer matches `.cladeprojects`. It keeps working. |
 | `untracked_candidate` | info | An eligible folder exists that is not a project (at most 100 listed). Track it with `clade create <path> --adopt`. |
 | `stale_lineage` | info | A lineage cache disagrees with history. `forks` and `maintain` rewrite it. |
