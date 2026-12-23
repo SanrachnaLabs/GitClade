@@ -321,9 +321,11 @@ upstream clade::templates/react
 
 `<dir>` must not exist or be empty. A clone never deletes or overwrites a file it did not make: if it fails or is cancelled, it removes only what it made, and if a name it needs was taken meanwhile it fails with `CLONE_TARGET_EXISTS`. It is built in `<dir>/.clade-tmp-<random>` first. A killed clone can leave that folder behind (or, if killed at the very end, part of the clone); delete it yourself before cloning there again.
 
-A `clade+https://host:port/<project>` address in place of `<project>` clones from a [`clade serve`](/reference/commands/store/#clade-serve) server instead. That form needs no store, no `--root` and no `--actor`, and reads the token from `CLADE_TOKEN`.
+A `clade+https://host:port/<project>` address in place of `<project>` clones from a [`clade serve`](/reference/commands/store/#clade-serve) server instead. That form needs no store, no `--root` and no `--actor`, and reads the token from `CLADE_TOKEN`. `clade+http://` is accepted only for a loopback address. The `clade::https://…` form that `git remote -v` shows in a clone is the same address.
 
-Errors: `CLONE_TARGET_EXISTS`, `CLONE_TARGET_NOT_ALLOWED`, `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `GIT_FAILED` (no `git-remote-clade` found).
+A bare `https://` or `http://` URL is refused with `INVALID_ARGUMENT` and the command to run instead. A plain git repository is cloned with `git clone`, not `clade clone`.
+
+Errors: `CLONE_TARGET_EXISTS`, `CLONE_TARGET_NOT_ALLOWED`, `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND`, `INVALID_ARGUMENT` (a bare or unsafe server URL), `GIT_FAILED` (no `git-remote-clade` found).
 
 Guide: [working with plain git](/guides/plain-git/).
 

@@ -75,13 +75,20 @@ func TestPushStaleBranchDelete(t *testing.T) {
 				t.Errorf("branch left at %s", got)
 			}
 
-			// git sends a delete of a full ref name it never saw listed. Over the
-			// network that means "no such branch", so one made since stays.
-			if mode == "server" {
-				c.beforePush(clade + "branch create apps/site agent/late")
-				r := c.git("push", "origin", ":refs/heads/agent/late")
+			// git sends a delete of a full ref name it never saw listed. That means
+			// "no such branch", so one made since stays.
+			c.beforePush(clade + "branch create apps/site agent/late")
+			for _, args := range [][]string{
+				{"push", "--dry-run", "origin", ":refs/heads/agent/late"},
+				{"push", "origin", ":refs/heads/agent/late"},
+			} {
+				if args[1] != "--dry-run" {
+					// The hook makes it again, after git has listed.
+					mustRun(t, root, "branch", "delete", "apps/site", "agent/late", "--confirm", "agent/late")
+				}
+				r := c.git(args...)
 				if r.code == 0 || !strings.Contains(r.stderr, "HEAD_MOVED") {
-					t.Fatalf("a delete of an unlisted branch: %d\n%s", r.code, r.stderr)
+					t.Fatalf("%v: a delete of an unlisted branch: %d\n%s", args, r.code, r.stderr)
 				}
 				mustContain(t, mustRun(t, root, "branch", "list", "apps/site").stdout, "agent/late")
 			}

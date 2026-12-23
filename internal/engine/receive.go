@@ -35,6 +35,10 @@ type ReceiveRequest struct {
 	// Expected is the head of the branch as the client saw it when it listed
 	// the refs; empty when the client did not see the branch.
 	Expected string
+	// Listed is set by a local client that listed the refs, so that an empty
+	// Expected means the branch wasn't among them. A push with a Quarantine
+	// always follows a listing.
+	Listed bool
 	// CloneGitDir is the git directory of the clone the objects come from.
 	CloneGitDir string
 	// Quarantine, set instead of CloneGitDir, is a pushed pack that clade serve
@@ -130,10 +134,9 @@ func (s *Store) receiveDelete(ctx context.Context, opts Options, req ReceiveRequ
 	if err != nil {
 		return ReceiveResult{}, err
 	}
-	// A network client lists before it pushes, so no expected head from it
-	// means it saw no such branch: this one was made since. The local helper
-	// may not have listed at all, so there an empty one means unknown.
-	if req.Expected == "" && req.Quarantine != nil && branch != MainBranch {
+	// No expected head from a client that listed means it saw no such branch:
+	// this one was made since, and nobody asked for it to be deleted.
+	if req.Expected == "" && (req.Listed || req.Quarantine != nil) && branch != MainBranch {
 		return ReceiveResult{}, pushHeadMoved(project, branch, "", head)
 	}
 	result := ReceiveResult{Project: project, Branch: branch, Previous: head, Outcome: ReceiveDeleted, DryRun: req.DryRun}

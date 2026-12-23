@@ -532,7 +532,9 @@ run lead to at most one more check after it. Its note, or its failure, is a
 `maintenance` event in the log and never changes a push's result.
 
 **The client.** `clade clone clade+https://host:port/<project> <dir> [-b <branch>]`
-(`clade+http://` is accepted only for a loopback host). It needs no store, no `--root`
+(`clade+http://` is accepted only for a loopback host). `clade::https://…` and
+`clade::http://…`, which `git remote -v` shows in a clone, are the same address,
+under the same rules. It needs no store, no `--root`
 and no `--actor`. It asks the server for the refs, `git init`s `<dir>`, and sets:
 
 ```text
@@ -555,6 +557,13 @@ roots, so a private CA is exact). There is no option to skip verification. Redir
 `clade+https` URLs have an `https` clone URL, and a plain `http` URL
 to a non-loopback host is `INVALID_ARGUMENT` before a request is made. A
 `SERVER_BUSY` answer is retried up to 4 times, with a growing pause.
+
+The client reads at most 64 MiB of a JSON answer (a list or a push), so that no
+server can fill its memory; a larger one is `PAYLOAD_TOO_LARGE`, with its size.
+A list entry is under 300 bytes, so more than 200,000 branches fit; a push's
+results can be larger when thousands of refs are refused with long details, and
+the error then says that the push may have been applied. A pack is a stream and
+has no such limit.
 
 ---
 
@@ -963,7 +972,13 @@ boundary: anyone with file access to the store can read all of it.
   store: see "The client" under `clade serve`. Everything above about
   `<dir>` and `-b` holds, including what a failed clone removes; there are no
   alternates and no `clade.root`, and `PROJECT_NOT_FOUND` is also what a project the token can't
-  see gets.
+  see gets. `clade::https://…` is the same address.
+- A bare `https://` or `http://` URL is `INVALID_ARGUMENT`, before any store is
+  looked for: a hint has the `clade clone clade+https://…` command to run
+  (`clade+http://` only for a loopback host), and another says that a plain git
+  repository is cloned with `git clone`. A user name, password or query of the
+  URL is not shown; where it isn't clear which part is secret, or the URL names
+  no project, the hint has `<host>:<port>/<project>` instead.
 
 Output:
 
@@ -1012,10 +1027,17 @@ for loopback) makes the helper a client of `clade serve` instead of a reader of 
 store: `list` is `GET refs` (the upstream remote asks with `?upstream=1`, through
 the clone's own project), `fetch` is `POST fetch` with the commits the clone already
 has as haves, and its pack is completed and kept in the clone (`index-pack
---fix-thin`), and `push` sends a non-thin pack and the ref updates. The checks and
+--fix-thin`), and `push` sends a non-thin pack and the ref updates. The haves are
+the heads of the clone's branches and remote-tracking branches, at most 10,000
+(the server reads no more): first what the wanted branches were at this remote's
+last fetch, then its other tracking branches, then the rest, each newest first.
+Against 10,000 branches that many add under half a second to a fetch; 100,000
+would add six. The checks and
 errors are those of the server (`clade serve`, "Push"), shown as for a local clone.
 `UPSTREAM_READ_ONLY` and `READ_ONLY_TOKEN` are also refused by the helper before
 anything is sent. The token comes from `CLADE_TOKEN`, the actor of a push from the token.
+Ctrl-C during a push is 04 §6: before the request is sent nothing changes; after
+that the helper waits up to 10 s for the answer to say which refs moved.
 
 The actor of a push is `CLADE_ACTOR`, else the clone's `user.name` if it is a
 valid actor; with neither, a push fails with `ACTOR_REQUIRED` (reading never
@@ -1051,10 +1073,10 @@ mistaken for `clade push` (spec 11), which sends a project the other way.
 - **Deletes name it too.** A delete (also with `--force`, and in a dry run) is
   `HEAD_MOVED` unless the branch is still at the head `list` showed; this is
   checked under the branch lock, and nothing changes. git lists again on every
-  push, so the next delete sees the new head. Through a server, a delete with no
-  old value means the client saw no such branch, so an existing branch is
-  `HEAD_MOVED`. With a local clone an empty value means unknown (the helper may
-  not have listed), and the delete goes ahead.
+  push, so the next delete sees the new head. A delete with no old value means
+  the client saw no such branch, so a branch that exists is `HEAD_MOVED`,
+  through a server and from a local clone alike. A local helper asked to push
+  before `list` takes its listing first.
 
 **New commits are checked, all of them.** "New commits" are those in
 `rev-list X --not <the heads of all this project's branches> <the upstream

@@ -189,6 +189,23 @@ moved, and `INTERRUPTED` (unchanged) for the refs not reached. In a terminal,
 Ctrl-C ends git as well, so the helper also names on stderr the refs that moved;
 the clone learns of them at its next fetch.
 
+A push to `clade serve` is applied by another process, which the signal doesn't
+reach. A server changes nothing before it has the whole request (a body that is
+cut off is refused), so:
+
+- **Before the last byte of the request is sent**, an interrupt ends the push at
+  once: each ref is `INTERRUPTED`, "… before the server had all of it; `<ref>`
+  was not changed". This includes the pause before trying a busy server again.
+  A dry run changes nothing, so it always ends at once.
+- **After that**, the helper says on stderr that it is waiting and gives the
+  server's answer 10 s to come. With an answer, it reports each ref as usual and
+  names on stderr the ones that moved. With none, each ref is `INTERRUPTED`, "…
+  may or may not have been pushed", and `git fetch` shows the result.
+- **A second signal** ends the helper at once, as everywhere. In a terminal, git
+  has ended at the first Ctrl-C and the shell has its prompt back, so a further
+  Ctrl-C no longer reaches the helper; the answer is printed there when it
+  comes, or after the 10 s.
+
 **A failed ref update** is judged by the refs, read back. With every ref at its
 new value it is a success. Otherwise the command fails and puts the files back;
 `restore` leaves its recovery hint instead, as it can be run again. If the refs

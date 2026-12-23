@@ -224,8 +224,9 @@ func (a *app) run(ctx context.Context, args []string) int {
 	if err != nil {
 		return a.fail(ctx, err, cmd)
 	}
-	// A clone of a server's project (clade+https://…) reads no store: the server does.
-	remoteClone := cmd.name == "clone" && len(positional) > 0 && serveproto.IsUserURL(positional[0])
+	// A clone of a server's project (clade+https://…) reads no store: the server
+	// does. A bare https:// address reads none either: clone says what to type.
+	remoteClone := cmd.name == "clone" && len(positional) > 0 && (serveproto.IsUserURL(positional[0]) || serveproto.IsServerURL(positional[0]))
 	if options.Root == "" && !remoteClone {
 		return a.fail(ctx, &clierr.Error{
 			Code: clierr.StoreNotFound, Message: "no store root is set",

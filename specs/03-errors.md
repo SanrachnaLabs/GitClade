@@ -178,6 +178,7 @@ fetch of a commit that isn't this project's is `INVALID_ARGUMENT` whether or not
 | `UNAUTHENTICATED` | | No token, or an unknown, malformed, expired or removed one: one answer for all of them | "Set `CLADE_TOKEN` to a token issued by the operator (`clade serve token add`)." |
 | `READ_ONLY_TOKEN` | | A push with a `write: false` token | "Ask the operator for a token that can write." |
 | `PAYLOAD_TOO_LARGE` | | A push body over `--max-body` | "Push fewer commits at a time, or ask the operator to raise `--max-body`." |
+| `PAYLOAD_TOO_LARGE` | | A list or push answer over the 64 MiB the client accepts; the message has the size | For a list: delete branches that are no longer needed. For a push: it may have been applied, `git fetch` shows the result. |
 | `SERVER_BUSY` | **yes** | More requests in flight than `--max-concurrent` | "Try again in a moment." (the helper retries by itself, 4 times) |
 
 `CROSS_PROJECT_HISTORY` has a second reason through a server: a pushed pack that doesn't
@@ -189,7 +190,9 @@ that another project has and one that nobody has give the identical error: the a
 never says which. The fix is a
 pack that stands alone, which the helper always sends. A remote that can't be reached is
 `REMOTE_UNREACHABLE` (retryable); an `http` URL to a non-loopback host, or a malformed server
-URL, is `INVALID_ARGUMENT`.
+URL, is `INVALID_ARGUMENT`. A push that is interrupted reports each ref as
+`INTERRUPTED`, saying whether it was not changed or, when the server had the request and
+did not answer in 10 s, may or may not have been pushed (04 §6).
 
 ### Remote (`clade push`)
 
