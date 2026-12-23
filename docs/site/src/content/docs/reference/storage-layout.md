@@ -103,7 +103,7 @@ Lowering `maxFileSize` doesn't affect files that are already committed. Only new
 `clade init` creates the repository with:
 
 ```text
-git init --bare --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
+git init --bare --object-format=sha1 --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
 gc.pruneExpire=2.weeks.ago
 core.logAllRefUpdates=always
 core.fsync=committed
@@ -113,6 +113,8 @@ pack.depth=50
 repack.writeBitmaps=false
 merge.conflictStyle=diff3
 ```
+
+A store is a SHA-1 repository, and object names are 40 hex characters. SHA-256 repositories are not supported: opening a store that is one fails with `UNSUPPORTED_FORMAT`.
 
 `pack.window=250` trades repack CPU for better compression between similar files in different projects. `merge.conflictStyle=diff3` adds the common ancestor's text to each conflict, which helps agents resolve it correctly.
 

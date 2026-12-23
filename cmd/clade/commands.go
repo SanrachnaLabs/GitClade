@@ -1002,7 +1002,7 @@ func registerFlags(cmd *command) {
 		cursorFlag(f, &v.cursor)
 	case "restore":
 		branchFlag(f, &v.branch)
-		f.StringVar(&v.rev, "rev", "", "Required committed revision; HEAD, HEAD~N (1–10000), @<branch>[~N], or a 7–64 lowercase hex SHA.")
+		f.StringVar(&v.rev, "rev", "", "Required committed revision; HEAD, HEAD~N (1–10000), @<branch>[~N], or a 7–40 lowercase hex SHA.")
 		f.StringVar(&v.message, "m", "", "Commit message (default: Restore to <short>); normal message limits apply.")
 		expectedHeadFlag(f, &v.expectedHead)
 		f.BoolVar(&v.discard, "discard", false, "Explicitly allow dropping uncommitted workspace changes.")
@@ -1040,7 +1040,7 @@ func registerFlags(cmd *command) {
 		f.StringVar(&v.expires, "expires", "", "When the token stops working: an RFC 3339 time, a date, or a span such as 30d or 12h (default: never).")
 	case "update":
 		branchFlag(f, &v.branch)
-		f.StringVar(&v.rev, "rev", "", "Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–64 lowercase hex SHA on the upstream branch.")
+		f.StringVar(&v.rev, "rev", "", "Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–40 lowercase hex SHA on the upstream branch.")
 		f.StringVar(&v.message, "m", "", "Commit message (default: Update from <upstream> (<short>)); with --skip, the required reason.")
 		expectedHeadFlag(f, &v.expectedHead)
 		f.BoolVar(&v.dryRun, "dry-run", false, "Report the outcome without changing the workspace, refs or merge state.")
@@ -1063,7 +1063,7 @@ func branchFlag(f *flag.FlagSet, value *string) {
 }
 
 func revisionFlag(f *flag.FlagSet, value *string) {
-	f.StringVar(value, "rev", "HEAD", "Committed revision: HEAD, HEAD~N (1–10000), @<branch>[~N], or a 7–64 lowercase hex SHA reachable from this project.")
+	f.StringVar(value, "rev", "HEAD", "Committed revision: HEAD, HEAD~N (1–10000), @<branch>[~N], or a 7–40 lowercase hex SHA reachable from this project.")
 }
 
 func cursorFlag(f *flag.FlagSet, value *string) {

@@ -215,7 +215,7 @@ name is `INVALID_BRANCH_NAME`. Both checks happen before any process starts.
 |---|---|
 | `STORE_NOT_FOUND` | The root isn't a store (no `.store/clade.json`), or no root is set |
 | `STORE_EXISTS` | `init` on a non-empty directory |
-| `UNSUPPORTED_FORMAT` | `clade.json` has an unknown format version |
+| `UNSUPPORTED_FORMAT` | `clade.json` has an unknown format version, or the store's git repository is not SHA-1 |
 | `GIT_UNSUPPORTED` | git is missing or older than 2.45 |
 | `GIT_FAILED` | git exited with an unexpected error. The detail lines show git's stderr. |
 | `STORE_UNHEALTHY` | `verify` found at least one error-severity issue. The issues are on stdout. |

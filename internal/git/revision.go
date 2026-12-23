@@ -30,7 +30,7 @@ type Revision struct {
 	Branch string
 }
 
-var revisionHex = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+var revisionHex = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 var ancestorCount = regexp.MustCompile(`^[1-9][0-9]{0,4}$`)
 
 func ParseRevision(value string, allowWorkspace bool) (Revision, error) {
@@ -65,7 +65,7 @@ func ParseRevision(value string, allowWorkspace bool) (Revision, error) {
 			}
 		}
 	}
-	reason := "must be HEAD, HEAD~N (1–10000, no leading zeros), @<branch>, @<branch>~N, or 7–64 lowercase hex characters"
+	reason := "must be HEAD, HEAD~N (1–10000, no leading zeros), @<branch>, @<branch>~N, or 7–40 lowercase hex characters"
 	hint := "Use HEAD, HEAD~N, @<branch>, or a SHA from clade log <project>."
 	if allowWorkspace {
 		reason += ", or WORKSPACE"

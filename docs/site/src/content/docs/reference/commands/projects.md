@@ -51,7 +51,7 @@ clade fork <source> <project> [--branch <source-branch>] [--rev <rev>] [-m <mess
 |---|---|
 | `-b, --branch <branch>` | Source branch to fork from. (default main) |
 | `-m <message>` | Commit message (default: Fork from &lt;source&gt;@&lt;short&gt;); normal message limits apply. |
-| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA reachable from this project. (default HEAD) |
+| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA reachable from this project. (default HEAD) |
 
 Examples:
 
@@ -266,7 +266,7 @@ clade export <project> [-b <branch>] [--rev <rev>] --to <path>
 |---|---|
 | `-b, --branch <branch>` | Branch to use; HEAD refers to its head. (default main) |
 | `--format <format>` | Output format: dir, tar or tgz. (default dir) |
-| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA reachable from this project. (default HEAD) |
+| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA reachable from this project. (default HEAD) |
 | `--to <path>` | Required target: a new or empty folder (dir), a new archive file, or - for an archive on stdout. |
 
 Examples:

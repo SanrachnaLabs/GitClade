@@ -65,7 +65,7 @@ func TestRevisionCandidateFiltering(t *testing.T) {
 			t.Fatalf("resolve %s = %s, %v", rev, got, err)
 		}
 	}
-	for _, rev := range []string{"HEAD~2", other, blob, tree, strings.Repeat("f", 64)} {
+	for _, rev := range []string{"HEAD~2", other, blob, tree, strings.Repeat("f", 40)} {
 		_, err := e.ResolveRevision(ctx, "apps/a", Heads{Current: head}, rev)
 		if err == nil || clierr.From(err).Code != clierr.RevisionNotFound {
 			t.Fatalf("invalid project revision %s = %v", rev, err)

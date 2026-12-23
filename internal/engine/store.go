@@ -121,10 +121,38 @@ func OpenStore(ctx context.Context, opts Options) (*Store, error) {
 	if metadata.Format != storeFormat {
 		return nil, &clierr.Error{Code: clierr.UnsupportedFormat, Message: fmt.Sprintf("unsupported store format %d in %s", metadata.Format, marker)}
 	}
+	if format := objectFormatOf(store.GitDir); format != "" && format != "sha1" {
+		return nil, &clierr.Error{Code: clierr.UnsupportedFormat,
+			Message: "the git repository of the store " + root + " uses " + format + " object names; clade supports SHA-1 repositories only",
+			Hints:   []clierr.Hint{clierr.Say("Use a store made by clade init.")}}
+	}
 	if err := store.Executor().CheckVersionCached(ctx); err != nil {
 		return nil, err
 	}
 	return store, nil
+}
+
+// objectFormatOf is extensions.objectFormat as git init writes it into a
+// repository's config, or "" when there is none, which means SHA-1. It reads
+// the file itself so that no command runs one more git process. A file that
+// can't be read is left for git to report.
+func objectFormatOf(gitDir string) string {
+	data, err := os.ReadFile(filepath.Join(gitDir, "config"))
+	if err != nil {
+		return ""
+	}
+	extensions := false
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.ToLower(strings.TrimSpace(line))
+		if strings.HasPrefix(line, "[") {
+			extensions = line == "[extensions]"
+			continue
+		}
+		if key, value, ok := strings.Cut(line, "="); ok && extensions && strings.TrimSpace(key) == "objectformat" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
 
 // MainBranch always exists while its project does.

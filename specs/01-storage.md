@@ -364,7 +364,7 @@ The grammar is deliberately small. A rev is never passed to git unvalidated.
 | `HEAD~N` | N first-parent steps back from that head, 1 ≤ N ≤ 10000. |
 | `@<branch>` | Head of another branch of the same project, for example `@main`. |
 | `@<branch>~N` | N first-parent steps back from that branch's head. |
-| 7–64 lowercase hex characters | A commit, possibly abbreviated. It must be unambiguous. |
+| 7–40 lowercase hex characters | A commit, possibly abbreviated. It must be unambiguous. |
 | `WORKSPACE` | The current contents of that branch's workspace. Only allowed where the spec says so (`diff --to`). |
 
 **Reachability rule:** a resolved commit MUST be reachable from at least one
@@ -738,7 +738,7 @@ All git access goes through one internal executor (`internal/git`). Rules:
 ## 10. Repository settings written by `clade init`
 
 ```text
-git init --bare --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
+git init --bare --object-format=sha1 --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
 gc.pruneExpire=2.weeks.ago
 core.logAllRefUpdates=always
 core.fsync=committed
@@ -749,6 +749,11 @@ repack.writeBitmaps=false
 merge.conflictStyle=diff3
 ```
 
+- A store is a SHA-1 repository, and object names are 40 hex characters.
+  clade does not support SHA-256 repositories: `init` names the format, so
+  that no environment variable, config or newer git default can change it, and
+  opening a store whose config says another format fails with
+  `UNSUPPORTED_FORMAT`.
 - `pack.window=250` deliberately trades repack CPU for better compression
   between similar files in different projects.
 - `merge.conflictStyle=diff3` adds the common ancestor's text to each

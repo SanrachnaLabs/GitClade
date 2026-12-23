@@ -176,7 +176,7 @@ func parseFullLines(content []byte) ([]git.FeedRef, error) {
 	return refs, nil
 }
 
-func validFeedSHA(sha string) bool { return isHex(sha) && (len(sha) == 40 || len(sha) == 64) }
+func validFeedSHA(sha string) bool { return isHex(sha) && len(sha) == 40 }
 
 // parseDeltaLines reads the sorted operations of a delta.
 func parseDeltaLines(content []byte) ([]deltaOp, error) {
