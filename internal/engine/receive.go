@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
@@ -73,10 +74,22 @@ type ReceiveResult struct {
 // Changed reports whether the push moved a ref.
 func (r ReceiveResult) Changed() bool { return !r.DryRun && r.Outcome != ReceiveUpToDate }
 
-// Receive applies one pushed ref: ref rules, then the checks of every new
-// commit, then, under clade's own locks, the checks of the branch, the objects
-// and the branch. A refused push so copies nothing into the store.
+// Receive applies one pushed ref, a push of its own.
 func (s *Store) Receive(ctx context.Context, opts Options, req ReceiveRequest) (ReceiveResult, error) {
+	return s.NewPush(nil).Receive(ctx, opts, req)
+}
+
+// Receive applies one ref of the push: ref rules, then the checks of every new
+// commit, then, under clade's own locks, the checks of the branch, the objects
+// and the branch. A refused ref so copies nothing into the store.
+func (p *Push) Receive(ctx context.Context, opts Options, req ReceiveRequest) (ReceiveResult, error) {
+	s := p.s
+	if from := (pushSource{req.Project, req.CloneGitDir, req.Quarantine}); from != p.from {
+		*p = Push{s: s, tips: p.tips, from: from}
+	}
+	// A listing is good for the next ref only.
+	listed := p.listed
+	p.listed = nil
 	if err := validate.ProjectID(req.Project); err != nil {
 		return ReceiveResult{}, err
 	}
@@ -103,7 +116,7 @@ func (s *Store) Receive(ctx context.Context, opts Options, req ReceiveRequest) (
 	if req.CloneGitDir == "" && req.Quarantine == nil {
 		return ReceiveResult{}, &clierr.Error{Code: clierr.Internal, Message: "a push needs the clone it comes from"}
 	}
-	return s.receiveUpdate(ctx, opts, req, branch)
+	return p.receiveUpdate(ctx, opts, req, branch, listed)
 }
 
 func upstreamReadOnly(project string) error {
@@ -151,8 +164,8 @@ func (s *Store) receiveDelete(ctx context.Context, opts Options, req ReceiveRequ
 	return result, nil
 }
 
-func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequest, branch string) (ReceiveResult, error) {
-	project, tip := req.Project, req.Commit
+func (p *Push) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequest, branch string, listed map[string]string) (ReceiveResult, error) {
+	s, project, tip := p.s, req.Project, req.Commit
 	var clone *git.Executor
 	if req.Quarantine != nil {
 		clone = req.Quarantine.Overlay(s.storeConfig())
@@ -161,42 +174,50 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 		// clone's replace refs.
 		clone = git.New(git.Config{Root: s.Root, GitDir: req.CloneGitDir, Env: []string{"GIT_NO_REPLACE_OBJECTS=1"}})
 	}
-	refs, err := s.Executor().ProjectBranches(ctx, project)
-	if err != nil {
-		return ReceiveResult{}, err
-	}
-	old := ""
-	var exclude []string
-	for _, ref := range refs {
-		exclude = append(exclude, ref.Head)
-		if ref.Name == branch {
-			old = ref.Head
+	// The listing of the ref before serves only for a branch that is new to the
+	// client and in that listing: its locks look again. Any answer given from
+	// here on about a branch that exists reads it now.
+	heads := listed
+	if _, exists := heads[branch]; heads == nil || exists || req.Expected != "" {
+		var err error
+		if _, heads, err = s.Executor().BranchRefHeads(ctx, project); err != nil {
+			return ReceiveResult{}, err
 		}
 	}
+	old := heads[branch]
 	result := ReceiveResult{Project: project, Branch: branch, Previous: old, Head: tip, DryRun: req.DryRun}
 	if req.Expected != "" && req.Expected != old {
 		return ReceiveResult{}, pushHeadMoved(project, branch, req.Expected, old)
 	}
-	lineage, _, err := s.lineageOf(ctx, project, refs[0].Head, false)
-	if err != nil {
+	if err := p.recheck(ctx, project, heads); err != nil {
 		return ReceiveResult{}, err
 	}
-	check := pushCheck{Project: project, Branch: branch, Tip: tip, Old: old, Exclude: exclude, Heads: map[string]string{}}
-	for _, ref := range refs {
-		check.Heads[ref.Name] = ref.Head
+	check := pushCheck{Project: project, Branch: branch, Tip: tip, Old: old, Heads: heads}
+	for _, head := range heads {
+		check.Exclude = append(check.Exclude, head)
 	}
-	if up := lineage.Upstream(); up != nil {
-		// The upstream branch may be gone; then the project has none to merge.
-		if head, err := s.Executor().BranchHead(ctx, up.Project, up.Branch); err == nil {
-			check.UpstreamHead = head
-			check.Exclude = append(check.Exclude, head)
-		} else if code := clierr.From(err).Code; code != clierr.ProjectNotFound && code != clierr.BranchNotFound {
+	slices.Sort(check.Exclude)
+	if p.shared != nil {
+		check.UpstreamHead = p.shared.upstreamHead
+	} else {
+		var err error
+		if check.UpstreamHead, err = s.followedHead(ctx, project, heads[MainBranch]); err != nil {
 			return ReceiveResult{}, err
 		}
 	}
+	if check.UpstreamHead != "" {
+		check.Exclude = append(check.Exclude, check.UpstreamHead)
+	}
+	if err := p.share(ctx, clone, req, check); err != nil {
+		return ReceiveResult{}, err
+	}
+	pushed := p.shared
+	if pushed != nil && !pushed.covers[tip] {
+		pushed = nil
+	}
 	// A pushed pack is held to what it carries before anything reads the pushed
 	// commit: nothing about an object outside this project may show in an answer.
-	if req.Quarantine != nil {
+	if req.Quarantine != nil && pushed == nil {
 		if err := s.checkQuarantine(ctx, clone, req.Quarantine, check); err != nil {
 			return ReceiveResult{}, err
 		}
@@ -215,7 +236,18 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 			return ReceiveResult{}, nonFastForward(project, branch)
 		}
 	}
-	if result.Commits, err = s.checkPush(ctx, clone, check); err != nil {
+	var commits []git.PushedCommit
+	if pushed != nil {
+		commits = pushed.newTo(tip)
+	} else {
+		var err error
+		if pushed, err = s.readPushedCommits(ctx, clone, []string{tip}, check.Exclude); err != nil {
+			return ReceiveResult{}, err
+		}
+		commits = pushed.commits
+	}
+	var err error
+	if result.Commits, err = s.checkPush(ctx, clone, check, pushed, commits); err != nil {
 		return ReceiveResult{}, err
 	}
 	if req.DryRun {
@@ -225,13 +257,14 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 	// push.
 	copyObjects := func(ctx context.Context) error {
 		if result.Commits > 0 {
-			copied, err := git.CopyObjects(ctx, clone, s.Executor(), tip, check.Exclude)
+			exclude := boundary(commits)
+			copied, err := git.CopyObjects(ctx, clone, s.Executor(), tip, exclude)
 			if err != nil {
 				return err
 			}
 			result.Objects, result.Packed = copied.Objects, copied.Packed
 			// The branch must never point at a history with a hole in it.
-			if err := s.Executor().RevListObjects(ctx, tip, check.Exclude); err != nil {
+			if err := s.Executor().RevListObjects(ctx, tip, exclude); err != nil {
 				return err
 			}
 		}
@@ -241,19 +274,14 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 		return nil
 	}
 	if old == "" {
+		var underLock map[string]string
 		created, err := s.createBranch(ctx, opts, project, branch, branchStart{
 			Label: "push",
-			Resolve: func(ctx context.Context, _ git.Heads) (string, error) {
-				if err := copyObjects(ctx); err != nil {
-					return "", err
-				}
-				if ok, err := s.Executor().HasCommit(ctx, tip); err != nil || !ok {
-					if err == nil {
-						err = &clierr.Error{Code: clierr.Internal, Message: "pushed commit " + tip + " is not in the store"}
-					}
-					return "", err
-				}
-				return tip, nil
+			Resolve: func(ctx context.Context, heads git.Heads) (string, error) {
+				underLock = heads.Branches
+				// read-tree and the ref update both fail on a commit the store
+				// doesn't have.
+				return tip, copyObjects(ctx)
 			},
 		}, nil)
 		if err != nil {
@@ -262,12 +290,16 @@ func (s *Store) receiveUpdate(ctx context.Context, opts Options, req ReceiveRequ
 			}
 			return ReceiveResult{}, err
 		}
+		underLock[branch] = tip
+		p.listed = underLock
+		p.moved(branch, tip, commits)
 		result.Notes = created.Notes
 		return result, nil
 	}
 	if err := s.advanceBranch(ctx, opts, project, branch, old, tip, clone, copyObjects); err != nil {
 		return ReceiveResult{}, err
 	}
+	p.moved(branch, tip, commits)
 	return result, nil
 }
 

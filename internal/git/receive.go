@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 // The git side of receiving a push made through git (spec 30). The checks run
@@ -27,11 +29,47 @@ type PushedCommit struct {
 	Message string
 }
 
-// NewCommits lists the commits reachable from tip and from none of exclude,
-// parents before children.
-func (e *Executor) NewCommits(ctx context.Context, tip string, exclude []string) (commits []PushedCommit, err error) {
+// BranchRefHeads lists every branch ref of a validated project ID: names are
+// what follows /_b/ in each, in git's order, also a name clade can't read, and
+// heads has the head of each branch that it can. Unlike ProjectBranches it
+// reads no commit, so it stays quick with thousands of branches. Without main
+// there is no project.
+func (e *Executor) BranchRefHeads(ctx context.Context, project string) (names []string, heads map[string]string, err error) {
+	if err := validate.ProjectID(project); err != nil {
+		return nil, nil, err
+	}
+	prefix := headRefPrefix + project + "/_b/"
+	out, err := e.Run(ctx, []string{"for-each-ref", "--format=%(refname)%00%(objectname)", prefix}, RunOptions{ReadOnly: true})
+	if err != nil {
+		return nil, nil, Failure(err)
+	}
+	heads = map[string]string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		ref, sha, _ := strings.Cut(line, "\x00")
+		name, found := strings.CutPrefix(ref, prefix)
+		if !found {
+			continue
+		}
+		names = append(names, name)
+		if validate.BranchName(name) == nil {
+			heads[name] = sha
+		}
+	}
+	if heads["main"] == "" {
+		return nil, nil, projectNotFound(project)
+	}
+	return names, heads, nil
+}
+
+// NewCommits lists the commits reachable from any of tips and from none of
+// exclude, parents before children.
+func (e *Executor) NewCommits(ctx context.Context, tips, exclude []string) (commits []PushedCommit, err error) {
+	// With nothing to start from, git log would start at HEAD.
+	if len(tips) == 0 {
+		return nil, nil
+	}
 	var input strings.Builder
-	input.WriteString(tip + "\n--not\n")
+	input.WriteString(strings.Join(tips, "\n") + "\n--not\n")
 	for _, sha := range exclude {
 		input.WriteString(sha + "\n")
 	}

@@ -136,23 +136,18 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 	}
 	defer locks.Release()
 	ctx = locks.Context(ctx)
-	refs, err := s.Executor().ProjectBranches(ctx, project)
+	// One listing that reads no commit: a push makes thousands of branches.
+	names, branches, err := s.Executor().BranchRefHeads(ctx, project)
 	if err != nil {
 		return BranchResult{}, err
 	}
-	for _, ref := range refs {
-		if ref.Name == branch {
-			return BranchResult{}, &clierr.Error{Code: clierr.BranchExists, Message: "branch " + branch + " of project " + project + " already exists",
-				Details: []string{"head: " + ref.Head, "workspace: " + s.BranchWorkspace(project, branch)},
-				Data:    map[string]any{"head": ref.Head, "workspace": s.BranchWorkspace(project, branch)},
-				Hints:   []clierr.Hint{clierr.Command("Choose another name, or use the existing branch: ", "status", project, "-b", branch)}}
-		}
+	if head, ok := branches[branch]; ok {
+		return BranchResult{}, &clierr.Error{Code: clierr.BranchExists, Message: "branch " + branch + " of project " + project + " already exists",
+			Details: []string{"head: " + head, "workspace: " + s.BranchWorkspace(project, branch)},
+			Data:    map[string]any{"head": head, "workspace": s.BranchWorkspace(project, branch)},
+			Hints:   []clierr.Hint{clierr.Command("Choose another name, or use the existing branch: ", "status", project, "-b", branch)}}
 	}
 	// Every ref counts, also one with a name clade can't read.
-	names, err := s.Executor().BranchRefNames(ctx, project)
-	if err != nil {
-		return BranchResult{}, err
-	}
 	for _, name := range names {
 		if err := branchNameClash(project, branch, name); err != nil {
 			return BranchResult{}, err
@@ -161,11 +156,7 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 	if err := s.checkDeletedRecords(ctx, project, branch); err != nil {
 		return BranchResult{}, err
 	}
-	mainHead := refs[0].Head
-	heads := git.Heads{Current: mainHead, Branches: map[string]string{}}
-	for _, ref := range refs {
-		heads.Branches[ref.Name] = ref.Head
-	}
+	heads := git.Heads{Current: branches[MainBranch], Branches: branches}
 	from, err := start.Resolve(ctx, heads)
 	if err != nil {
 		return BranchResult{}, err
@@ -180,10 +171,7 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 		return BranchResult{}, storeIOError("create branch workspace", work, err)
 	}
 	executor := git.New(git.Config{Root: s.Root, GitDir: s.GitDir, WorkTree: work, IndexFile: index})
-	if _, err := executor.Run(ctx, []string{"read-tree", from}, git.RunOptions{}); err != nil {
-		return BranchResult{}, git.Failure(err)
-	}
-	if _, err := executor.Run(ctx, []string{"checkout-index", "--all", "--force"}, git.RunOptions{}); err != nil {
+	if _, err := executor.Run(ctx, []string{"read-tree", "--reset", "-u", from}, git.RunOptions{}); err != nil {
 		return BranchResult{}, git.Failure(err)
 	}
 	if ctx, err = noReturn(ctx); err != nil {
