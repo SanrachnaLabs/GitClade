@@ -1890,8 +1890,8 @@ hint: to abort:                       clade restore apps/hr-portal --rev HEAD --
   base is reachable there. The `diff` hint names the first conflicted path that isn't a lockfile
   (the first path when all are).
 - The lockfile hint appears when a conflicted path's base name is
-  `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lockb`, `Cargo.lock`,
-  `poetry.lock` or `go.sum`; it repeats `-b` and `--rev` when given.
+  `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`,
+  `Cargo.lock`, `poetry.lock`, `uv.lock` or `go.sum`; it repeats `-b` and `--rev` when given.
 - `taken (upstream): …` and `kept (own): …` list the files `--take-upstream`
   and `--keep-own` set differently from the merge, as `kept (owned)` does for
   owned paths. Conflicts are sorted by path, as in `merge`.
