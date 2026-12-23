@@ -43,9 +43,9 @@ func (e *Executor) ObjectTypes(ctx context.Context, shas []string) (map[string]s
 }
 
 // NotReachable returns the commits of shas that are not in the history of any
-// of tips (in the order of shas): the ones a `rev-list --no-walk` shows once
-// everything reachable from tips is hidden. Every sha must be a commit that
-// exists. With no tips, none is reachable.
+// of tips (in the order of shas): the ones rev-list shows once everything
+// reachable from tips is hidden. Every sha must be a commit that exists. With
+// no tips, none is reachable.
 func (e *Executor) NotReachable(ctx context.Context, shas, tips []string) ([]string, error) {
 	if len(shas) == 0 {
 		return nil, nil
@@ -66,7 +66,19 @@ func (e *Executor) NotReachable(ctx context.Context, shas, tips []string) ([]str
 	if err != nil {
 		return nil, Failure(err)
 	}
-	return strings.Fields(string(out)), nil
+	// With --not, rev-list walks the history even under --no-walk and lists the
+	// ancestors too. Those were not asked about, and may be another project's.
+	shown := map[string]bool{}
+	for _, sha := range strings.Fields(string(out)) {
+		shown[sha] = true
+	}
+	var outside []string
+	for _, sha := range shas {
+		if shown[sha] {
+			outside = append(outside, sha)
+		}
+	}
+	return outside, nil
 }
 
 // StreamPack writes to w the pack of everything reachable from wants and from
