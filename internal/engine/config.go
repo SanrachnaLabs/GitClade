@@ -80,7 +80,8 @@ func (s *Store) parseConfig(ctx context.Context, data []byte, config StoreConfig
 		var failed *git.CommandError
 		if ctx.Err() == nil && errors.As(err, &failed) {
 			problem, _, _ := strings.Cut(strings.TrimPrefix(failed.Stderr, "fatal: "), "\n")
-			return StoreConfig{}, invalidConfig(strings.ReplaceAll(problem, "standard input", configName))
+			// The message starts with the file, so git's "in standard input" goes.
+			return StoreConfig{}, invalidConfig(strings.ReplaceAll(problem, " in standard input", ""))
 		}
 		return StoreConfig{}, git.Failure(err)
 	}
