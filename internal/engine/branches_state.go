@@ -289,7 +289,21 @@ type BranchCreation struct {
 	From       string       `json:"from"`
 	FromCommit string       `json:"fromCommit"`
 	Meta       []BranchMeta `json:"meta,omitempty"`
+	// Push is set when a push made the branch and brought commits the store
+	// didn't have.
+	Push *CreationPush `json:"push,omitempty"`
 }
+
+// CreationPush says which commits came with the push that made a branch: those
+// reachable from FromCommit and from none of BuiltOn. History doesn't change,
+// so log can name Actor for exactly these at any later time.
+type CreationPush struct {
+	BuiltOn []string `json:"builtOn,omitempty"`
+}
+
+// maxPushBoundary is the most commits BuiltOn keeps. A push that builds on
+// more gets no CreationPush: log then names nobody rather than guess.
+const maxPushBoundary = 100
 
 type BranchMeta struct {
 	Key   string `json:"key"`

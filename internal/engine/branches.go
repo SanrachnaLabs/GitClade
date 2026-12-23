@@ -122,6 +122,8 @@ func (s *Store) CreateBranch(ctx context.Context, opts Options, project, branch 
 type branchStart struct {
 	Label   string
 	Resolve func(ctx context.Context, heads git.Heads) (string, error)
+	// Push goes into the creation record as it is.
+	Push *CreationPush
 }
 
 // createBranch is CreateBranch after its input is validated; a push through
@@ -221,7 +223,7 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 	if opts.Now != nil {
 		now = opts.Now()
 	}
-	record := BranchCreation{CreatedAt: now.UTC(), Actor: opts.Actor.String(), Session: opts.Session, From: start.Label, FromCommit: from}
+	record := BranchCreation{CreatedAt: now.UTC(), Actor: opts.Actor.String(), Session: opts.Session, From: start.Label, FromCommit: from, Push: start.Push}
 	for _, entry := range metadata {
 		record.Meta = append(record.Meta, BranchMeta{Key: entry.Key, Value: entry.Value})
 	}

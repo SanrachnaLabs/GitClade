@@ -481,6 +481,13 @@ says who created a branch and why, so the name doesn't have to:
 }
 ```
 
+A branch made by a push through git has `"from": "push"` and, when that push
+brought commits the store didn't have, `"push": {"builtOn": ["<sha>", …]}`: the
+commits of the push are those reachable from `fromCommit` and from none of
+`builtOn`. `log` reads it to name their pusher (02 `clade log`). A push that
+builds on more than 100 commits writes no `push`, as do older records.
+`branch list` doesn't show the field.
+
 `branch create` writes it (temp, `fsync`, rename) before creating the ref,
 and removes it if the create fails. `branch delete` and `delete` remove it
 after the ref transaction (`delete` keeps them in trash for `undelete`). A record left without a ref (a crash in between)

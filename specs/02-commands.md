@@ -2213,8 +2213,12 @@ clade log <project> [-b <branch>] [--rev <rev>] [--path <path>]
   reflog says someone other than the author pushed it, the line ends
   `(pushed by <actor>)` and `--full` adds `pushed by: <actor>`. JSON gets
   `pushed: true` (and `pushed_by`) for these commits.
-  Nothing is claimed for the commits of the push that made the branch, since
-  the reflog doesn't say which of them were new.
+  The reflog doesn't say which commits were new in the push that made a branch,
+  so that push records it: the branch's creation record holds the commits the
+  new ones build on (01 §6), and `log` names the pusher for exactly the commits
+  the push brought, never one the store already had. This holds after later
+  pushes, after other branches move or go, and after `undelete`. A push that
+  builds on more than 100 commits records nothing, and nothing is claimed.
 - `--path` keeps only commits that touch that path or prefix.
 - The default limit is 20, with a maximum of 200. Takes no lock.
 

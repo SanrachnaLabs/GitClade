@@ -277,6 +277,7 @@ func (p *Push) receiveUpdate(ctx context.Context, opts Options, req ReceiveReque
 		var underLock map[string]string
 		created, err := s.createBranch(ctx, opts, project, branch, branchStart{
 			Label: "push",
+			Push:  pushed.brought(tip),
 			Resolve: func(ctx context.Context, heads git.Heads) (string, error) {
 				underLock = heads.Branches
 				// read-tree and the ref update both fail on a commit the store

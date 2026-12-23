@@ -68,14 +68,33 @@ type pushedCommits struct {
 
 // newTo lists, parents first, the commits tip has that no ref of this push has
 // brought in yet.
-func (c *pushedCommits) newTo(tip string) []git.PushedCommit {
+func (c *pushedCommits) newTo(tip string) []git.PushedCommit { return c.reach(tip, c.added) }
+
+// brought is what the record of a new branch at tip keeps: the commits this
+// push brought, whichever of its refs did first, and none the store had before.
+// It is nil when there are none, or too many commits under them to record.
+func (c *pushedCommits) brought(tip string) *CreationPush {
+	commits := c.reach(tip, c.known)
+	if len(commits) == 0 {
+		return nil
+	}
+	builtOn := boundary(commits)
+	if len(builtOn) > maxPushBoundary {
+		return nil
+	}
+	return &CreationPush{BuiltOn: builtOn}
+}
+
+// reach lists, parents first, the commits read here that tip reaches without
+// going through one of stop.
+func (c *pushedCommits) reach(tip string, stop map[string]bool) []git.PushedCommit {
 	var places []int
 	seen := map[string]bool{}
 	for queue := []string{tip}; len(queue) > 0; {
 		sha := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
 		place, ok := c.at[sha]
-		if !ok || seen[sha] || c.added[sha] {
+		if !ok || seen[sha] || stop[sha] {
 			continue
 		}
 		seen[sha] = true
