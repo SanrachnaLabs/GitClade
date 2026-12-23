@@ -69,7 +69,7 @@ The only versioned file in a project that clade gives a meaning to is `.clade-ow
 
 `.store/config` is a file in git's config format. `clade init` doesn't create it; without it the defaults apply.
 
-```ini
+```text
 [limits]
 	maxFileSize = 100m   # the largest file the store accepts
 [trash]
@@ -83,7 +83,7 @@ The only versioned file in a project that clade gives a meaning to is `.clade-ow
 
 An edit takes effect at once, also for a running `clade serve`. An unknown key, an invalid value or a file that can't be read is [`INVALID_CONFIG`](/reference/errors/): commands that need the settings stop, and `clade maintain` removes nothing.
 
-Lowering `maxFileSize` below a file that is already committed stops further commits and deletes of that app, until the file is removed from the workspace or the limit is raised again.
+Lowering `maxFileSize` doesn't affect files that are already committed. Only new or changed content is checked.
 
 ## Refs
 

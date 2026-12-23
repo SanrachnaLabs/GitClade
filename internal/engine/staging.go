@@ -161,11 +161,15 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 	if len(invalid) > 0 {
 		return "", contentError(clierr.InvalidPath, "file names contain newline or tab characters", invalid, "Rename these files before retrying.")
 	}
-	var large []string
+	var over []git.IndexEntry
 	for _, entry := range entries {
 		if entry.Size > limits.bytes {
-			large = append(large, entry.Path)
+			over = append(over, entry)
 		}
+	}
+	large, err := s.newContent(ctx, project, branch, head, over)
+	if err != nil {
+		return "", err
 	}
 	if len(large) > 0 {
 		return "", contentError(clierr.FileTooLarge, "files are over the "+readableBytes(limits.bytes)+" limit", large, tooLargeHint)
@@ -182,6 +186,43 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 		return "", git.Failure(err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// newContent lists the paths of entries whose content neither the head nor the
+// other side of a merge in progress has. The rest is stored already: refusing
+// it, after the limit was lowered, would save nothing and block the project.
+func (s *Store) newContent(ctx context.Context, project, branch, head string, entries []git.IndexEntry) ([]string, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	commits := []string{head}
+	state, err := s.readMergeState(project, branch)
+	if err != nil && clierr.From(err).Code != clierr.Internal {
+		return nil, err
+	}
+	if state != nil && state.Base == head {
+		commits = append(commits, state.FromCommit)
+	}
+	stored := map[string]bool{}
+	for _, commit := range commits {
+		if commit == "" {
+			continue // no head yet
+		}
+		files, err := s.Executor().TreeEntries(ctx, commit, "", true)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range files {
+			stored[file.SHA] = true
+		}
+	}
+	var paths []string
+	for _, entry := range entries {
+		if !stored[entry.SHA] {
+			paths = append(paths, entry.Path)
+		}
+	}
+	return paths, nil
 }
 
 // resetIndex makes the index hold exactly head. The one-tree merge keeps the

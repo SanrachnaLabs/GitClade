@@ -37,7 +37,7 @@ Patterns use gitignore folder syntax and **must end in `/`**, including exclusio
 
 `init` doesn't create `.store/config`. Add it to change the largest file the store accepts or how long trash is kept ([settings](/reference/storage-layout/#settings)):
 
-```ini
+```text
 [limits]
 	maxFileSize = 100m
 [trash]

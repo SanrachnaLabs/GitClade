@@ -535,7 +535,9 @@ brings in. Any other file is included only if no ignore rule matches it now.
    line-based CLI output stays unambiguous (05 §2).
 4. Check the size limit against the staged blobs and fail before writing a
    tree: `FILE_TOO_LARGE` for any blob larger than `limits.maxFileSize`
-   (§1 "Settings"), default 100 MiB. There is no limit on the number of files.
+   (§1 "Settings"), default 100 MiB. Content that the head, or the other side of
+   a merge in progress, already has is accepted at any size, so lowering the
+   limit never blocks a project. There is no limit on the number of files.
 5. `git write-tree` produces the workspace tree `W`.
 6. Compare `W` with the head's tree `H`. `W == H` means clean.
 

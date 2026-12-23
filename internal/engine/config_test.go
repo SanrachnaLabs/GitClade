@@ -309,3 +309,48 @@ func TestConfigCostsAtMostOneGitProcess(t *testing.T) {
 		t.Errorf("after an edit: %d git config processes", n)
 	}
 }
+
+// Lowering the limit must not block a project that already has a bigger file.
+func TestLoweredFileSizeKeepsCommittedFiles(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, workspace := configStore(t)
+	if err := commitSized(t, s, "big", 3000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateBranch(ctx, projectOptions(), "apps/x", "side", BranchCreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	side := s.BranchWorkspace("apps/x", "side")
+	putFile(t, filepath.Join(side, "other-big"), strings.Repeat("o", 4000))
+	putFile(t, filepath.Join(side, "small"), "side\n")
+	if _, err := s.Commit(ctx, projectOptions(), "apps/x", CommitOptions{Branch: "side", Message: "side"}); err != nil {
+		t.Fatal(err)
+	}
+	writeStoreConfig(t, s, "[limits]\n\tmaxFileSize = 1k\n")
+
+	putFile(t, filepath.Join(workspace, "small"), "main\n")
+	if err := os.Rename(filepath.Join(workspace, "big"), filepath.Join(workspace, "renamed")); err != nil {
+		t.Fatal(err)
+	}
+	if err := commitSized(t, s, "tiny", 1); err != nil {
+		t.Fatalf("commit next to a committed big file: %v", err)
+	}
+	// A merge that stops at a conflict stages the other side's big file.
+	merged, err := s.Merge(ctx, projectOptions(), "apps/x", "side", MergeOptions{Message: "merge"})
+	if err != nil || merged.Outcome != MergeConflicted {
+		t.Fatalf("merge: %+v, %v", merged, err)
+	}
+	putFile(t, filepath.Join(workspace, "small"), "both\n")
+	if err := commitSized(t, s, "tiny", 2); err != nil {
+		t.Fatalf("commit of the merge: %v", err)
+	}
+	// Changed content is new content.
+	wantTooLarge(t, commitSized(t, s, "renamed", 2999), "1 KiB")
+	if err := os.Remove(filepath.Join(workspace, "renamed")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Delete(ctx, projectOptions(), "apps/x", DeleteOptions{Confirm: "apps/x"}); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+}
