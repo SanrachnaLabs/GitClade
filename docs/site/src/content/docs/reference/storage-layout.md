@@ -148,10 +148,10 @@ All git access goes through one internal executor:
 
 `status`, `commit`, `diff --to WORKSPACE`, `restore`, `merge`, `update` and the delete commands all stage a workspace the same way:
 
-1. `git add -A -- .` with the branch's work tree and index.
+1. `git add -A -- .` with the branch's work tree and index (on macOS with `core.fsyncMethod=batch`: one disk flush for all new files).
 2. Reject nested repositories (`NESTED_REPOSITORY`).
 3. Reject symlinks (`SYMLINK_NOT_ALLOWED`) and paths with a newline or tab (`INVALID_PATH`).
-4. Check size and count limits (`FILE_TOO_LARGE`, `TOO_MANY_FILES`).
+4. Check the file size limit (`FILE_TOO_LARGE`). There is no limit on the number of files.
 5. `git write-tree` produces the workspace tree.
 6. Compare it with the head's tree: equal means clean.
 

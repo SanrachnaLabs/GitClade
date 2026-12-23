@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"strconv"
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
@@ -162,7 +161,7 @@ func (s *Store) attributePushes(ctx context.Context, project, branch string, ent
 		if !ok {
 			continue
 		}
-		out, err := s.Executor().Run(ctx, []string{"rev-list", "--max-count=" + strconv.Itoa(maxPushCommits), log[i].SHA, "^" + log[i-1].SHA}, git.RunOptions{ReadOnly: true})
+		out, err := s.Executor().Run(ctx, []string{"rev-list", log[i].SHA, "^" + log[i-1].SHA}, git.RunOptions{ReadOnly: true})
 		if err != nil {
 			// A reflog entry may name a commit that no longer exists.
 			continue

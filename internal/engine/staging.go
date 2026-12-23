@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -15,11 +16,9 @@ import (
 	"github.com/SanrachnaLabs/GitClade/internal/git"
 )
 
-const MaxFiles = 20000
 const MaxFileBytes = 10 * 1024 * 1024
 
 type stageLimits struct {
-	files int
 	bytes int64
 }
 
@@ -59,10 +58,24 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 	}
 	add := func(skip []string) error {
 		args := []string{"add", "-A", "--", "."}
-		for _, path := range skip {
-			args = append(args, ":(exclude,literal)"+strings.TrimSuffix(path, "/"))
+		options := git.RunOptions{}
+		if len(skip) > 0 {
+			// Any number of files may be skipped, more than a command line holds.
+			specs := []string{"."}
+			for _, path := range skip {
+				specs = append(specs, ":(exclude,literal)"+strings.TrimSuffix(path, "/"))
+			}
+			args = []string{"add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"}
+			options.Stdin = strings.NewReader(strings.Join(specs, "\x00"))
 		}
-		_, err := executor.Run(ctx, args, git.RunOptions{})
+		// The first commit of a large project writes an object per file, and
+		// one disk flush each takes minutes. macOS documents git's batch
+		// mode, with one flush for all of them, as just as safe (git-config,
+		// core.fsyncMethod); elsewhere the store's setting stays.
+		if runtime.GOOS == "darwin" {
+			options.ConfigOverrides = []string{"core.fsyncMethod=batch"}
+		}
+		_, err := executor.Run(ctx, args, options)
 		return err
 	}
 	if err := add(nil); err != nil {
@@ -134,16 +147,9 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 	if len(invalid) > 0 {
 		return "", contentError(clierr.InvalidPath, "file names contain newline or tab characters", invalid, "Rename these files before retrying.")
 	}
-	limits := stageLimits{files: MaxFiles, bytes: MaxFileBytes}
+	limits := stageLimits{bytes: MaxFileBytes}
 	if s.stagingLimits != nil {
 		limits = *s.stagingLimits
-	}
-	if len(entries) > limits.files {
-		paths := make([]string, len(entries))
-		for i, entry := range entries {
-			paths[i] = entry.Path
-		}
-		return "", contentError(clierr.TooManyFiles, fmt.Sprintf("workspace has %d files (limit %d)", len(entries), limits.files), paths, "Add dependency or build folders to .gitignore.")
 	}
 	var large []string
 	for _, entry := range entries {

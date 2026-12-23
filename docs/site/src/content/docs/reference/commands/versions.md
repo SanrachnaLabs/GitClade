@@ -43,7 +43,7 @@ unresolved:
 
 and stderr gets the hints to finish or abort. Once no conflicted file has a marker left, the `unresolved:` list is omitted and the hint says `all conflicts resolved; finish with: …`. During an update the first line reads `updating from templates/react (1aa7b96a15a2)`.
 
-Renames appear as a deletion plus an addition. Ignored files are skipped. A `.clade-own` that does not parse is a `note:`, never an error. Staging problems (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `INVALID_PATH`) are reported early as errors.
+Renames appear as a deletion plus an addition. Ignored files are skipped. A `.clade-own` that does not parse is a `note:`, never an error. Staging problems (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `INVALID_PATH`) are reported early as errors.
 
 
 ## `clade commit`

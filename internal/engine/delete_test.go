@@ -123,7 +123,7 @@ func TestDeleteValidationAndStagingFailures(t *testing.T) {
 	wantCode(t, err, clierr.InvalidArgument)
 	for _, kind := range []string{"large", "nested"} {
 		if kind == "large" {
-			s.stagingLimits = &stageLimits{files: MaxFiles, bytes: 1}
+			s.stagingLimits = &stageLimits{bytes: 1}
 		} else {
 			s.stagingLimits = nil
 			runGit(t, git.New(git.Config{Root: s.Root}), "init", "--", filepath.Join(p.Workspace, "nested"))

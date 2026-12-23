@@ -108,11 +108,10 @@ The detail lines list the offending paths.
 | `NESTED_REPOSITORY` | A folder in the workspace contains a `.git`. | "Delete `<path>/.git`. Projects can't contain git repositories." |
 | `SYMLINK_NOT_ALLOWED` | A symlink in the workspace. | "Replace symlinks with regular files, or add them to `.gitignore`." |
 | `FILE_TOO_LARGE` | A file over 10 MiB. | "Add large or generated files to `.gitignore`." |
-| `TOO_MANY_FILES` | More than 20,000 files. | "A dependency or build folder is probably not ignored. Add it to `.gitignore`." |
 
 ## Git-native view: `clade clone` and the `clade::` remote
 
-`clone` uses `CLONE_TARGET_EXISTS` and `CLONE_TARGET_NOT_ALLOWED`, plus `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND` and `GIT_FAILED` (no `git-remote-clade`). A push through git reports each ref as `error <ref> <CODE>: <message>`, which git prints as `! [remote rejected] … (<CODE>: <message>)`. The full text, with detail lines and hints, is on the helper's stderr. Pushes also give `HEAD_MOVED`, `CANNOT_DELETE_MAIN`, `INVALID_BRANCH_NAME`, `DIRTY_WORKSPACE`, `MERGE_IN_PROGRESS`, `IGNORED_FILES_IN_THE_WAY`, `INVALID_ARGUMENT`, `INVALID_PATH`, `NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `INVALID_OWN_FILE`, `ACTOR_REQUIRED` and `LOCKED` as above, and:
+`clone` uses `CLONE_TARGET_EXISTS` and `CLONE_TARGET_NOT_ALLOWED`, plus `PROJECT_NOT_FOUND`, `BRANCH_NOT_FOUND` and `GIT_FAILED` (no `git-remote-clade`). A push through git reports each ref as `error <ref> <CODE>: <message>`, which git prints as `! [remote rejected] … (<CODE>: <message>)`. The full text, with detail lines and hints, is on the helper's stderr. Pushes also give `HEAD_MOVED`, `CANNOT_DELETE_MAIN`, `INVALID_BRANCH_NAME`, `DIRTY_WORKSPACE`, `MERGE_IN_PROGRESS`, `IGNORED_FILES_IN_THE_WAY`, `INVALID_ARGUMENT`, `INVALID_PATH`, `NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `INVALID_OWN_FILE`, `ACTOR_REQUIRED` and `LOCKED` as above, and:
 
 | Code | When | Typical hint |
 |---|---|---|

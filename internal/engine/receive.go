@@ -21,9 +21,6 @@ import (
 // opReceive is the op of a ref moved by a push through git.
 const opReceive = "push"
 
-// maxPushCommits bounds the new commits one pushed ref may bring.
-const maxPushCommits = 50000
-
 // ReceiveRequest is one pushed ref.
 type ReceiveRequest struct {
 	// Project is the project the clade:: URL named.

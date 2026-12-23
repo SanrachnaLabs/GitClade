@@ -77,7 +77,7 @@ func TestIgnoringARefusedFileUnblocksTheWorkspace(t *testing.T) {
 			}
 		}},
 		{"oversized", "big", clierr.FileTooLarge, func(t *testing.T, s *Store, workspace string) {
-			s.stagingLimits = &stageLimits{files: MaxFiles, bytes: 16}
+			s.stagingLimits = &stageLimits{bytes: 16}
 			putFile(t, filepath.Join(workspace, "big"), strings.Repeat("x", 64))
 		}},
 		{"nested repository", "sub", clierr.NestedRepository, func(t *testing.T, s *Store, workspace string) {

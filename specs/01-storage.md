@@ -465,6 +465,9 @@ brings in. Any other file is included only if no ignore rule matches it now.
    --replace`. A state file for another head, or one that can't be parsed,
    counts as no merge.
 1. `git add -A -- .` with the branch's `GIT_WORK_TREE` and `GIT_INDEX_FILE`.
+   On macOS it runs with `core.fsyncMethod=batch`: one disk flush for all the
+   new objects instead of one each, so the first commit of a large project
+   takes seconds, not minutes. git documents it as just as safe there.
 2. Reject any gitlink entries in the index (mode `160000`). These mean a nested
    repository, for example an agent ran `git init` in a subfolder. Error:
    `NESTED_REPOSITORY`, listing the paths.
@@ -472,9 +475,9 @@ brings in. Any other file is included only if no ignore rule matches it now.
    paths.
    Reject any path containing a newline or a tab with `INVALID_PATH`, so that
    line-based CLI output stays unambiguous (05 §2).
-4. Check limits against newly staged blobs and fail before writing a tree:
-   - `FILE_TOO_LARGE`: any blob larger than `MaxFileBytes`, default 10 MiB.
-   - `TOO_MANY_FILES`: more index entries than `MaxFiles`, default 20,000.
+4. Check the size limit against the staged blobs and fail before writing a
+   tree: `FILE_TOO_LARGE` for any blob larger than `MaxFileBytes`, default
+   10 MiB. There is no limit on the number of files.
 5. `git write-tree` produces the workspace tree `W`.
 6. Compare `W` with the head's tree `H`. `W == H` means clean.
 

@@ -36,7 +36,7 @@ eligible by: folder rule, line 1 "apps/*/"
 - With `--adopt`, the folder's files become the first commit. Ignored files are left out.
 - Use [`fork`](#clade-fork) to start from another project's history instead.
 
-Errors: `INVALID_PROJECT_ID`, `PROJECT_PATH_NOT_ALLOWED`, `PROJECT_NESTED`, `PROJECT_EXISTS`, `WORKSPACE_EXISTS`, `INVALID_PATTERN_FILE`, `ACTOR_REQUIRED`, `LOCKED`, and the workspace content errors (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`).
+Errors: `INVALID_PROJECT_ID`, `PROJECT_PATH_NOT_ALLOWED`, `PROJECT_NESTED`, `PROJECT_EXISTS`, `WORKSPACE_EXISTS`, `INVALID_PATTERN_FILE`, `ACTOR_REQUIRED`, `LOCKED`, and the workspace content errors (`NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`).
 
 
 ## `clade fork`

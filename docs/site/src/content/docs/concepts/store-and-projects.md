@@ -89,7 +89,6 @@ Other rules a workspace must satisfy at commit time:
 | No nested git repositories (a `.git` inside a folder) | `NESTED_REPOSITORY` |
 | No symlinks | `SYMLINK_NOT_ALLOWED` |
 | No file over 10 MiB | `FILE_TOO_LARGE` |
-| At most 20,000 files | `TOO_MANY_FILES` |
 | No path containing a newline or tab | `INVALID_PATH` |
 
 ## It is ordinary git underneath

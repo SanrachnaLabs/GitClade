@@ -127,7 +127,6 @@ one the update in progress brings.
 | `NESTED_REPOSITORY` | A folder in the workspace contains a `.git` | "Delete `<path>/.git`. Projects can't contain git repositories." |
 | `SYMLINK_NOT_ALLOWED` | A symlink in the workspace | "Replace symlinks with regular files, or add them to `.gitignore`." |
 | `FILE_TOO_LARGE` | A file over `MaxFileBytes` (default 10 MiB) | "Add large or generated files to `.gitignore`." |
-| `TOO_MANY_FILES` | More than `MaxFiles` files (default 20,000) | "A dependency or build folder is probably not ignored. Add it to `.gitignore`." |
 
 For content errors, the detail lines list the offending paths.
 
@@ -142,7 +141,7 @@ hints, is on the helper's stderr. Besides the codes above (`HEAD_MOVED`,
 `CANNOT_DELETE_MAIN`, `INVALID_BRANCH_NAME`, `DIRTY_WORKSPACE`,
 `MERGE_IN_PROGRESS`, `IGNORED_FILES_IN_THE_WAY`, `INVALID_ARGUMENT`,
 `INVALID_PATH`, `NESTED_REPOSITORY`, `SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`,
-`TOO_MANY_FILES`, `INVALID_OWN_FILE`, `ACTOR_REQUIRED`, `LOCKED`):
+`INVALID_OWN_FILE`, `ACTOR_REQUIRED`, `LOCKED`):
 
 | Code | Retry | When | Hint |
 |---|---|---|---|
@@ -159,7 +158,7 @@ hints, is on the helper's stderr. Besides the codes above (`HEAD_MOVED`,
 
 `HEAD_MOVED` of a push is retryable and says "Run `git pull --no-rebase`, then
 push again." Content errors of a push (`INVALID_PATH`, `NESTED_REPOSITORY`,
-`SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`) list the commits
+`SYMLINK_NOT_ALLOWED`, `FILE_TOO_LARGE`) list the commits
 (and, where it helps, the paths) and give the local fix commands; at most 50 detail
 lines are listed. There is one error per ref, the first rule that failed.
 

@@ -1036,7 +1036,7 @@ push), in this order, and the first rule that fails is the error:
 | Author name is a valid actor (`<kind>:<id>`, 01 §5) | `INVALID_AUTHOR` |
 | No line of the message looks like a `Clade-*` trailer (01 §5): only clade writes those | `TRAILER_NOT_ALLOWED` |
 | Message rules of 01 §4 (non-empty subject, size, no NUL, UTF-8) | `INVALID_ARGUMENT` |
-| Every path **added or changed** by the commit (against its first parent; for a merge, against each parent) passes the path rules of 01 §4 (`INVALID_PATH`); isn't matched by the store's ignore rules (01 §8, `.store/ignore` and `info/exclude`; the project's own `.gitignore` is not consulted) (`IGNORED_FILE_PUSHED`); isn't a symlink (`SYMLINK_NOT_ALLOWED`) or gitlink (`NESTED_REPOSITORY`); is at most `MaxFileBytes` (`FILE_TOO_LARGE`); and the commit's tree has at most `MaxFiles` files (`TOO_MANY_FILES`) | as listed |
+| Every path **added or changed** by the commit (against its first parent; for a merge, against each parent) passes the path rules of 01 §4 (`INVALID_PATH`); isn't matched by the store's ignore rules (01 §8, `.store/ignore` and `info/exclude`; the project's own `.gitignore` is not consulted) (`IGNORED_FILE_PUSHED`); isn't a symlink (`SYMLINK_NOT_ALLOWED`) or gitlink (`NESTED_REPOSITORY`); is at most `MaxFileBytes` (`FILE_TOO_LARGE`) | as listed |
 | A merge may not have the upstream as its base: following first parents from the merge through the commits of this push, the first commit the store already has must not be in the upstream's history unless it is also in this project's own history. `git checkout -b x upstream/main && git merge main` is refused; `git merge upstream/main` on the project's own branch is the right direction. A plain commit or branch on top of an upstream commit is not a merge and is allowed. | `CROSS_PROJECT_HISTORY` ("merges the project into … of the upstream") |
 | A merge with a later parent in the upstream's history (the project follows it) leaves every owned path (`.clade-own`, spec 23) as in its first parent | `OWNED_PATH_CHANGED` (`INVALID_OWN_FILE` when the file in the first parent doesn't parse) |
 
@@ -1048,7 +1048,7 @@ or `git reset --soft origin/<branch> && git rm --cached --ignore-unmatch -- <pat
 && git commit`, or an interactive rebase. For `OWNED_PATH_CHANGED` it is
 `git checkout HEAD^1 -- <paths> && git commit --amend --no-edit`. Rewriting
 unpushed local history is the agent's business; the store only receives clean
-commits. A push brings at most 50 000 new commits.
+commits. There is no limit on the number of new commits or files.
 
 **The branch is checked, then the objects are copied, then it is updated.**
 

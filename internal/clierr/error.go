@@ -49,7 +49,6 @@ const (
 	NestedRepository  Code = "NESTED_REPOSITORY"
 	SymlinkNotAllowed Code = "SYMLINK_NOT_ALLOWED"
 	FileTooLarge      Code = "FILE_TOO_LARGE"
-	TooManyFiles      Code = "TOO_MANY_FILES"
 	Locked            Code = "LOCKED"
 	Interrupted       Code = "INTERRUPTED"
 	StoreNotFound     Code = "STORE_NOT_FOUND"

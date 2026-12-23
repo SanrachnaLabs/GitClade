@@ -198,7 +198,7 @@ ref is applied on its own. There is no all-or-nothing `--atomic` push.
 | Author name is a valid actor (`<kind>:<id>`, 01 §5) | `INVALID_AUTHOR` (hint: `git config user.name agent:<id>`) |
 | No `Clade-*` trailers in the message: only clade writes those | `TRAILER_NOT_ALLOWED` |
 | Message rules of 01 §4 (non-empty subject, size, no NUL) | `INVALID_ARGUMENT` |
-| Every path **added or changed** by the commit (vs its first parent; for merges, vs each parent) passes 01 §4 path rules, isn't matched by the store's ignore rules (01 §8 sources 2 and 3), isn't a symlink escaping the project (spec 41), a gitlink (`NESTED_REPOSITORY`), larger than `MaxFileBytes`; and the tree has at most `MaxFiles` files | `IGNORED_FILE_PUSHED`, `SYMLINK_NOT_ALLOWED`, `NESTED_REPOSITORY`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `INVALID_PATH` |
+| Every path **added or changed** by the commit (vs its first parent; for merges, vs each parent) passes 01 §4 path rules, isn't matched by the store's ignore rules (01 §8 sources 2 and 3), isn't a symlink escaping the project (spec 41), a gitlink (`NESTED_REPOSITORY`), larger than `MaxFileBytes` | `IGNORED_FILE_PUSHED`, `SYMLINK_NOT_ALLOWED`, `NESTED_REPOSITORY`, `FILE_TOO_LARGE`, `INVALID_PATH` |
 | A merge whose second parent is in the upstream's history leaves owned paths (spec 23) as in its first parent | `OWNED_PATH_CHANGED` |
 
 Every commit is checked, not just the last one: a secret committed and then

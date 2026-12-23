@@ -215,7 +215,7 @@ Some codes add fields with the same facts as their detail lines:
 | `PROJECT_NESTED` | `existing_project`. |
 | `BRANCH_EXISTS` | `head`, `workspace` (when the branch is not `main`). |
 | `MERGE_IN_PROGRESS` | `merging` (branch), `merging_commit`, `started_at`, `started_by`. |
-| `UNRESOLVED_CONFLICTS`, `SYMLINK_NOT_ALLOWED`, `INVALID_PATH` (workspace names), `TOO_MANY_FILES`, `FILE_TOO_LARGE`, `NESTED_REPOSITORY` | `paths`. |
+| `UNRESOLVED_CONFLICTS`, `SYMLINK_NOT_ALLOWED`, `INVALID_PATH` (workspace names), `FILE_TOO_LARGE`, `NESTED_REPOSITORY` | `paths`. |
 | `IGNORED_FILES_IN_THE_WAY` | `paths` (at most 20), `paths_omitted`, `workspace`. |
 | `AMBIGUOUS_REVISION` | `candidates` (SHAs). |
 | `CURSOR_EXPIRED` | `cursor`. |

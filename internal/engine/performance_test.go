@@ -81,7 +81,7 @@ func TestInitAlwaysChecksGitVersion(t *testing.T) {
 func TestStagingSizesMeasureStoredBlobs(t *testing.T) {
 	s := projectStore(t)
 	p := createProject(t, s, "apps/sizes", map[string]string{".gitattributes": "*.txt text eol=lf\n"})
-	s.stagingLimits = &stageLimits{files: 10, bytes: 32}
+	s.stagingLimits = &stageLimits{bytes: 32}
 	// The workspace file exceeds the limit; its normalized staged blob does
 	// not. Reading filesystem/index stat sizes would incorrectly reject it.
 	putFile(t, filepath.Join(p.Workspace, "lines.txt"), "a\r\na\r\na\r\na\r\na\r\na\r\na\r\na\r\na\r\na\r\na\r\n")

@@ -69,7 +69,7 @@ Linux and macOS (amd64 and arm64), Git 2.45 or newer, the store on a local disk.
 
 ## How big can it get?
 
-The ref database is designed for 10,000 projects with 5 branches each. A project is limited to 20,000 files and 10 MiB per file. Commits take 0.2 to 0.3 seconds when nothing else is running. See [how it is tested](/project/testing/).
+The ref database is designed for 10,000 projects with 5 branches each. A file is limited to 10 MiB. There is no limit on the number of files. Commits take 0.2 to 0.3 seconds when nothing else is running. See [how it is tested](/project/testing/).
 
 ## Where is the license?
 
