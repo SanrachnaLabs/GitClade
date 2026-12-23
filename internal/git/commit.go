@@ -45,17 +45,22 @@ func (e *Executor) ReadCommit(ctx context.Context, sha string) (Commit, error) {
 // OriginCommit stops at the nearest create/fork on the first-parent chain,
 // keeping a project's own origin distinct from its inherited fork history.
 func (e *Executor) OriginCommit(ctx context.Context, head string) (Commit, error) {
-	out, err := e.Run(ctx, []string{"log", "--first-parent", "--no-show-signature", "--format=" + commitFormat, head, "--"}, RunOptions{ReadOnly: true})
-	if err != nil {
-		return Commit{}, Failure(err)
-	}
-	commits, err := ParseCommits(out)
-	if err != nil {
-		return Commit{}, err
-	}
-	for _, c := range commits {
-		if c.Op == "create" || c.Op == "fork" {
-			return c, nil
+	// git stops at the first message with such a line. Only if that line is not
+	// the trailer (someone wrote it in a message) are the others read.
+	for _, limit := range []string{"--max-count=1", "--max-count=-1"} {
+		out, err := e.Run(ctx, []string{"log", "--first-parent", "--no-show-signature", "--format=" + commitFormat,
+			"--extended-regexp", "--grep=^Clade-Op: (create|fork)$", limit, head, "--"}, RunOptions{ReadOnly: true})
+		if err != nil {
+			return Commit{}, Failure(err)
+		}
+		commits, err := ParseCommits(out)
+		if err != nil {
+			return Commit{}, err
+		}
+		for _, c := range commits {
+			if c.Op == "create" || c.Op == "fork" {
+				return c, nil
+			}
 		}
 	}
 	return Commit{}, nil

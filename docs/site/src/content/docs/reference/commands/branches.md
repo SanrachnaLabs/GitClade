@@ -187,7 +187,7 @@ clade update <project> [-b <branch>] [--rev <rev>] [--expected-head <sha>]
 | `-m <message>` | Commit message (default: Update from &lt;upstream&gt; (&lt;short&gt;)); with --skip, the required reason. |
 | `--only <pattern>` | With --all-forks-of: only projects matching this gitignore-style pattern; repeatable. |
 | `--recursive` | With --all-forks-of: also update forks of forks, after their parent. |
-| `--rev <rev>` | Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–64 lowercase hex SHA on the upstream branch. |
+| `--rev <rev>` | Upstream commit to bring in instead of its head: HEAD, HEAD~N (1–10000) or a 7–40 lowercase hex SHA on the upstream branch. |
 | `--skip` | Decline the upstream change on the record (needs -m &lt;reason&gt;); changes no files. |
 | `--take-upstream <path>` | Take the upstream's version of this file, or folder if it ends in /, for this update only; repeatable. |
 

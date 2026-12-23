@@ -18,7 +18,7 @@ import (
 // The git side of clade serve (spec 31): handing out packs of what a project
 // may see, and taking a pushed pack into a quarantine.
 
-var objectName = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+var objectName = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // ValidObjectName reports whether s is a full lowercase object name.
 func ValidObjectName(s string) bool { return objectName.MatchString(s) }

@@ -80,6 +80,7 @@ func TestHardenedEnvironment(t *testing.T) {
 		"core.fsmonitor": "false", "core.autocrlf": "false", "core.safecrlf": "false", "core.quotePath": "false",
 		"core.excludesFile": filepath.Join(executor.config.Root, ".store", "ignore"),
 		"gc.auto":           "0", "maintenance.auto": "false", "advice.detachedHead": "false",
+		"pack.windowMemory": "100m",
 	} {
 		if got := mustRun(t, executor, "config", "--get", key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)

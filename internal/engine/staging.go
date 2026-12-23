@@ -40,6 +40,9 @@ func (s *Store) stage(ctx context.Context, project, branch, head string) (string
 
 // stageIndex also permits a disposable index for restore previews. Objects are
 // shared, but the project's cache and workspace bytes are left untouched.
+//
+// New objects are written to a folder of this command's own and moved into the
+// store once every file has passed, so a refused snapshot leaves nothing there.
 func (s *Store) stageIndex(ctx context.Context, project, branch, head, index string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(index), 0755); err != nil {
 		return "", storeIOError("create index directory", index, err)
@@ -47,7 +50,15 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 	if err := os.Remove(index + ".lock"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", storeIOError("remove abandoned index lock", index+".lock", err)
 	}
-	executor := git.New(git.Config{Root: s.Root, GitDir: s.GitDir, WorkTree: s.BranchWorkspace(project, branch), IndexFile: index})
+	// A killed command leaves it in .store/tmp, which maintain empties.
+	scratch := filepath.Join(s.Root, ".store", "tmp")
+	quarantine, err := git.NewQuarantine(scratch)
+	if err != nil {
+		return "", storeIOError("create a folder for new objects", scratch, err)
+	}
+	defer quarantine.Remove()
+	store := git.Config{Root: s.Root, GitDir: s.GitDir, WorkTree: s.BranchWorkspace(project, branch), IndexFile: index}
+	executor := quarantine.Overlay(store)
 	// Every snapshot starts from the branch head, plus what a merge in progress
 	// brought in, never from what an earlier command saw (01 §7): git treats
 	// whatever its index holds as tracked, so ignore rules no longer apply to it.
@@ -174,6 +185,10 @@ func (s *Store) stageIndex(ctx context.Context, project, branch, head, index str
 	if len(large) > 0 {
 		return "", contentError(clierr.FileTooLarge, "files are over the "+readableBytes(limits.bytes)+" limit", large, tooLargeHint)
 	}
+	if err := quarantine.Keep(store); err != nil {
+		return "", storeIOError("move new objects into the store", s.GitDir, err)
+	}
+	executor = git.New(store)
 	args := []string{"write-tree"}
 	if len(entries) == 0 {
 		// read-tree --empty can seed a cache-tree with Git's synthetic empty

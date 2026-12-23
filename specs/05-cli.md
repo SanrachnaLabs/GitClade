@@ -179,8 +179,8 @@ never needs stderr when the exit code is 0 or 4.
 - Optional fields are left out when they don't apply (for example
   `forked_from` of a project that isn't a fork). Lists that can be empty are
   printed as `[]`.
-- Keys are `snake_case`. SHAs are full (40 hex characters, 64 for SHA-256
-  stores). Times are RFC 3339 UTC strings. Counts and sizes are numbers.
+- Keys are `snake_case`. SHAs are full (40 hex characters; see 01 §10).
+  Times are RFC 3339 UTC strings. Counts and sizes are numbers.
 - Strings are UTF-8. Paths, project IDs and messages are given verbatim,
   never quoted or shortened. Bytes that aren't valid UTF-8 (only possible in
   a `diff` patch) become U+FFFD; `cat` uses base64 instead (below).

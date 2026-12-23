@@ -118,7 +118,7 @@ clade log <project> [-b <branch>] [--rev <rev>] [--path <path>]
 | `--full` | Show complete messages and audit fields. |
 | `--limit <n>` | Maximum commits to show; 1–200. (default 20) |
 | `--path <path>` | Keep commits touching this relative path or prefix. |
-| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA reachable from this project. (default HEAD) |
+| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA reachable from this project. (default HEAD) |
 | `--stat` | Show file changes against each first parent. |
 
 Examples:
@@ -207,7 +207,7 @@ clade cat <project> <path> [-b <branch>] [--rev <rev>] [--offset <n>] [--max-byt
 | `--binary` | Permit raw binary output. |
 | `--max-bytes <n>` | Byte window size; 1–10485760. (default 262144) |
 | `--offset <n>` | Starting byte offset; non-negative. (default 0) |
-| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA reachable from this project. (default HEAD) |
+| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA reachable from this project. (default HEAD) |
 
 Examples:
 
@@ -241,7 +241,7 @@ clade ls <project> [<dir>] [-b <branch>] [--rev <rev>] [-r] [-l] [--limit <n>] [
 | `-l` | Include byte size and executable flag. |
 | `--limit <n>` | Maximum entries to show; 1–10000. (default 1000) |
 | `-r` | List files recursively, without directory entries. |
-| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA reachable from this project. (default HEAD) |
+| `--rev <rev>` | Committed revision: HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA reachable from this project. (default HEAD) |
 
 Examples:
 
@@ -276,7 +276,7 @@ clade restore <project> --rev <rev> [-b <branch>] [-m <message>]
 | `--dry-run` | Preview changed files without modifying workspace or refs. |
 | `--expected-head <sha>` | Require the last observed full 40-hex head SHA; mismatch gives HEAD_MOVED (exit 3). |
 | `-m <message>` | Commit message (default: Restore to &lt;short&gt;); normal message limits apply. |
-| `--rev <rev>` | Required committed revision; HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–64 lowercase hex SHA. |
+| `--rev <rev>` | Required committed revision; HEAD, HEAD~N (1–10000), @&lt;branch&gt;[~N], or a 7–40 lowercase hex SHA. |
 
 Examples:
 

@@ -103,7 +103,7 @@ Lowering `maxFileSize` doesn't affect files that are already committed. Only new
 `clade init` creates the repository with:
 
 ```text
-git init --bare --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
+git init --bare --object-format=sha1 --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
 gc.pruneExpire=2.weeks.ago
 core.logAllRefUpdates=always
 core.fsync=committed
@@ -113,6 +113,8 @@ pack.depth=50
 repack.writeBitmaps=false
 merge.conflictStyle=diff3
 ```
+
+A store is a SHA-1 repository, and object names are 40 hex characters. SHA-256 repositories are not supported: opening a store that is one fails with `UNSUPPORTED_FORMAT`.
 
 `pack.window=250` trades repack CPU for better compression between similar files in different projects. `merge.conflictStyle=diff3` adds the common ancestor's text to each conflict, which helps agents resolve it correctly.
 
@@ -162,7 +164,7 @@ All git access goes through one internal executor:
 - Arguments are an array, never a shell string.
 - Machine-readable output (`-z`, `--porcelain`, explicit `--format=`).
 - A hardened environment: `GIT_DIR=<root>/.store/repo.git`, plus `GIT_WORK_TREE` and `GIT_INDEX_FILE` for workspace operations, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_ATTR_NOSYSTEM=1`, `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, `HOME=<root>/.store/tmp`.
-- Always-on config: `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.autocrlf=false`, `core.safecrlf=false`, `core.quotePath=false`, `core.excludesFile=<root>/.store/ignore`, `gc.auto=0`, `maintenance.auto=false`.
+- Always-on config: `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.autocrlf=false`, `core.safecrlf=false`, `core.quotePath=false`, `core.excludesFile=<root>/.store/ignore`, `gc.auto=0`, `maintenance.auto=false`, `pack.windowMemory=100m` (bounds the memory used to pack large files).
 - Filter, diff and merge drivers are configured nowhere, so a `.gitattributes` file can not run code.
 - **One exception: remote operations.** `clade push` is the only CLI command that talks to the network. It uses a second runner that opens only `https` and `ssh`, with no credential helpers and no redirects. See [getting apps out](/guides/getting-apps-out/).
 
@@ -176,5 +178,7 @@ All git access goes through one internal executor:
 4. Check the file size limit (`FILE_TOO_LARGE`). There is no limit on the number of files.
 5. `git write-tree` produces the workspace tree.
 6. Compare it with the head's tree: equal means clean.
+
+New objects are first written to `.store/tmp/` and moved into the store after the checks, so a refused file is never stored.
 
 Blobs written by staging but never committed are garbage, removed by maintenance after the prune grace period. See [history and safety](/concepts/history-and-safety/) for the write order of each command.

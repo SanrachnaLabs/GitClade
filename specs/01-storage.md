@@ -328,6 +328,13 @@ conformance tests (06 §3).
   all `BRANCH_NAME_CONFLICT`, since macOS would put them in one folder. The
   rule is the same everywhere, so a store can move between systems. Deleted
   branches don't count.
+- Plain git can still make such a pair. Then every command that writes to
+  one of the two branches or its workspace, or takes a snapshot of the
+  workspace (`status`, `diff` of the workspace, `commit`, `restore`, `merge`
+  into it, `update`, `emancipate`, `rejoin`, `branch delete`, a push to it),
+  fails with `BRANCH_NAME_CONFLICT` and changes nothing: the command would
+  read or change the other branch's files. Commands that only read commits
+  keep working. `clade verify` says how to rename one.
 - Selecting a branch is exact: if only `fix` exists, `Fix` is
   `BRANCH_NOT_FOUND`.
 - A name that goes on from a deleted branch's record (`a/<unixNano>` after
@@ -357,7 +364,7 @@ The grammar is deliberately small. A rev is never passed to git unvalidated.
 | `HEAD~N` | N first-parent steps back from that head, 1 ≤ N ≤ 10000. |
 | `@<branch>` | Head of another branch of the same project, for example `@main`. |
 | `@<branch>~N` | N first-parent steps back from that branch's head. |
-| 7–64 lowercase hex characters | A commit, possibly abbreviated. It must be unambiguous. |
+| 7–40 lowercase hex characters | A commit, possibly abbreviated. It must be unambiguous. |
 | `WORKSPACE` | The current contents of that branch's workspace. Only allowed where the spec says so (`diff --to`). |
 
 **Reachability rule:** a resolved commit MUST be reachable from at least one
@@ -530,6 +537,10 @@ brings in. Any other file is included only if no ignore rule matches it now.
    --replace`. A state file for another head, or one that can't be parsed,
    counts as no merge.
 1. `git add -A -- .` with the branch's `GIT_WORK_TREE` and `GIT_INDEX_FILE`.
+   New objects go to a folder of the command's own in `.store/tmp/`
+   (`GIT_OBJECT_DIRECTORY`, with the store's objects as an alternate), and
+   are moved into the store before step 5. So a snapshot that is refused
+   leaves nothing in the store.
    On macOS it runs with `core.fsyncMethod=batch`: one disk flush for all the
    new objects instead of one each, so the first commit of a large project
    takes seconds, not minutes. git documents it as just as safe there.
@@ -671,7 +682,13 @@ All git access goes through one internal executor (`internal/git`). Rules:
   gc.auto=0
   maintenance.auto=false
   advice.detachedHead=false
+  pack.windowMemory=100m
   ```
+
+  `pack.windowMemory` bounds the memory git takes to pack large files. It
+  still compares each file with the one before, so large files that are alike
+  are still stored as deltas, and packs of small files don't change. It is a
+  `-c` flag because a push packs in the user's clone.
 
 - **One exception: remote operations.** `clade push` (02) is the only command
   that talks to the network, and it uses a second runner, `git.Remote`, that
@@ -728,7 +745,7 @@ All git access goes through one internal executor (`internal/git`). Rules:
 ## 10. Repository settings written by `clade init`
 
 ```text
-git init --bare --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
+git init --bare --object-format=sha1 --ref-format=reftable --initial-branch=clade-unused <root>/.store/repo.git
 gc.pruneExpire=2.weeks.ago
 core.logAllRefUpdates=always
 core.fsync=committed
@@ -739,6 +756,11 @@ repack.writeBitmaps=false
 merge.conflictStyle=diff3
 ```
 
+- A store is a SHA-1 repository, and object names are 40 hex characters.
+  clade does not support SHA-256 repositories: `init` names the format, so
+  that no environment variable, config or newer git default can change it, and
+  opening a store whose config says another format fails with
+  `UNSUPPORTED_FORMAT`.
 - `pack.window=250` deliberately trades repack CPU for better compression
   between similar files in different projects.
 - `merge.conflictStyle=diff3` adds the common ancestor's text to each

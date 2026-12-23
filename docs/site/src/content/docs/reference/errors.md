@@ -65,7 +65,7 @@ In the tables, **Retry** means exit code 3 (the same command may succeed later).
 | `PROJECT_EXISTS` | | `create`, `fork` or `undelete` onto an existing path. | "Choose another path, or use the existing project: `clade info <project>`." |
 | `BRANCH_NOT_FOUND` | | No such branch. | "`clade branch list <project>` shows its branches." |
 | `BRANCH_EXISTS` | | `branch create` on an existing name, or on `main`. | "Choose another name, or use the existing branch." |
-| `BRANCH_NAME_CONFLICT` | | `agent/x` while `agent` exists, or the reverse; `Fix` while `fix` exists. | "A name can not be both a branch and a group of branches.", or "Names must differ in more than capitals, …" |
+| `BRANCH_NAME_CONFLICT` | | `agent/x` while `agent` exists, or the reverse; `Fix` while `fix` exists; a command that writes to one of two such branches made with plain git. | "A name can not be both a branch and a group of branches.", or "Names must differ in more than capitals, …" |
 | `CANNOT_DELETE_MAIN` | | `branch delete` on `main`. | "To delete the whole project: `clade delete <project> --confirm <project>`." |
 | `DELETION_NOT_FOUND` | | `undelete` of a path with no project deletion, or none at `--at`. | "`clade deleted` lists the deleted projects." |
 | `AMBIGUOUS_DELETION` | | `undelete` without `--at` of a path deleted more than once. | Lists each deletion with its exact `--at` value. |
@@ -168,7 +168,7 @@ A `git push` to a server that you interrupt says what became of each branch. If 
 |---|---|
 | `STORE_NOT_FOUND` | The root is not a store (no `.store/clade.json`), or no root is set. |
 | `STORE_EXISTS` | `init` on a non-empty directory. |
-| `UNSUPPORTED_FORMAT` | `clade.json` has an unknown format version. |
+| `UNSUPPORTED_FORMAT` | `clade.json` has an unknown format version, or the store's git repository is not SHA-1. |
 | `GIT_UNSUPPORTED` | git is missing or older than 2.45. |
 | `GIT_FAILED` | git exited with an unexpected error. The detail lines show git's stderr. |
 | `STORE_UNHEALTHY` | `verify` found at least one error-severity issue. The issues are on stdout. |

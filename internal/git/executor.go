@@ -305,6 +305,11 @@ func (e *Executor) configArgs() []string {
 		"core.excludesFile=" + filepath.Join(e.config.Root, ".store", "ignore"),
 		"gc.auto=0",
 		"maintenance.auto=false",
+		// Bounds what pack-objects holds while it looks for deltas: without
+		// it a few large files take gigabytes. It still compares each with the
+		// one before, so they are still stored as deltas. Set here and not in
+		// the store's config, because a push packs in the user's clone.
+		"pack.windowMemory=100m",
 		"advice.detachedHead=false",
 	}
 	args := make([]string, 0, 2*len(settings))

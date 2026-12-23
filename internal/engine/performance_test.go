@@ -39,7 +39,7 @@ func TestWorkspaceGitInvocationCounts(t *testing.T) {
 			// file an earlier command saw can still be ignored.
 			// Two ls-files: one lists what the store's ignore rules alone
 			// match (they override .gitignore), one reads the index.
-			want := []string{"rev-parse", "read-tree", "add", "ls-files", "ls-files", "write-tree", "diff-tree"}
+			want := []string{"for-each-ref", "read-tree", "add", "ls-files", "ls-files", "write-tree", "diff-tree"}
 			if command == "status" {
 				_, err = opened.Status(ctx, opts, p.Project)
 			} else {
