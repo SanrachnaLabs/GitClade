@@ -135,7 +135,8 @@ func (s *Store) Log(ctx context.Context, project string, input LogOptions) (LogP
 
 // attributePushes sets PushedBy on the entries of commits that came through
 // git (no Clade-Op): the branch's reflog says which push moved the branch over
-// each of them. Without a reflog entry, nothing is claimed.
+// each of them. Without a reflog entry, nothing is claimed. The commits that
+// came with the push that made the branch are in its creation record instead.
 //
 // Every reflog entry counts, and git runs once for all of them: it lists the
 // parents, and the walk here goes through the entries oldest first, giving each
@@ -145,6 +146,11 @@ func (s *Store) attributePushes(ctx context.Context, project, branch string, ent
 	for i, entry := range entries {
 		if entry.Commit.Op == "" {
 			want[entry.Commit.SHA] = i
+		}
+	}
+	if len(want) > 0 && branch != MainBranch {
+		if err := s.attributeCreation(ctx, project, branch, entries, want); err != nil {
+			return err
 		}
 	}
 	if len(want) == 0 {
@@ -198,6 +204,42 @@ func (s *Store) attributePushes(ctx context.Context, project, branch string, ent
 				}
 				delete(want, sha)
 			}
+		}
+	}
+	return nil
+}
+
+// attributeCreation names the pusher of the commits that came with the push
+// that made the branch, and takes them out of want. The reflog doesn't say
+// which commits were new then, and a restored branch has lost it; the creation
+// record says both and stays. An unreadable record, or one without them,
+// claims nothing.
+func (s *Store) attributeCreation(ctx context.Context, project, branch string, entries []LogEntry, want map[string]int) error {
+	record, err := s.readBranchCreation(project, branch)
+	if err != nil || record == nil || record.Push == nil {
+		return nil
+	}
+	var revisions strings.Builder
+	for i, sha := range append([]string{record.FromCommit}, record.Push.BuiltOn...) {
+		// These are read by git, which takes options there too.
+		if !hexSHA.MatchString(sha) {
+			return nil
+		}
+		if i > 0 {
+			revisions.WriteString("^")
+		}
+		revisions.WriteString(sha + "\n")
+	}
+	// Nothing is listed when FromCommit is gone; BuiltOn are its ancestors.
+	out, err := s.Executor().Run(ctx, []string{"rev-list", "--ignore-missing", "--stdin"},
+		git.RunOptions{ReadOnly: true, Stdin: strings.NewReader(revisions.String())})
+	if err != nil {
+		return git.Failure(err)
+	}
+	for _, sha := range strings.Fields(string(out)) {
+		if index, wanted := want[sha]; wanted {
+			entries[index].PushedBy = record.Actor
+			delete(want, sha)
 		}
 	}
 	return nil

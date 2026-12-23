@@ -389,6 +389,10 @@ func TestInterruptedWritesHappenOrNot(t *testing.T) {
 				if calls < n {
 					break
 				}
+				// An attempt that changed nothing may still leave the pushed
+				// objects, and commits the store already had are nobody's in a
+				// new branch's record.
+				fresh = fresh && test.name != "push new branch"
 			}
 		})
 	}

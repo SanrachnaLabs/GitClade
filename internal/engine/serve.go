@@ -274,6 +274,13 @@ func (s *Store) ServePush(ctx context.Context, opts Options, project string, upd
 			return nil, packRefusal(tracked.err, err)
 		}
 	}
+	var tips []string
+	for _, u := range updates {
+		if u.New != "" {
+			tips = append(tips, u.New)
+		}
+	}
+	push := s.NewPush(tips)
 	outcomes := make([]PushOutcome, len(updates))
 	// told is set once a ref moved or was refused: an interrupt must then not
 	// replace the answers per ref with one error.
@@ -282,7 +289,7 @@ func (s *Store) ServePush(ctx context.Context, opts Options, project string, upd
 		var result ReceiveResult
 		err := ctx.Err()
 		if err == nil {
-			result, err = s.Receive(ctx, opts, ReceiveRequest{Project: project, Dst: u.Ref, Commit: u.New, Expected: u.Old, Quarantine: q, DryRun: dryRun})
+			result, err = push.Receive(ctx, opts, ReceiveRequest{Project: project, Dst: u.Ref, Commit: u.New, Expected: u.Old, Quarantine: q, DryRun: dryRun})
 		}
 		// A ref ends with the context's error only if it was not changed: a
 		// write that has started on a branch finishes (04 §6).
@@ -353,7 +360,7 @@ func packRefusal(bodyErr, err error) error {
 // store that the client named without having it, which is how it could be made
 // part of its own project and then fetched back.
 func (s *Store) checkQuarantine(ctx context.Context, overlay *git.Executor, q *git.Quarantine, c pushCheck) error {
-	stray, err := git.FirstStrayObject(ctx, overlay, q.Own(s.storeConfig()), c.Tip, c.Exclude, q.Objects)
+	stray, err := git.FirstStrayObject(ctx, overlay, q.Own(s.storeConfig()), []string{c.Tip}, c.Exclude, q.Objects)
 	if err != nil {
 		return err
 	}

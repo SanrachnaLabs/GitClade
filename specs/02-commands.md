@@ -502,6 +502,9 @@ project's own refs or upstream, with no delta against anything it leaves out). T
    object in walk order is named, by the name the client itself wrote, with no path and
    no count, and nothing below it (a foreign tree's contents) is read or shown. A ref's
    tip or `old` that is not a full object name is `INVALID_ARGUMENT`.
+   With several refs, one walk over all their tips answers for the refs that
+   need nothing from outside the pack; a ref that does is found and refused on
+   its own.
 3. Only then runs every check of "Applying a push" above for that ref, unchanged
    (the same code, with the same errors in the same order), with the quarantine as
    an overlay on the store.
@@ -1104,6 +1107,18 @@ or `git reset --soft origin/<branch> && git rm --cached --ignore-unmatch -- <pat
 unpushed local history is the agent's business; the store only receives clean
 commits. There is no limit on the number of new commits or files.
 
+**A push of several refs.** Each ref is applied on its own, in order, with its
+own answer. What the refs have in common is read once: the new commits of all of
+them, the checks of each commit and, through a server, the walk that finds an
+object the pack lacks. So one more ref costs the same few git processes however
+many refs the push has. What was read once serves only the checks before a
+ref's locks. Under them the project's branches are listed again, names and
+heads, and that decides whether the branch exists, whether its name clashes and
+where it starts. A commit that an earlier ref of the push brought in is not new
+for a later one. When another command deletes or rewinds a branch while the
+push runs, and its history is no longer reachable from the others, the next
+ref reads and checks its commits again.
+
 **The branch is checked, then the objects are copied, then it is updated.**
 
 1. Project lock shared and branch lock exclusive (04 §2); for a new branch,
@@ -1117,8 +1132,9 @@ commits. There is no limit on the number of new commits or files.
    and is never touched.
 4. `IGNORED_FILES_IN_THE_WAY` against the new tree (01 §8), read through the
    clone or the quarantine: the store doesn't have it yet.
-5. In the clone `git pack-objects --revs --stdout --thin` with `X` and `^<every
-   head and the upstream head>`. The pack's header says how many objects it has,
+5. In the clone `git pack-objects --revs --stdout --thin` with `X` and `^<each
+   parent of a new commit that is not new itself>`, which gives the same commits
+   as excluding every head. The pack's header says how many objects it has,
    and that decides, as in git's own `receive-pack` (`transfer.unpackLimit`, 100):
    **fewer than 100 objects** are written as loose objects by `git unpack-objects
    --strict` in the store, so many small pushes add no packs; **100 or more** are
@@ -2219,8 +2235,12 @@ clade log <project> [-b <branch>] [--rev <rev>] [--path <path>]
   reflog says someone other than the author pushed it, the line ends
   `(pushed by <actor>)` and `--full` adds `pushed by: <actor>`. JSON gets
   `pushed: true` (and `pushed_by`) for these commits.
-  Nothing is claimed for the commits of the push that made the branch, since
-  the reflog doesn't say which of them were new.
+  The reflog doesn't say which commits were new in the push that made a branch,
+  so that push records it: the branch's creation record holds the commits the
+  new ones build on (01 §6), and `log` names the pusher for exactly the commits
+  the push brought, never one the store already had. This holds after later
+  pushes, after other branches move or go, and after `undelete`. A push that
+  builds on more than 100 commits records nothing, and nothing is claimed.
 - `--path` keeps only commits that touch that path or prefix.
 - The default limit is 20, with a maximum of 200. Takes no lock.
 

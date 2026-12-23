@@ -234,8 +234,8 @@ func packProblem(stderr string) error {
 }
 
 // FirstStrayObject finds an object a push needs but did not send. It walks
-// every object reachable from tip and not from exclude (the objects the push is
-// bringing) and returns the first one the pack did not carry itself, or "" when
+// every object reachable from any of tips and not from exclude (the objects the
+// push is bringing) and returns the first one the pack did not carry itself, or "" when
 // the pack carries all of them. A pack that doesn't hold all of them leans on
 // objects already in the store, which may be another project's, or on ones
 // nobody has: the walk is what makes a pushed tree unable to point at a blob it
@@ -258,10 +258,10 @@ func packProblem(stderr string) error {
 // The walk stops after packObjects+1 objects: the pack holds at most
 // packObjects of them, so one of those is not in it, and nothing more is read
 // of a foreign history. A tip nobody has fails the walk (or is listed missing);
-// either way it is reported as the tip itself.
-func FirstStrayObject(ctx context.Context, overlay, own *Executor, tip string, exclude []string, packObjects int) (string, error) {
+// either way it is reported as the tip itself (with several tips, the first).
+func FirstStrayObject(ctx context.Context, overlay, own *Executor, tips, exclude []string, packObjects int) (string, error) {
 	var input strings.Builder
-	input.WriteString(tip + "\n--not\n")
+	input.WriteString(strings.Join(tips, "\n") + "\n--not\n")
 	for _, sha := range exclude {
 		input.WriteString(sha + "\n")
 	}
@@ -301,7 +301,7 @@ func FirstStrayObject(ctx context.Context, overlay, own *Executor, tip string, e
 		return "", ctx.Err()
 	}
 	if waitErr != nil && !stoppedEarly {
-		return tip, nil
+		return tips[0], nil
 	}
 	if len(listed) == 0 {
 		return "", nil

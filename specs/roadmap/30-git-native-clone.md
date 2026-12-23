@@ -48,7 +48,8 @@ Decisions where the plan was silent:
   rev-list` however many there are), only for commits without a `Clade-Op` on the
   page of `log`; a commit that arrived by a later merge of another branch, or
   whose reflog entry is gone, shows no pusher. A branch created by a push has
-  `created_by` in `branch list`, not a `push` entry.
+  no `push` entry for that push: its creation record names the actor and says
+  which commits the push brought (01 §6).
 - **Tests' hooks.** The kill tests are in-process (`Store.afterReceiveObjects` and
   `beforeReceiveRef`); no flag or variable of the binary can fail a push.
 - `fetch` is implemented and checked, but git rarely calls it: the objects are

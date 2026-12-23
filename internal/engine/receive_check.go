@@ -41,19 +41,11 @@ type violation struct {
 	Commit, Detail string
 }
 
-// checkPush checks every commit the push brings. It returns how many there
-// are, or the error of the first rule that was broken (the rules in the order
-// of pushPriority), listing every commit and path that breaks it.
-func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck) (int, error) {
-	limits, err := s.fileLimits(ctx)
-	if err != nil {
-		return 0, err
-	}
-	c.maxFileBytes = limits.bytes
-	commits, err := clone.NewCommits(ctx, c.Tip, c.Exclude)
-	if err != nil {
-		return 0, err
-	}
+// checkPush checks every commit a ref brings, as pushed read them. It returns
+// how many there are, or the error of the first rule that was broken (the rules
+// in the order of pushPriority), listing every commit and path that breaks it.
+func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck, pushed *pushedCommits, commits []git.PushedCommit) (int, error) {
+	c.maxFileBytes = pushed.maxFileBytes
 	if len(commits) == 0 {
 		return 0, nil
 	}
@@ -62,28 +54,16 @@ func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck)
 		inPush[commit.SHA] = true
 	}
 	var found []violation
-	cross, err := s.crossProjectHistory(ctx, c, commits, inPush)
+	cross, err := s.crossProjectHistory(ctx, c, commits, inPush, pushed.known)
 	if err != nil {
 		return 0, err
 	}
 	found = append(found, cross...)
-	for _, commit := range commits {
-		// Any name will do: who pushed is recorded in the reflog, apart from it.
-		if strings.TrimSpace(commit.Author) == "" {
-			found = append(found, violation{clierr.InvalidAuthor, commit.SHA, "no author name"})
-		}
-		for _, line := range validate.ReservedTrailerLines(commit.Message) {
-			found = append(found, violation{clierr.TrailerNotAllowed, commit.SHA, "line " + strconv.Itoa(line) + ": " + messageLine(commit.Message, line)})
-		}
-		if problem := validate.PushedMessageProblem(commit.Message); problem != "" {
-			found = append(found, violation{clierr.InvalidArgument, commit.SHA, "message " + problem})
+	for _, v := range pushed.found {
+		if inPush[v.Commit] {
+			found = append(found, v)
 		}
 	}
-	files, err := s.checkPushedFiles(ctx, clone, commits, limits)
-	if err != nil {
-		return 0, err
-	}
-	found = append(found, files...)
 	if c.UpstreamHead != "" {
 		upstream, err := s.checkUpstreamMerges(ctx, clone, c, commits, inPush)
 		if err != nil {
@@ -95,6 +75,22 @@ func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck)
 		return 0, pushViolations(c, found)
 	}
 	return len(commits), nil
+}
+
+// checkPushedCommit applies the rules a commit's author and message must meet.
+func checkPushedCommit(commit git.PushedCommit) []violation {
+	var found []violation
+	// Any name will do: who pushed is recorded in the reflog, apart from it.
+	if strings.TrimSpace(commit.Author) == "" {
+		found = append(found, violation{clierr.InvalidAuthor, commit.SHA, "no author name"})
+	}
+	for _, line := range validate.ReservedTrailerLines(commit.Message) {
+		found = append(found, violation{clierr.TrailerNotAllowed, commit.SHA, "line " + strconv.Itoa(line) + ": " + messageLine(commit.Message, line)})
+	}
+	if problem := validate.PushedMessageProblem(commit.Message); problem != "" {
+		found = append(found, violation{clierr.InvalidArgument, commit.SHA, "message " + problem})
+	}
+	return found
 }
 
 func messageLine(message string, number int) string {
@@ -116,15 +112,7 @@ func messageLine(message string, number int) string {
 // is that project's, and a commit may not have it for a parent. Looking at the
 // oldest commits the store already has is enough: whatever builds on them has
 // them in its history.
-func (s *Store) crossProjectHistory(ctx context.Context, c pushCheck, commits []git.PushedCommit, inPush map[string]bool) ([]violation, error) {
-	shas := make([]string, len(commits))
-	for i, commit := range commits {
-		shas[i] = commit.SHA
-	}
-	known, err := s.Executor().ExistingObjects(ctx, shas)
-	if err != nil {
-		return nil, err
-	}
+func (s *Store) crossProjectHistory(ctx context.Context, c pushCheck, commits []git.PushedCommit, inPush, known map[string]bool) ([]violation, error) {
 	if len(known) == 0 {
 		return nil, nil
 	}

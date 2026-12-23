@@ -50,7 +50,7 @@ An example store with the pattern file `apps/*/` and `teams/*/apps/*/`:
 | `.store/config` | Optional [settings](#settings): the largest file and the days in trash. |
 | `.store/indexes/` | Per-branch git index. Purely a cache. Rebuilt with `read-tree` when missing or corrupt. |
 | `.store/merges/` | Exists only while a merge or update is in progress on that branch. Equivalent of git's `MERGE_HEAD`. |
-| `.store/branch-created/` | Who created a branch and why (`createdAt`, `actor`, `session`, `from`, `fromCommit`, `meta`). `main` has none. |
+| `.store/branch-created/` | Who created a branch and why (`createdAt`, `actor`, `session`, `from`, `fromCommit`, `meta`). A branch made by a push also records what its new commits build on (`push.builtOn`), for `clade log`. `main` has none. |
 | `.store/changes/` | Gzip snapshots of all heads. The snapshot's SHA-256 is the `changes` cursor. Removed by `maintain` after 7 days unused. |
 | `.store/lineage/` | A cache of each project's parent and emancipation state. Never trusted over history. |
 | `.store/rollouts/` | Advisory record of each rollout. Pruned by `maintain` after 90 days. |

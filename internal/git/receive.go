@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/SanrachnaLabs/GitClade/internal/validate"
 )
 
 // The git side of receiving a push made through git (spec 30). The checks run
@@ -27,11 +29,47 @@ type PushedCommit struct {
 	Message string
 }
 
-// NewCommits lists the commits reachable from tip and from none of exclude,
-// parents before children.
-func (e *Executor) NewCommits(ctx context.Context, tip string, exclude []string) (commits []PushedCommit, err error) {
+// BranchRefHeads lists every branch ref of a validated project ID: names are
+// what follows /_b/ in each, in git's order, also a name clade can't read, and
+// heads has the head of each branch that it can. Unlike ProjectBranches it
+// reads no commit, so it stays quick with thousands of branches. Without main
+// there is no project.
+func (e *Executor) BranchRefHeads(ctx context.Context, project string) (names []string, heads map[string]string, err error) {
+	if err := validate.ProjectID(project); err != nil {
+		return nil, nil, err
+	}
+	prefix := headRefPrefix + project + "/_b/"
+	out, err := e.Run(ctx, []string{"for-each-ref", "--format=%(refname)%00%(objectname)", prefix}, RunOptions{ReadOnly: true})
+	if err != nil {
+		return nil, nil, Failure(err)
+	}
+	heads = map[string]string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		ref, sha, _ := strings.Cut(line, "\x00")
+		name, found := strings.CutPrefix(ref, prefix)
+		if !found {
+			continue
+		}
+		names = append(names, name)
+		if validate.BranchName(name) == nil {
+			heads[name] = sha
+		}
+	}
+	if heads["main"] == "" {
+		return nil, nil, projectNotFound(project)
+	}
+	return names, heads, nil
+}
+
+// NewCommits lists the commits reachable from any of tips and from none of
+// exclude, parents before children.
+func (e *Executor) NewCommits(ctx context.Context, tips, exclude []string) (commits []PushedCommit, err error) {
+	// With nothing to start from, git log would start at HEAD.
+	if len(tips) == 0 {
+		return nil, nil
+	}
 	var input strings.Builder
-	input.WriteString(tip + "\n--not\n")
+	input.WriteString(strings.Join(tips, "\n") + "\n--not\n")
 	for _, sha := range exclude {
 		input.WriteString(sha + "\n")
 	}
@@ -197,7 +235,25 @@ type CopyResult struct {
 // up packs; more are kept whole by index-pack. The pack is a thin one (its
 // deltas may use objects of exclude), which both commands complete from the
 // store's own objects. Neither process runs a hook.
+//
+// unpack-objects reads a stream, so Run can't repeat it when maintenance takes
+// the folder it is writing to (objectDirRemoved). Both processes are started
+// again instead: pack-objects reads the same commits, and an object that was
+// already written is simply left as it is.
 func CopyObjects(ctx context.Context, clone, store *Executor, tip string, exclude []string) (CopyResult, error) {
+	for attempt := 0; ; attempt++ {
+		result, err := copyObjects(ctx, clone, store, tip, exclude)
+		if !repeatable(attempt, err) {
+			return result, err
+		}
+		if err := pauseBeforeRepeat(ctx, attempt); err != nil {
+			return CopyResult{}, err
+		}
+	}
+}
+
+// copyObjects is one try of CopyObjects.
+func copyObjects(ctx context.Context, clone, store *Executor, tip string, exclude []string) (CopyResult, error) {
 	var input strings.Builder
 	input.WriteString(tip + "\n")
 	for _, sha := range exclude {
@@ -250,6 +306,11 @@ func CopyObjects(ctx context.Context, clone, store *Executor, tip string, exclud
 	packWait := finish()
 	if ctx.Err() != nil {
 		return CopyResult{}, ctx.Err()
+	}
+	// A consumer that stopped early breaks pack-objects' pipe, so its own
+	// error is the one that says what happened.
+	if consumerWait != nil && repeatable(0, commandFailure(consumerWait, consumerErr.String())) {
+		return CopyResult{}, commandFailure(consumerWait, consumerErr.String())
 	}
 	if packWait != nil {
 		return CopyResult{}, commandFailure(packWait, packErr.String())

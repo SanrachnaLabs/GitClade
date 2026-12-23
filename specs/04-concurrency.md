@@ -158,10 +158,12 @@ safe while commits are running because:
   messages and stdin is absent or can be rewound. That is safe because the
   failure comes before anything of that object is written, loose objects are
   content-addressed (writing one twice is harmless), and the index and refs
-  change only through lock files git has released when it exits. A git process
-  whose input is a stream (`unpack-objects` for a small push, 02 "Applying a
-  push") can't be run again; that push fails and the client retries it as any
-  push. `clade` never removes anything under `objects/` itself.
+  change only through lock files git has released when it exits. A small push
+  writes its objects with `unpack-objects`, which reads a stream (02 "Applying
+  a push"), so `clade` runs the pair again, `pack-objects` and
+  `unpack-objects`: the same errors, the same 10 times. The commits it packs
+  are still in the clone or the quarantine. `clade` never removes anything
+  under `objects/` itself.
 - Soft-deleted branches stay reachable through `refs/clade/deleted/*`, so their
   objects are never pruned.
 
