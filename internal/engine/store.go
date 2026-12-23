@@ -208,11 +208,12 @@ func (s *Store) branchLockPath(project, branch string) string {
 }
 
 // nameLockPath serializes branch create and delete for names that share a
-// first segment, the only names whose refs and folders can clash (agent and
-// agent/x). Other names are created and deleted in parallel.
+// first part, whatever its capitals: the only names whose refs and folders can
+// clash (agent and agent/x, fix and Fix). Other names are created and deleted
+// in parallel.
 func (s *Store) nameLockPath(project, branch string) string {
 	first, _, _ := strings.Cut(branch, "/")
-	return filepath.Join(s.Root, ".store", "locks", filepath.FromSlash(project), "_n", first+".lock")
+	return filepath.Join(s.Root, ".store", "locks", filepath.FromSlash(project), "_n", strings.ToLower(first)+".lock")
 }
 
 func (s *Store) Executor() *git.Executor {

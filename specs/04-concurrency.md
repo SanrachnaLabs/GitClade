@@ -58,7 +58,7 @@ All locks are **`flock(2)` advisory locks** on files under `.store/locks/`.
 | Creation | `_create.lock` | exclusive | `create`, `fork`, `delete` and `undelete`, only across the nesting check and the ref creation or deletion |
 | Project | `<project>/_p.lock` | shared / exclusive | Shared: every branch-level write, including a push through git. Exclusive: `create`, `fork`, `delete`, `undelete`. |
 | Branch | `<project>/_b/<branch>.lock` | exclusive | Every workspace command on that branch |
-| Branch name | `<project>/_n/<first-segment>.lock` | exclusive | `branch create` and `branch delete`, so `agent` and `agent/x` can't be created or removed at the same time |
+| Branch name | `<project>/_n/<first-part>.lock`, in lower case | exclusive | `branch create` and `branch delete`, so `agent` and `agent/x`, or `fix` and `Fix`, can't be created or removed at the same time |
 | Maintenance | `_maintenance.lock` | exclusive, no waiting | `maintain` |
 
 **Lock order is always creation → project → branch name → branch.** `delete` takes all

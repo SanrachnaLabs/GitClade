@@ -252,7 +252,7 @@ func (v *verifier) orphanWorkspaces(ctx context.Context, live map[string]string,
 			return err
 		}
 		for _, name := range names {
-			branch := strings.TrimPrefix(prefix+"/"+name, "/")
+			branch := v.branchCase(live, filepath.Join(dir, name), project, strings.TrimPrefix(prefix+"/"+name, "/"), "")
 			switch {
 			case live[project+"@"+branch] != "":
 			case isGroup(project, branch):
@@ -304,6 +304,43 @@ func (v *verifier) orphanWorkspaces(ctx context.Context, live map[string]string,
 		v.add(IssueOrphanWorkspace, o.project+"@"+o.branch, ".store/branches/"+o.project+"/_b/"+o.branch+" has no branch")
 	}
 	return nil
+}
+
+// branchCase gives a name read from folders the capitals of the live branch, or
+// group, that is there: a file system that ignores case, as on macOS, reuses a
+// folder left behind under the capitals it was first made with. path is what
+// was read, the name's parts and then suffix; on other systems the other
+// spelling is a different path and name stays.
+func (v *verifier) branchCase(live map[string]string, path, project, name, suffix string) string {
+	if live[project+"@"+name] != "" {
+		return name
+	}
+	parts := strings.Count(name, "/") + 1
+	for key := range live {
+		p, branch := splitKey(key)
+		split := strings.Split(branch, "/")
+		if p != project || len(split) < parts {
+			continue
+		}
+		head := strings.Join(split[:parts], "/")
+		if head != name && strings.EqualFold(head, name) && sameFile(path, parts, head+suffix) {
+			return head
+		}
+	}
+	return name
+}
+
+// sameFile says whether path is also reached with its last n parts spelled as
+// the slash path want.
+func sameFile(path string, n int, want string) bool {
+	other := path
+	for i := 0; i < n; i++ {
+		other = filepath.Dir(other)
+	}
+	other = filepath.Join(other, filepath.FromSlash(want))
+	a, errA := os.Stat(path)
+	b, errB := os.Stat(other)
+	return errA == nil && errB == nil && os.SameFile(a, b)
 }
 
 // layout walks the project area top-down (01 §2, Discovery): leftover
@@ -463,6 +500,7 @@ func (v *verifier) mergeStates(ctx context.Context, live map[string]string, _ ma
 	type stale struct{ project, branch, detail string }
 	var found []stale
 	err := v.branchFiles("merges", stateSuffix, func(path, project, branch string) error {
+		branch = v.branchCase(live, path, project, branch, stateSuffix)
 		head, ok := live[project+"@"+branch]
 		if !ok {
 			found = append(found, stale{project, branch, "merge state for a branch that does not exist"})
@@ -531,6 +569,7 @@ func (v *verifier) indexes(ctx context.Context, live map[string]string, _ map[st
 		return err
 	}
 	return v.branchFiles("indexes", indexSuffix, func(path, project, branch string) error {
+		branch = v.branchCase(live, path, project, branch, indexSuffix)
 		if _, ok := live[project+"@"+branch]; !ok {
 			return nil // a cache without a branch is harmless
 		}

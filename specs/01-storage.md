@@ -26,7 +26,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── serve/tokens.json               # tokens of `clade serve` (02): SHA-256 of each secret, actor, project patterns; mode 0600 in a 0700 folder; created by `serve token add`; never served by any API
 │   ├── locks/<project>/_p.lock         # project lock
 │   ├── locks/<project>/_b/<branch>.lock      # branch lock
-│   ├── locks/<project>/_n/<first-segment>.lock   # branch name lock (create/delete)
+│   ├── locks/<project>/_n/<first-part>.lock      # branch name lock (create/delete), in lower case
 │   ├── tmp/                            # scratch space for in-flight operations (`quarantine-*`: a push through `clade serve` in flight, removed when it ends; 02)
 │   └── trash/                          # soft-deleted workspaces, merge states and branch records
 ├── apps/
@@ -281,14 +281,31 @@ conformance tests (06 §3).
 
 - Branch names are chosen freely by whoever creates the branch. GitClade
   imposes no prefix and no naming convention. The only limits are what is
-  safe as a git ref and a folder name:
-  - 1 to 4 segments joined by `/`, at most 200 bytes in total.
-  - Each segment has the project ID segment grammar: lowercase letters,
-    digits and hyphens, 1–63 characters, not starting or ending with a hyphen.
-- `/` groups branches, for example `agent/run-12` or `sahil/new-chart`. A
+  safe for git refs, folders and clones:
+  - ASCII letters, digits, `.`, `_`, `-`, and any number of `/`-separated
+    parts, at most 200 bytes in total. No `@` (it separates project and branch
+    in clade's records), no spaces and no other characters.
+  - Git's rules: no empty part, no part starting with `.` or ending in
+    `.lock` (in any capitals: macOS takes `a.LOCK` for `a.lock`), no `..`, no
+    trailing `.`.
+  - The name doesn't start with `-`, which a command would read as an option.
+    A later part may, since it is never an argument of its own.
+  - The name isn't `HEAD` and doesn't start with `HEAD/`, in any capitals: a
+    clone keeps `origin/HEAD` there.
+- `/` groups branches, for example `agent/run-12` or `release/v1.2`. A
   name can't be both a branch and a group: `agent` and `agent/x` can't both
   exist (`BRANCH_NAME_CONFLICT`), because git refs and folders can't hold
   both.
+- Names must differ in more than capitals, in every part they share: `Fix`
+  next to `fix`, `Agent` next to `agent/x` and `Agent/x` next to `agent/y` are
+  all `BRANCH_NAME_CONFLICT`, since macOS would put them in one folder. The
+  rule is the same everywhere, so a store can move between systems. Deleted
+  branches don't count.
+- Selecting a branch is exact: if only `fix` exists, `Fix` is
+  `BRANCH_NOT_FOUND`.
+- A name that goes on from a deleted branch's record (`a/<unixNano>` after
+  branch `a` was deleted at that stamp) is `BRANCH_NAME_CONFLICT`: it could
+  never be deleted (§3).
 - `main` is the only reserved name. It always exists, and it can't be created
   or deleted with `clade branch` commands.
 - Invalid input returns `INVALID_BRANCH_NAME`.

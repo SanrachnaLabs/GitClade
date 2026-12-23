@@ -146,11 +146,12 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 				Data:    map[string]any{"head": ref.Head, "workspace": s.BranchWorkspace(project, branch)},
 				Hints:   []clierr.Hint{clierr.Command("Choose another name, or use the existing branch: ", "status", project, "-b", branch)}}
 		}
-		if strings.HasPrefix(ref.Name, branch+"/") || strings.HasPrefix(branch, ref.Name+"/") {
-			return BranchResult{}, &clierr.Error{Code: clierr.BranchNameConflict,
-				Message: fmt.Sprintf("branch %s can't exist next to branch %s of project %s", branch, ref.Name, project),
-				Hints:   []clierr.Hint{clierr.Say("A name can't be both a branch and a group of branches (like agent and agent/x). Choose another name.")}}
+		if err := branchNameClash(project, branch, ref.Name); err != nil {
+			return BranchResult{}, err
 		}
+	}
+	if err := s.checkDeletedRecords(ctx, project, branch); err != nil {
+		return BranchResult{}, err
 	}
 	mainHead := refs[0].Head
 	heads := git.Heads{Current: mainHead, Branches: map[string]string{}}
@@ -251,6 +252,55 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 	return result, nil
 }
 
+// branchNameClash is BRANCH_NAME_CONFLICT when two different names can't be
+// branches of one project: one is a group of the other, or they differ only in
+// capitals at the first part where they differ, which would put them in one
+// folder on macOS. The same rule holds everywhere, so a store can move.
+func branchNameClash(project, branch, other string) error {
+	a, b := strings.Split(branch, "/"), strings.Split(other, "/")
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	var hint string
+	switch {
+	case i < len(a) && i < len(b) && strings.EqualFold(a[i], b[i]):
+		hint = "Names must differ in more than capitals, in every part they share: macOS would put both in one folder. Choose another name."
+	case (i == len(a)) != (i == len(b)):
+		hint = "A name can't be both a branch and a group of branches (like agent and agent/x). Choose another name."
+	default:
+		return nil
+	}
+	return &clierr.Error{Code: clierr.BranchNameConflict,
+		Message: fmt.Sprintf("branch %s can't exist next to branch %s of project %s", branch, other, project),
+		Hints:   []clierr.Hint{clierr.Say(hint)}}
+}
+
+// checkDeletedRecords refuses a name that goes on from a deleted branch's
+// record, refs/clade/deleted/<project>/_b/<branch>/<stamp>: git can't have a
+// ref below another, so such a branch could never be deleted.
+func (s *Store) checkDeletedRecords(ctx context.Context, project, branch string) error {
+	parts := strings.Split(branch, "/")
+	for i := 1; i < len(parts); i++ {
+		if len(parts[i]) != 19 || strings.Trim(parts[i], "0123456789") != "" {
+			continue // not a stamp: nanoseconds since 1970
+		}
+		record := "refs/clade/deleted/" + project + "/_b/" + strings.Join(parts[:i+1], "/")
+		refs, err := s.Executor().DeletedRefs(ctx, record)
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			if ref.Ref == record {
+				return &clierr.Error{Code: clierr.BranchNameConflict,
+					Message: fmt.Sprintf("branch %s of project %s would be where the record of deleted branch %s is", branch, project, ref.Branch),
+					Hints:   []clierr.Hint{clierr.Say("Choose another name.")}}
+			}
+		}
+	}
+	return nil
+}
+
 // setAsideLeftover clears the place of a new branch workspace. .store/branches
 // is GitClade's, but a folder there that has no branch can hold someone's only
 // copy of a file, so it is moved to trash, not deleted. Its container there is
@@ -300,8 +350,12 @@ func leftoverNote(kept string) string {
 // removeEmptyParents removes now-empty folders left by a branch name with
 // slashes, stopping at stop or at the first folder that isn't empty.
 func (s *Store) removeEmptyParents(path, stop string) {
-	for dir := filepath.Dir(path); dir != stop && strings.HasPrefix(dir, stop+string(filepath.Separator)); dir = filepath.Dir(dir) {
-		if filepath.Base(dir) == "_b" || os.Remove(dir) != nil {
+	separator := string(filepath.Separator)
+	for dir := filepath.Dir(path); dir != stop && strings.HasPrefix(dir, stop+separator); dir = filepath.Dir(dir) {
+		// The project's _b folder stays. A part of a branch name may be _b too:
+		// only the first one below stop is the project's.
+		projects := filepath.Base(dir) == "_b" && !strings.Contains(filepath.Dir(dir)[len(stop):]+separator, separator+"_b"+separator)
+		if projects || os.Remove(dir) != nil {
 			return
 		}
 	}

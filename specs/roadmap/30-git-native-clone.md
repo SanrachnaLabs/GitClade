@@ -173,7 +173,7 @@ ref is applied on its own. There is no all-or-nothing `--atomic` push.
 |---|---|---|
 | `X:refs/heads/main` | Update main | Fast-forward only |
 | `X:refs/heads/<b>`, `<b>` exists | Update that branch | Fast-forward only |
-| `X:refs/heads/<b>`, new name | `branch create` at `X` | Name grammar as 01 §4 |
+| `X:refs/heads/<b>`, new name | `branch create` at `X` | Name grammar and clashes as 01 §4 |
 | `:refs/heads/<b>` | `branch delete` (soft, with tombstone) | Not `main` (`CANNOT_DELETE_MAIN`) |
 | anything to `upstream` | | `UPSTREAM_READ_ONLY` |
 | tags, notes, other refs | | `REF_NOT_ALLOWED` |

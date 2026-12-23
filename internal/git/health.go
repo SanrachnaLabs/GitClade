@@ -39,7 +39,9 @@ func (e *Executor) DeletedCounts(ctx context.Context) (branches, projects int, e
 			continue
 		}
 		branches++
-		if rest, _, found := strings.Cut(ref, "/_b/main/"); found && !strings.Contains(rest, "/_b/") {
+		// The first /_b/ ends the project; a branch may have _b parts too.
+		_, rest, _ := strings.Cut(ref, "/_b/")
+		if stamp, found := strings.CutPrefix(rest, "main/"); found && !strings.Contains(stamp, "/") {
 			projects++
 		}
 	}

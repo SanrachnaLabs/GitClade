@@ -98,6 +98,23 @@ func (e *Executor) ProjectBranches(ctx context.Context, project string) ([]Branc
 	return branches, nil
 }
 
+// BranchRefNames lists what follows /_b/ in every branch ref of a validated
+// project ID, whether or not the project exists or clade accepts the name.
+func (e *Executor) BranchRefNames(ctx context.Context, project string) ([]string, error) {
+	prefix := "refs/heads/projects/" + project + "/_b/"
+	out, err := e.Run(ctx, []string{"for-each-ref", "--format=%(refname)", prefix}, RunOptions{ReadOnly: true})
+	if err != nil {
+		return nil, Failure(err)
+	}
+	var names []string
+	for _, ref := range strings.Split(string(out), "\n") {
+		if name, found := strings.CutPrefix(ref, prefix); found {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
 func projectNotFound(project string) error {
 	return &clierr.Error{Code: clierr.ProjectNotFound, Message: "project " + project + " does not exist", Hints: []clierr.Hint{clierr.Command("", "list")}}
 }

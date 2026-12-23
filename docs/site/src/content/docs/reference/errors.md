@@ -42,7 +42,7 @@ In the tables, **Retry** means exit code 3 (the same command may succeed later).
 | `INVALID_ARGUMENT` | A flag value fails validation, or a combination is not allowed. | "`-m` needs a non-empty subject line; use 1 to 16 KiB of UTF-8 with no NUL or `Clade-*` trailers." |
 | `ACTOR_REQUIRED` | A write without `--actor` or `CLADE_ACTOR`. | "`export CLADE_ACTOR=agent:<your-id>`, or pass `--actor agent:<your-id>`." |
 | `INVALID_PROJECT_ID` | The project path fails the grammar. | "Use 1 to 8 `/`-separated segments of lowercase letters, digits or hyphens, for example `apps/sales-dash`." |
-| `INVALID_BRANCH_NAME` | The branch name fails the grammar. | "Use lowercase letters, digits or hyphens, optionally grouped with `/`." |
+| `INVALID_BRANCH_NAME` | The branch name fails the grammar. | "Use letters, digits, `.` `_` or `-`, with `/` to group." |
 | `INVALID_PATH` | A path fails the rules, or a workspace file name contains a newline or tab. | "Use a relative path such as `src/app.tsx` with no `..` segments." |
 | `INVALID_REVISION` | A revision does not match the grammar. | "Use `HEAD`, `HEAD~N`, `@<branch>`, or a SHA from `clade log <project>`." |
 | `CONFIRMATION_REQUIRED` | `--confirm` missing or wrong. | "Add `--confirm apps/sales-dash` to delete it." |
@@ -64,7 +64,7 @@ In the tables, **Retry** means exit code 3 (the same command may succeed later).
 | `PROJECT_EXISTS` | | `create`, `fork` or `undelete` onto an existing path. | "Choose another path, or use the existing project: `clade info <project>`." |
 | `BRANCH_NOT_FOUND` | | No such branch. | "`clade branch list <project>` shows its branches." |
 | `BRANCH_EXISTS` | | `branch create` on an existing name, or on `main`. | "Choose another name, or use the existing branch." |
-| `BRANCH_NAME_CONFLICT` | | `agent/x` while `agent` exists, or the reverse. | "A name can not be both a branch and a group of branches." |
+| `BRANCH_NAME_CONFLICT` | | `agent/x` while `agent` exists, or the reverse; `Fix` while `fix` exists. | "A name can not be both a branch and a group of branches.", or "Names must differ in more than capitals, …" |
 | `CANNOT_DELETE_MAIN` | | `branch delete` on `main`. | "To delete the whole project: `clade delete <project> --confirm <project>`." |
 | `DELETION_NOT_FOUND` | | `undelete` of a path with no project deletion, or none at `--at`. | "`clade deleted` lists the deleted projects." |
 | `AMBIGUOUS_DELETION` | | `undelete` without `--at` of a path deleted more than once. | Lists each deletion with its exact `--at` value. |

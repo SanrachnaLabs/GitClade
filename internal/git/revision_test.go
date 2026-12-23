@@ -29,9 +29,10 @@ func TestParseRevision(t *testing.T) {
 		{"@main", false, Revision{Kind: RevisionBranch, Branch: "main"}},
 		{"@main~1", false, Revision{Kind: RevisionBranch, Branch: "main", N: 1}},
 		{"@agent/run-7~10000", false, Revision{Kind: RevisionBranch, Branch: "agent/run-7", N: 10000}},
-		{"main", false, Revision{}}, {"@", false, Revision{}}, {"@Main", false, Revision{}}, {"@main~0", false, Revision{}},
+		{"main", false, Revision{}}, {"@", false, Revision{}},
+		{"@Release/v1.2_x-y~2", false, Revision{Kind: RevisionBranch, Branch: "Release/v1.2_x-y", N: 2}}, {"@main~0", false, Revision{}},
 		{"@main~", false, Revision{}}, {"@main~10001", false, Revision{}}, {"@main~1~2", false, Revision{}},
-		{"@a//b", false, Revision{}}, {"@-x", false, Revision{}}, {"@main^", false, Revision{}},
+		{"@a//b", false, Revision{}}, {"@-x", false, Revision{}}, {"@main^", false, Revision{}}, {"@a..b", false, Revision{}}, {"@a@b", false, Revision{}},
 		{"HEAD^{tree}", false, Revision{}}, {"HEAD^", false, Revision{}}, {"HEAD~1~2", false, Revision{}},
 		{" HEAD", false, Revision{}}, {"HEAD ", false, Revision{}}, {"head", false, Revision{}},
 	} {

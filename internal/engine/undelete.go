@@ -206,6 +206,10 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 	if _, err := s.checkDestination(ctx, target, false); err != nil {
 		return UndeleteResult{}, undeleteDestinationError(err, source, target, deletion)
 	}
+	// The target has no main, but plain git can have left branches under it.
+	if err := s.checkRestoredNames(ctx, target, deletion); err != nil {
+		return UndeleteResult{}, err
+	}
 	var requests []lock.Request
 	for _, b := range deletion.Branches {
 		if b.Branch != MainBranch {
@@ -395,6 +399,26 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 		result.Notes = append(result.Notes, "rebuilt from the tombstone commit because the trash copy was gone: workspace of "+strings.Join(rebuilt, ", ")+"; ignored files (such as .env or node_modules) were not restored")
 	}
 	return result, nil
+}
+
+// checkRestoredNames refuses to restore a branch next to a ref of the target
+// project that it clashes with.
+func (s *Store) checkRestoredNames(ctx context.Context, target string, deletion Deletion) error {
+	names, err := s.Executor().BranchRefNames(ctx, target)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		for _, b := range deletion.Branches {
+			if name == b.Branch {
+				continue // the ref transaction refuses to create it again
+			}
+			if err := branchNameClash(target, b.Branch, name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // removeEmptyTree removes the empty folders under root, and root itself if it

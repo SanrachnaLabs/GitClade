@@ -454,9 +454,11 @@ recover by running restore --rev HEAD --discard again. WORKSPACE is not accepted
 its own workspace and index under .store/branches. No commit is written. The
 output gives the workspace path: edit files there, then commit with -b.
 
-Name branches however you like: 1–4 /-separated segments of lowercase letters,
-digits or hyphens (for example region-filter or agent/run-12). Only main is
-reserved. A name can't be both a branch and a group (agent and agent/x).
+Name branches however you like: letters, digits, . _ and -, with / to group,
+up to 200 bytes (for example release/v1.2, Feature_x or agent/run-12). Git's
+own rules apply, and a name can't start with - or be HEAD or HEAD/... . Only
+main is reserved. A name can't be both a branch and a group (agent and
+agent/x), and names can't differ only in capitals (fix and Fix).
 There is no limit on the number of branches.
 
 Who created the branch and why live beside the name, not in it: the actor
