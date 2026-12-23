@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -560,9 +561,15 @@ func (s *Store) rolloutConflictBranch(ctx context.Context, opts Options, plan *r
 	if err != nil {
 		return s.rolloutFailure(ctx, plan, out, err)
 	}
+	made := false
 	for _, ref := range refs {
 		if ref.Name != name {
 			continue
+		}
+		// An earlier run made the branch and was killed, or failed, before
+		// updating it. It holds nothing, so it gets the update now.
+		if made = s.emptyRolloutBranch(project, ref, out.Previous, plan.meta[0]); made {
+			break
 		}
 		// The branch exists: it's fine only when it already holds this update.
 		if conflicts, already := s.branchHasUpdate(ctx, project, ref, main.FromCommit); already {
@@ -582,9 +589,16 @@ func (s *Store) rolloutConflictBranch(ctx context.Context, opts Options, plan *r
 		out.Result = RolloutWouldConflict
 		return out, true
 	}
-	if _, err := s.CreateBranch(ctx, opts, project, name, BranchCreateOptions{From: "@main", Metadata: plan.meta}); err != nil {
-		out.Branch, out.Conflicts = "", nil
+	// From making the branch to updating it the run can't be interrupted: the
+	// branch alone would be only half of this project's result.
+	if ctx, err = noReturn(ctx); err != nil {
 		return s.rolloutFailure(ctx, plan, out, err)
+	}
+	if !made {
+		if _, err := s.CreateBranch(ctx, opts, project, name, BranchCreateOptions{From: "@main", Metadata: plan.meta}); err != nil {
+			out.Branch, out.Conflicts = "", nil
+			return s.rolloutFailure(ctx, plan, out, err)
+		}
 	}
 	res, err := s.update(ctx, opts, project, UpdateOptions{Branch: name, Message: plan.message}, updateExtras{Pinned: extras.Pinned})
 	if err != nil {
@@ -593,6 +607,18 @@ func (s *Store) rolloutConflictBranch(ctx context.Context, opts Options, plan *r
 	}
 	out.Result, out.Conflicts = RolloutConflict, res.Conflicts
 	return out, true
+}
+
+// emptyRolloutBranch says whether the branch is as this rollout made it from
+// main's head: nothing committed on it and no update or merge in progress.
+// Changes in its workspace are for the update to refuse.
+func (s *Store) emptyRolloutBranch(project string, ref git.BranchRef, mainHead string, why validate.MetadataEntry) bool {
+	record, err := s.readBranchCreation(project, ref.Name)
+	if err != nil || record == nil || ref.Head != mainHead || record.FromCommit != mainHead || !slices.Contains(record.Meta, BranchMeta{Key: why.Key, Value: why.Value}) {
+		return false
+	}
+	state, err := s.readMergeState(project, ref.Name)
+	return err == nil && state == nil
 }
 
 // branchHasUpdate says whether a branch of the project already holds the

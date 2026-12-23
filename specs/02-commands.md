@@ -1972,7 +1972,11 @@ project's conflict, dirty workspace or lock never stops the others.
    this update (an update from a source containing `F` in progress there, or
    `F` in its head), the result is `conflict → branch <name> (already)` and
    nothing changes; any other branch of that name is `BRANCH_EXISTS` and the
-   project is skipped. `--leave-conflicts` leaves the markers in `main` like a
+   project is skipped. From making the branch to updating it an interrupt
+   doesn't stop the project (04 §6). A branch that was made but not updated (a
+   killed run, a failed update) is updated by the next run of the same rollout:
+   one with the same `rollout` value, at `main`'s head, with no merge state.
+   `--leave-conflicts` leaves the markers in `main` like a
    single update. The two flags together are a usage error. An agent resolves
    a conflict branch the normal way: fix the markers, `clade commit -b
    <name>`, review, `clade merge <project> <name>`.
