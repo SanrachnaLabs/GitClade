@@ -64,7 +64,7 @@ hint: <next step>            # one or more lines
 | `PROJECT_EXISTS` | | `create`, `fork` or `undelete` onto an existing path | "Choose another path, or use the existing project: `clade info <project>`." |
 | `BRANCH_NOT_FOUND` | | No such branch | "`clade branch list <project>` shows its branches." |
 | `BRANCH_EXISTS` | | `branch create` on an existing name, or on `main` | "Choose another name, or use the existing branch." |
-| `BRANCH_NAME_CONFLICT` | | `branch create` of `agent/x` while `agent` exists, or the reverse; of `Fix` while `fix` exists; `delete` of a project where plain git made two such branches | "A name can't be both a branch and a group of branches (like `agent` and `agent/x`). Choose another name.", or "Names must differ in more than capitals, …" |
+| `BRANCH_NAME_CONFLICT` | | `branch create` of `agent/x` while `agent` exists, or the reverse; of `Fix` while `fix` exists; `delete` of a project where plain git made two such branches, and any command that writes to or snapshots one of the two (01 §4) | "A name can't be both a branch and a group of branches (like `agent` and `agent/x`). Choose another name.", or "Names must differ in more than capitals, …" |
 | `CANNOT_DELETE_MAIN` | | `branch delete` on `main` | "To delete the whole project: `clade delete <project> --confirm <project>`." |
 | `DELETION_NOT_FOUND` | | `undelete` of a path with no project deletion, or none at `--at` | "`clade deleted` lists the deleted projects." |
 | `AMBIGUOUS_DELETION` | | `undelete` without `--at` of a path deleted more than once | Lists each deletion with its exact `--at` value, then: "Pick one with --at." |

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -65,10 +66,41 @@ func branchLabel(project, branch string) string {
 	return project + "@" + branch
 }
 
+// workspaceLocks are the locks of a command that changes a branch or its
+// workspace, or takes a snapshot of it. Every such command then reads the
+// branch's head under them, which refuseSharedFolder checks.
 func (s *Store) workspaceLocks(ctx context.Context, opts Options, project, branch string) (*lock.Group, error) {
-	return lock.AcquireAll(ctx, opts.LockTimeout,
+	locks, err := lock.AcquireAll(ctx, opts.LockTimeout,
 		lock.Request{Path: s.ProjectLockPath(project), Mode: lock.Shared},
 		lock.Request{Path: s.branchLockPath(project, branch), Mode: lock.Exclusive})
+	if err != nil {
+		return nil, err
+	}
+	refuseSharedFolder(locks, project, branch)
+	return locks, nil
+}
+
+// refuseSharedFolder makes reading the branch's head under locks fail while
+// another branch of the project differs from it only in capitals. macOS keeps
+// one folder, index and merge state for both, so a command on one would read
+// or change the other's files. clade never makes such a pair, plain git can.
+// The rule is the same on Linux, so that a store can move.
+func refuseSharedFolder(locks *lock.Group, project, branch string) {
+	locks.Mark(func(ctx context.Context) context.Context {
+		return git.CheckBranchHead(ctx, project, branch, func(names []string) error {
+			sort.Strings(names) // name the same one every time
+			for _, other := range names {
+				// git has no branch that is also a group, so a clash is capitals.
+				if other != branch && branchNameClash(project, branch, other) != nil {
+					return &clierr.Error{Code: clierr.BranchNameConflict,
+						Message: "branch " + branch + " of project " + project + " can't be used while branch " + other +
+							" is there: the names differ only in capitals, and macOS puts both in one folder",
+						Hints: []clierr.Hint{clierr.Command("It says how to rename one: ", "verify")}}
+				}
+			}
+			return nil
+		})
+	})
 }
 
 // heads snapshots every live branch head of a project, for revision lookups.

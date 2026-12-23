@@ -328,6 +328,13 @@ conformance tests (06 §3).
   all `BRANCH_NAME_CONFLICT`, since macOS would put them in one folder. The
   rule is the same everywhere, so a store can move between systems. Deleted
   branches don't count.
+- Plain git can still make such a pair. Then every command that writes to
+  one of the two branches or its workspace, or takes a snapshot of the
+  workspace (`status`, `diff` of the workspace, `commit`, `restore`, `merge`
+  into it, `update`, `emancipate`, `rejoin`, `branch delete`, a push to it),
+  fails with `BRANCH_NAME_CONFLICT` and changes nothing: the command would
+  read or change the other branch's files. Commands that only read commits
+  keep working. `clade verify` says how to rename one.
 - Selecting a branch is exact: if only `fix` exists, `Fix` is
   `BRANCH_NOT_FOUND`.
 - A name that goes on from a deleted branch's record (`a/<unixNano>` after

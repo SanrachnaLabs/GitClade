@@ -444,6 +444,7 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 		return BranchDeleteResult{}, err
 	}
 	defer locks.Release()
+	refuseSharedFolder(locks, project, branch) // the delete snapshots and moves the workspace
 	ctx = locks.Context(ctx)
 	head, err := s.Executor().BranchHead(ctx, project, branch)
 	if err != nil {

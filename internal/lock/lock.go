@@ -128,14 +128,25 @@ type Request struct {
 	Mode Mode
 }
 
-type Group struct{ locks []*Lock }
+type Group struct {
+	locks []*Lock
+	marks []func(context.Context) context.Context
+}
+
+// Mark adds to what Context returns: whatever the work done under these locks
+// is bound by travels with them.
+func (g *Group) Mark(mark func(context.Context) context.Context) { g.marks = append(g.marks, mark) }
 
 type contextKey struct{}
 
 // Context keeps the acquired descriptors available to subprocesses doing work
 // under these locks. A killed parent must not unlock a still-running git child.
 func (g *Group) Context(ctx context.Context) context.Context {
-	return context.WithValue(ctx, contextKey{}, g)
+	ctx = context.WithValue(ctx, contextKey{}, g)
+	for _, mark := range g.marks {
+		ctx = mark(ctx)
+	}
+	return ctx
 }
 
 // InheritedFiles returns the descriptors a child must inherit to retain flock

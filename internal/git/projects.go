@@ -213,7 +213,13 @@ func (e *Executor) BranchHead(ctx context.Context, project, branch string) (stri
 	if err := validate.BranchName(branch); err != nil {
 		return "", err
 	}
-	head, err := e.refValue(ctx, "refs/heads/projects/"+project+"/_b/"+branch)
+	var head string
+	var err error
+	if check, ok := ctx.Value(headCheckKey{}).(headCheck); ok && check.project == project && check.branch == branch {
+		head, err = e.checkedHead(ctx, check)
+	} else {
+		head, err = e.refValue(ctx, "refs/heads/projects/"+project+"/_b/"+branch)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -231,6 +237,44 @@ func (e *Executor) BranchHead(ctx context.Context, project, branch string) (stri
 		}
 	}
 	return "", projectNotFound(project)
+}
+
+type headCheckKey struct{}
+
+type headCheck struct {
+	project, branch string
+	allow           func(names []string) error
+}
+
+// CheckBranchHead makes BranchHead, for this one branch, read it among all the
+// project's branch names and fail when allow refuses them. It is one git
+// process either way.
+func CheckBranchHead(ctx context.Context, project, branch string, allow func(names []string) error) context.Context {
+	return context.WithValue(ctx, headCheckKey{}, headCheck{project: project, branch: branch, allow: allow})
+}
+
+// checkedHead is the branch's head, or "" when there is no such branch.
+func (e *Executor) checkedHead(ctx context.Context, check headCheck) (string, error) {
+	prefix := "refs/heads/projects/" + check.project + "/_b/"
+	out, err := e.Run(ctx, []string{"for-each-ref", "--format=%(refname) %(objectname)", prefix}, RunOptions{ReadOnly: true})
+	if err != nil {
+		return "", Failure(err)
+	}
+	var names []string
+	head := ""
+	for _, line := range strings.Split(string(out), "\n") {
+		ref, sha, _ := strings.Cut(line, " ")
+		if name, found := strings.CutPrefix(ref, prefix); found {
+			names = append(names, name)
+			if name == check.branch {
+				head = sha
+			}
+		}
+	}
+	if head == "" {
+		return "", nil // nothing to protect; BranchHead says what is missing
+	}
+	return head, check.allow(names)
 }
 
 func (e *Executor) refValue(ctx context.Context, ref string) (string, error) {

@@ -65,7 +65,7 @@ In the tables, **Retry** means exit code 3 (the same command may succeed later).
 | `PROJECT_EXISTS` | | `create`, `fork` or `undelete` onto an existing path. | "Choose another path, or use the existing project: `clade info <project>`." |
 | `BRANCH_NOT_FOUND` | | No such branch. | "`clade branch list <project>` shows its branches." |
 | `BRANCH_EXISTS` | | `branch create` on an existing name, or on `main`. | "Choose another name, or use the existing branch." |
-| `BRANCH_NAME_CONFLICT` | | `agent/x` while `agent` exists, or the reverse; `Fix` while `fix` exists. | "A name can not be both a branch and a group of branches.", or "Names must differ in more than capitals, …" |
+| `BRANCH_NAME_CONFLICT` | | `agent/x` while `agent` exists, or the reverse; `Fix` while `fix` exists; a command that writes to one of two such branches made with plain git. | "A name can not be both a branch and a group of branches.", or "Names must differ in more than capitals, …" |
 | `CANNOT_DELETE_MAIN` | | `branch delete` on `main`. | "To delete the whole project: `clade delete <project> --confirm <project>`." |
 | `DELETION_NOT_FOUND` | | `undelete` of a path with no project deletion, or none at `--at`. | "`clade deleted` lists the deleted projects." |
 | `AMBIGUOUS_DELETION` | | `undelete` without `--at` of a path deleted more than once. | Lists each deletion with its exact `--at` value. |

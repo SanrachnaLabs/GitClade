@@ -24,6 +24,7 @@ The path must also be allowed by `.cladeprojects` (`PROJECT_PATH_NOT_ALLOWED`), 
 - The name can not start with `-`, and can not be `HEAD` or start with `HEAD/` (in any capitals).
 - `/` groups branches. A name can not be both a branch and a group (`agent` and `agent/x`): `BRANCH_NAME_CONFLICT`.
 - Names must differ in more than capitals, in every part they share: `Fix` next to `fix`, or `Agent/x` next to `agent/y`, is `BRANCH_NAME_CONFLICT`, because macOS would put them in one folder. This holds on every system. Deleted branches don't count.
+- Plain git can still make such a pair. Then clade refuses every command that would write to either branch or its workspace, or take a snapshot of it: `status`, `diff` of the workspace, `commit`, `restore`, `merge` into it, `update`, `branch delete`, a push to it and the like. Reading commits still works. [`clade verify`](/guides/maintenance/) says how to rename one.
 - Selecting a branch is exact: if only `fix` exists, `Fix` is `BRANCH_NOT_FOUND`.
 - `main` is the only reserved name. It always exists and can not be created or deleted with `branch` commands.
 
