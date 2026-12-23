@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -146,11 +147,19 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 				Data:    map[string]any{"head": ref.Head, "workspace": s.BranchWorkspace(project, branch)},
 				Hints:   []clierr.Hint{clierr.Command("Choose another name, or use the existing branch: ", "status", project, "-b", branch)}}
 		}
-		if strings.HasPrefix(ref.Name, branch+"/") || strings.HasPrefix(branch, ref.Name+"/") {
-			return BranchResult{}, &clierr.Error{Code: clierr.BranchNameConflict,
-				Message: fmt.Sprintf("branch %s can't exist next to branch %s of project %s", branch, ref.Name, project),
-				Hints:   []clierr.Hint{clierr.Say("A name can't be both a branch and a group of branches (like agent and agent/x). Choose another name.")}}
+	}
+	// Every ref counts, also one with a name clade can't read.
+	names, err := s.Executor().BranchRefNames(ctx, project)
+	if err != nil {
+		return BranchResult{}, err
+	}
+	for _, name := range names {
+		if err := branchNameClash(project, branch, name); err != nil {
+			return BranchResult{}, err
 		}
+	}
+	if err := s.checkDeletedRecords(ctx, project, branch); err != nil {
+		return BranchResult{}, err
 	}
 	mainHead := refs[0].Head
 	heads := git.Heads{Current: mainHead, Branches: map[string]string{}}
@@ -251,6 +260,78 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 	return result, nil
 }
 
+// branchNameClash is BRANCH_NAME_CONFLICT when two different names can't be
+// branches of one project: one is a group of the other, or they differ only in
+// capitals at the first part where they differ, which would put them in one
+// folder on macOS. The same rule holds everywhere, so a store can move.
+func branchNameClash(project, branch, other string) error {
+	a, b := strings.Split(branch, "/"), strings.Split(other, "/")
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	var hint string
+	switch {
+	case i < len(a) && i < len(b) && strings.EqualFold(a[i], b[i]):
+		hint = "Names must differ in more than capitals, in every part they share: macOS would put both in one folder. Choose another name."
+	case (i == len(a)) != (i == len(b)):
+		hint = "A name can't be both a branch and a group of branches (like agent and agent/x). Choose another name."
+	default:
+		return nil
+	}
+	return &clierr.Error{Code: clierr.BranchNameConflict,
+		Message: fmt.Sprintf("branch %s can't exist next to branch %s of project %s", branch, other, project),
+		Hints:   []clierr.Hint{clierr.Say(hint)}}
+}
+
+// capitalClashes pairs up branch names of one project that differ only in
+// capitals where they first differ. Only plain git can make such a pair.
+func capitalClashes(names []string) [][2]string {
+	sort.Strings(names)
+	type spelling struct{ prefix, name string }
+	seen := map[string]spelling{}
+	var pairs [][2]string
+	for _, name := range names {
+		parts := strings.Split(name, "/")
+		for i := range parts {
+			prefix := strings.Join(parts[:i+1], "/")
+			first, ok := seen[strings.ToLower(prefix)]
+			if !ok {
+				seen[strings.ToLower(prefix)] = spelling{prefix, name}
+			} else if first.prefix != prefix {
+				pairs = append(pairs, [2]string{first.name, name})
+				break
+			}
+		}
+	}
+	return pairs
+}
+
+// checkDeletedRecords refuses a name that goes on from a deleted branch's
+// record, refs/clade/deleted/<project>/_b/<branch>/<stamp>: git can't have a
+// ref below another, so such a branch could never be deleted.
+func (s *Store) checkDeletedRecords(ctx context.Context, project, branch string) error {
+	parts := strings.Split(branch, "/")
+	for i := 1; i < len(parts); i++ {
+		if len(parts[i]) != 19 || strings.Trim(parts[i], "0123456789") != "" {
+			continue // not a stamp: nanoseconds since 1970
+		}
+		record := "refs/clade/deleted/" + project + "/_b/" + strings.Join(parts[:i+1], "/")
+		refs, err := s.Executor().DeletedRefs(ctx, record)
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			if ref.Ref == record {
+				return &clierr.Error{Code: clierr.BranchNameConflict,
+					Message: fmt.Sprintf("branch %s of project %s would be where the record of deleted branch %s is", branch, project, ref.Branch),
+					Hints:   []clierr.Hint{clierr.Say("Choose another name.")}}
+			}
+		}
+	}
+	return nil
+}
+
 // setAsideLeftover clears the place of a new branch workspace. .store/branches
 // is GitClade's, but a folder there that has no branch can hold someone's only
 // copy of a file, so it is moved to trash, not deleted. Its container there is
@@ -300,8 +381,12 @@ func leftoverNote(kept string) string {
 // removeEmptyParents removes now-empty folders left by a branch name with
 // slashes, stopping at stop or at the first folder that isn't empty.
 func (s *Store) removeEmptyParents(path, stop string) {
-	for dir := filepath.Dir(path); dir != stop && strings.HasPrefix(dir, stop+string(filepath.Separator)); dir = filepath.Dir(dir) {
-		if filepath.Base(dir) == "_b" || os.Remove(dir) != nil {
+	separator := string(filepath.Separator)
+	for dir := filepath.Dir(path); dir != stop && strings.HasPrefix(dir, stop+separator); dir = filepath.Dir(dir) {
+		// The project's _b folder stays. A part of a branch name may be _b too:
+		// only the first one below stop is the project's.
+		projects := filepath.Base(dir) == "_b" && !strings.Contains(filepath.Dir(dir)[len(stop):]+separator, separator+"_b"+separator)
+		if projects || os.Remove(dir) != nil {
 			return
 		}
 	}
@@ -415,14 +500,13 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 	if !missing {
 		// The workspace keeps its old file times when moved. Maintain dates a
 		// trash entry by its newest time, so it goes into a folder made now.
-		container := filepath.Join(s.Root, ".store", "trash",
-			strings.ReplaceAll(project, "/", "%2F")+"@"+strings.ReplaceAll(branch, "/", "%2F")+"-"+stamp)
+		container := s.deletionContainer(project+"@"+branch, stamp)
 		// Mkdir is exclusive: never replace an earlier deletion's workspace.
 		if err := os.Mkdir(container, 0755); err != nil {
 			return BranchDeleteResult{}, storeIOError("create trash directory", container, err)
 		}
 		defer os.Remove(container) // Only removes an empty container after a failure.
-		result.Trash = filepath.Join(container, strings.ReplaceAll(branch, "/", "%2F"))
+		result.Trash = filepath.Join(container, trashName(branch, maxName))
 		if err := os.Rename(workspace, result.Trash); err != nil {
 			return BranchDeleteResult{}, storeIOError("move branch workspace to trash", workspace, err)
 		}

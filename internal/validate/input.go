@@ -48,24 +48,47 @@ func ProjectID(value string) error {
 		"Use 1–8 /-separated segments of lowercase letters, digits or hyphens, for example apps/sales-dash.")
 }
 
-// BranchName accepts any name the user picks, limited only by what is safe as
-// a git ref and a folder name: 1–4 /-separated segments of the project segment
-// grammar, at most 200 bytes. "main" is valid here; commands that create or
-// delete branches reject it themselves.
+var branchPart = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// BranchName accepts any name the user picks, limited only by what is safe:
+// ASCII letters, digits, . _ and -, in any number of /-separated parts, at most
+// 200 bytes, within git's ref-name rules. "main" is valid here; commands that
+// create or delete branches reject it themselves, as they do names that clash
+// with another branch.
 func BranchName(value string) error {
 	reason := ""
-	segments := strings.Split(value, "/")
+	parts := strings.Split(value, "/")
 	switch {
 	case value == "":
 		reason = "must not be empty"
 	case len(value) > 200:
 		reason = "must be at most 200 bytes"
-	case len(segments) > 4:
-		reason = "must have at most 4 slash-separated segments"
+	case strings.HasPrefix(value, "-"):
+		// Only the whole name is ever an argument of its own, so a later part
+		// may start with -.
+		reason = "must not start with - (it would be read as an option)"
+	case strings.HasSuffix(value, "."):
+		reason = "must not end with ."
+	case strings.Contains(value, ".."):
+		reason = "must not contain .."
+	// A clone keeps the server's HEAD at refs/remotes/origin/HEAD, which is
+	// the same file as origin/head on macOS and can't be a folder anywhere.
+	case strings.EqualFold(parts[0], "HEAD"):
+		reason = "must not be HEAD or start with HEAD/"
 	default:
-		for i, segment := range segments {
-			if !projectSegment.MatchString(segment) {
-				reason = fmt.Sprintf("segment %d must contain 1–63 lowercase letters, digits or hyphens, starting and ending with a letter or digit", i+1)
+		for _, part := range parts {
+			switch {
+			case part == "":
+				reason = "must not have an empty part between slashes"
+			case strings.HasPrefix(part, "."):
+				reason = "no part between slashes may start with ."
+			// In any capitals: macOS would take a.LOCK for the lock file of a.
+			case strings.HasSuffix(strings.ToLower(part), ".lock"):
+				reason = "no part between slashes may end with .lock"
+			case !branchPart.MatchString(part):
+				reason = "may contain only ASCII letters, digits, . _ - and /"
+			}
+			if reason != "" {
 				break
 			}
 		}
@@ -74,7 +97,7 @@ func BranchName(value string) error {
 		return nil
 	}
 	return invalid(clierr.InvalidBranchName, "branch name", value, reason,
-		"Use lowercase letters, digits or hyphens, optionally grouped with /, for example region-filter or agent/run-12.")
+		"Use letters, digits, . _ or -, with / to group, for example release/v1.2, Feature_x or agent/run-12.")
 }
 
 // RemoteBranchName checks a UTF-8 branch name for clade push --as. It follows

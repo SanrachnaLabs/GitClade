@@ -52,17 +52,73 @@ func TestProjectID(t *testing.T) {
 	}
 }
 
+// branchNames of exactly 200 bytes: one part, and as many parts as fit.
+var (
+	longestPart  = strings.Repeat("a", 200)
+	longestParts = "aa/" + strings.Repeat("a/", 98) + "a"
+)
+
 func TestBranchName(t *testing.T) {
-	for _, valid := range []string{"main", "region-filter", "a", "agent/run-12", "a/b/c/d", "x1/" + strings.Repeat("a", 63)} {
+	if len(longestPart) != 200 || len(longestParts) != 200 {
+		t.Fatal("bad boundary fixtures")
+	}
+	for _, valid := range []string{
+		"main", "region-filter", "a", "agent/run-12", "a/b/c/d/e/f", "x1/" + strings.Repeat("a", 64),
+		"release/v1.2", "Release/v1.2_x-y", "Feature_x", "fix/a_b", "Main", "v1.0.0", "a-", "a/-b", "a./b",
+		"_b", "_b/x", "x/_b/main", "__", "123", "issue/123", "abc1234", "WORKSPACE", "refs/x",
+		"a.index/b", "a.json/b", "x.lockfile", "x.lock-1", "x/HEAD", "HEADS", "head-x",
+		longestPart, longestParts,
+	} {
 		if err := BranchName(valid); err != nil {
 			t.Errorf("%q rejected: %v", valid, err)
 		}
 	}
-	for _, invalid := range []string{"", "Main", "a/b/c/d/e", "/a", "a/", "a//b", "-a", "a-", "_b", "a.b", "a b", "a~1", "a@b", "..", strings.Repeat("a", 64), strings.Repeat("abcd/", 40) + "a"} {
+	for _, invalid := range []string{
+		"", "/a", "a/", "a//b", "-", "-a", "--confirm", "-a/b",
+		"a b", "a\tb", "a\n", "a\x00", "a~1", "a^", "a:b", "a?", "a*", "a[0]", "a\\b",
+		"a@b", "@", "a@{1}", "é", "café", "a+b", "a,b", "a#1", "a=b", "a;b", "a&b", "a$b", "a%2F", "a(b)", "a{b}", "a'b", "a\"b", "a!b", "a|b", "a<b>",
+		".", "..", "a..b", ".a", "a/.b", "a.", "a/b.",
+		"a.lock", "a/b.lock/c", "a.LOCK", "a.Lock/b",
+		"HEAD", "head", "Head", "HEAD/x", "head/x",
+		longestPart + "a", longestParts + "a",
+	} {
 		err := BranchName(invalid)
 		if err == nil || clierr.From(err).Code != clierr.InvalidBranchName {
 			t.Errorf("%q: %v", invalid, err)
 		}
+	}
+}
+
+// Whatever BranchName accepts, git must accept as a ref, on its own and inside
+// a project's and a deleted branch's ref.
+func TestBranchNameAgreesWithGit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	rng := rand.New(rand.NewSource(7))
+	pieces := []string{"a", "Z", "0", "-", "_", ".", "..", "/", "lock", ".lock", "@", "HEAD", "_b", "123", " ", "~", "é"}
+	accepted := 0
+	for i := 0; i < 3000; i++ {
+		var b strings.Builder
+		for n := rng.Intn(6) + 1; n > 0; n-- {
+			b.WriteString(pieces[rng.Intn(len(pieces))])
+		}
+		name := b.String()
+		if BranchName(name) != nil {
+			continue
+		}
+		accepted++
+		for _, ref := range []string{"refs/heads/" + name, "refs/heads/projects/apps/x/_b/" + name, "refs/clade/deleted/apps/x/_b/" + name + "/1"} {
+			if out, err := exec.Command("git", "check-ref-format", ref).CombinedOutput(); err != nil {
+				t.Fatalf("git refuses %q: %v %s", ref, err, out)
+			}
+		}
+		if accepted >= 300 {
+			break
+		}
+	}
+	if accepted < 100 {
+		t.Fatalf("only %d random names were accepted", accepted)
 	}
 }
 

@@ -318,7 +318,7 @@ func TestUndeleteRefFailureRollsBack(t *testing.T) {
 	if readFile(t, filepath.Join(deleted.Trash, "file")) != "uncommitted\n" {
 		t.Fatal("rollback did not put the workspace back in trash")
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(deleted.Trash), ".branch-created", "agent", "x.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(deleted.Trash), ".branch-created", "agent", "x@.json")); err != nil {
 		t.Fatalf("rollback did not put the branch record back in trash: %v", err)
 	}
 	runGit(t, s.Executor(), "update-ref", "-d", s.BranchRef(p.Project, "agent/x"))

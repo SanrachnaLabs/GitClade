@@ -13,9 +13,9 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── repo.git/                       # bare repository (reftable ref format)
 │   ├── ignore                          # store-wide file ignore rules (core.excludesFile, §8)
 │   ├── branches/<project>/_b/<branch>/ # workspaces of non-main branches
-│   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache, §7)
-│   ├── merges/<project>/_b/<branch>.json     # merge-in-progress state (02, `clade merge`)
-│   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why (§6)
+│   ├── indexes/<project>/_b/<branch>@.index  # per-branch git index (a cache, §7)
+│   ├── merges/<project>/_b/<branch>@.json    # merge-in-progress state (02, `clade merge`)
+│   ├── branch-created/<project>/_b/<branch>@.json  # who created a branch and why (§6)
 │   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor (02, `clade changes`); created on first use. Full (gzip) or a delta against another snapshot (§1 "Change-feed snapshots"); capped at 256 MiB by `maintain`
 │   ├── lineage/<project>.json          # lineage cache: a project's parent and whether it follows it (§5, 02 `clade forks`); a cache of history, rebuilt when missing
 │   ├── rollouts/<template>/<unixNano>.json   # one record per `update --all-forks-of` run (02 `clade update`); advisory, pruned by `maintain` after 90 days
@@ -26,7 +26,7 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── serve/tokens.json               # tokens of `clade serve` (02): SHA-256 of each secret, actor, project patterns; mode 0600 in a 0700 folder; created by `serve token add`; never served by any API
 │   ├── locks/<project>/_p.lock         # project lock
 │   ├── locks/<project>/_b/<branch>.lock      # branch lock
-│   ├── locks/<project>/_n/<first-segment>.lock   # branch name lock (create/delete)
+│   ├── locks/<project>/_n/<first-part>.lock      # branch name lock (create/delete), in lower case
 │   ├── tmp/                            # scratch space for in-flight operations (`quarantine-*`: a push through `clade serve` in flight, removed when it ends; 02)
 │   └── trash/                          # soft-deleted workspaces, merge states and branch records
 ├── apps/
@@ -44,7 +44,14 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
   branch folder can never match a pattern and look like a new project.
 - Everything internal sits under `.store/` with keys of the form
   `<project>/_b/<branch>`. The `_b` segment can never appear in a project path
-  (§4), so these keys are unambiguous and never collide as files and folders.
+  (§4), so these keys are unambiguous.
+- Clade's own files for a branch put an `@` before the suffix
+  (`<branch>@.index`, `<branch>@.json`). No branch name has an `@`, so the file
+  of branch `a` is never where the folder of a branch `a.index/b` goes. Lock
+  files are `<branch>.lock`: git refuses a part ending in `.lock`.
+- A file name in `.store/trash` is the project, `<project>@<branch>` or the
+  branch with every `/` written as `%2F`. One that would pass 255 bytes is cut
+  and ends in `~` and a hash of the whole name.
 
 `clade.json`:
 
@@ -274,14 +281,31 @@ conformance tests (06 §3).
 
 - Branch names are chosen freely by whoever creates the branch. GitClade
   imposes no prefix and no naming convention. The only limits are what is
-  safe as a git ref and a folder name:
-  - 1 to 4 segments joined by `/`, at most 200 bytes in total.
-  - Each segment has the project ID segment grammar: lowercase letters,
-    digits and hyphens, 1–63 characters, not starting or ending with a hyphen.
-- `/` groups branches, for example `agent/run-12` or `sahil/new-chart`. A
+  safe for git refs, folders and clones:
+  - ASCII letters, digits, `.`, `_`, `-`, and any number of `/`-separated
+    parts, at most 200 bytes in total. No `@` (it separates project and branch
+    in clade's records), no spaces and no other characters.
+  - Git's rules: no empty part, no part starting with `.` or ending in
+    `.lock` (in any capitals: macOS takes `a.LOCK` for `a.lock`), no `..`, no
+    trailing `.`.
+  - The name doesn't start with `-`, which a command would read as an option.
+    A later part may, since it is never an argument of its own.
+  - The name isn't `HEAD` and doesn't start with `HEAD/`, in any capitals: a
+    clone keeps `origin/HEAD` there.
+- `/` groups branches, for example `agent/run-12` or `release/v1.2`. A
   name can't be both a branch and a group: `agent` and `agent/x` can't both
   exist (`BRANCH_NAME_CONFLICT`), because git refs and folders can't hold
   both.
+- Names must differ in more than capitals, in every part they share: `Fix`
+  next to `fix`, `Agent` next to `agent/x` and `Agent/x` next to `agent/y` are
+  all `BRANCH_NAME_CONFLICT`, since macOS would put them in one folder. The
+  rule is the same everywhere, so a store can move between systems. Deleted
+  branches don't count.
+- Selecting a branch is exact: if only `fix` exists, `Fix` is
+  `BRANCH_NOT_FOUND`.
+- A name that goes on from a deleted branch's record (`a/<unixNano>` after
+  branch `a` was deleted at that stamp) is `BRANCH_NAME_CONFLICT`: it could
+  never be deleted (§3).
 - `main` is the only reserved name. It always exists, and it can't be created
   or deleted with `clade branch` commands.
 - Invalid input returns `INVALID_BRANCH_NAME`.
@@ -380,7 +404,7 @@ folder under `rollouts/` is the template's project ID, nested as a project is.
 
 ## 6. Merge state file and branch creation record
 
-`.store/merges/<project>/_b/<branch>.json` exists only while a merge is in
+`.store/merges/<project>/_b/<branch>@.json` exists only while a merge is in
 progress on that branch:
 
 ```json
@@ -409,7 +433,7 @@ This file is GitClade's equivalent of git's `MERGE_HEAD`. It is written with
 write-to-temp, `fsync`, then `rename`. It is only read or written while
 holding the branch lock.
 
-**Branch creation record.** `.store/branch-created/<project>/_b/<branch>.json`
+**Branch creation record.** `.store/branch-created/<project>/_b/<branch>@.json`
 says who created a branch and why, so the name doesn't have to:
 
 ```json
@@ -435,7 +459,7 @@ creator.
 ## 7. Per-branch index
 
 Each branch has a permanent index at
-`.store/indexes/<project>/_b/<branch>.index`. It is **purely a cache**. It
+`.store/indexes/<project>/_b/<branch>@.index`. It is **purely a cache**. It
 lets git skip re-hashing files whose size and modification time haven't
 changed. It never decides what is in a snapshot: git treats every path in its
 index as tracked, so ignore rules no longer apply to it. Every snapshot
@@ -579,7 +603,7 @@ All git access goes through one internal executor (`internal/git`). Rules:
   ```text
   GIT_DIR=<root>/.store/repo.git
   GIT_WORK_TREE=<branch workspace>            # only for workspace operations
-  GIT_INDEX_FILE=<root>/.store/indexes/<project>/_b/<branch>.index
+  GIT_INDEX_FILE=<root>/.store/indexes/<project>/_b/<branch>@.index
   GIT_CONFIG_NOSYSTEM=1
   GIT_CONFIG_GLOBAL=/dev/null
   GIT_ATTR_NOSYSTEM=1

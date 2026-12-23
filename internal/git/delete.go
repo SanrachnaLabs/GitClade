@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
@@ -64,19 +65,30 @@ func (e *Executor) DeletedRefs(ctx context.Context, prefix string) ([]DeletedRef
 		if len(fields) != 3 {
 			continue
 		}
-		project, rest, found := strings.Cut(strings.TrimPrefix(fields[0], deletedRefPrefix), "/_b/")
-		slash := strings.LastIndex(rest, "/")
-		if !found || slash < 0 {
-			continue
-		}
-		branch, stamp := rest[:slash], rest[slash+1:]
-		if validate.ProjectID(project) != nil || validate.BranchName(branch) != nil || !isStamp(stamp) {
+		project, branch, stamp, err := parseDeletedRef(fields[0])
+		if err != nil {
 			continue
 		}
 		refs = append(refs, DeletedRef{Ref: fields[0], Project: project, Branch: branch, Stamp: stamp, Commit: fields[1], Author: fields[2]})
 	}
 	return refs, nil
 }
+
+// parseDeletedRef reads refs/clade/deleted/<project>/_b/<branch>/<unixNano>.
+func parseDeletedRef(ref string) (project, branch, stamp string, err error) {
+	project, rest, found := strings.Cut(strings.TrimPrefix(ref, deletedRefPrefix), "/_b/")
+	slash := strings.LastIndex(rest, "/")
+	if !found || slash < 0 || !isStamp(rest[slash+1:]) {
+		return "", "", "", errNotDeletedRef
+	}
+	branch, stamp = rest[:slash], rest[slash+1:]
+	if err := validate.ProjectID(project); err != nil {
+		return "", "", "", err
+	}
+	return project, branch, stamp, validate.BranchName(branch)
+}
+
+var errNotDeletedRef = errors.New("it isn't <project>/_b/<branch>/<unixNano>")
 
 func isStamp(value string) bool {
 	if value == "" || len(value) > 19 {

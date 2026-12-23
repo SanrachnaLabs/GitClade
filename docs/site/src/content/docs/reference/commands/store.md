@@ -100,8 +100,8 @@ Exit code **1** (`STORE_UNHEALTHY`, with the issues on stdout) if any issue is a
 
 | Severity | Kinds |
 |---|---|
-| error | `missing_workspace`, `nested_projects`, `stale_ref_lock`, `invalid_pattern_file`, `fsck` |
-| warning | `orphan_workspace`, `orphan_project_dir`, `stale_merge_state`, `corrupt_index`, `bad_snapshot` |
+| error | `missing_workspace`, `nested_projects`, `stale_ref_lock`, `invalid_pattern_file`, `fsck`, `bad_ref` |
+| warning | `orphan_workspace`, `orphan_project_dir`, `stale_merge_state`, `corrupt_index`, `bad_snapshot`, `unknown_file` |
 | info | `project_excluded`, `untracked_candidate` (at most 100 listed), `stale_lineage` |
 
 See [maintenance](/guides/maintenance/) for what each kind means and the fix.

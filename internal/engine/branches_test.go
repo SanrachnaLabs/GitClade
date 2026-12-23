@@ -71,8 +71,8 @@ func TestBranchCreateListAndNames(t *testing.T) {
 		code clierr.Code
 	}{
 		{"main", clierr.BranchExists}, {"region-filter", clierr.BranchExists},
-		{"region-filter/x", clierr.BranchNameConflict}, {"Bad", clierr.InvalidBranchName},
-		{"a//b", clierr.InvalidBranchName}, {"a/b/c/d/e", clierr.InvalidBranchName}, {"_b", clierr.InvalidBranchName},
+		{"region-filter/x", clierr.BranchNameConflict}, {"Region-Filter", clierr.BranchNameConflict},
+		{"a//b", clierr.InvalidBranchName}, {"a b", clierr.InvalidBranchName}, {"-b", clierr.InvalidBranchName},
 	} {
 		_, err := s.CreateBranch(ctx, projectOptions(), p.Project, tc.name, BranchCreateOptions{})
 		wantCode(t, err, tc.code)

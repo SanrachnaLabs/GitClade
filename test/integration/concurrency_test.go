@@ -213,7 +213,7 @@ func TestKilledCommitRecovers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	indexLock := filepath.Join(root, ".store/indexes", project, "_b/main.index.lock")
+	indexLock := filepath.Join(root, ".store/indexes", project, "_b/main@.index.lock")
 	child := start(t, command(root, "commit", project, "-m", "Killed snapshot"))
 	waitFor(t, "git staging with index.lock", func() bool { _, err := os.Stat(indexLock); return err == nil })
 	if err := child.cmd.Process.Kill(); err != nil {

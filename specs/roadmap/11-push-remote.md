@@ -32,8 +32,8 @@ clade push <project> --remote <url> [-b <branch>] [--as <remote-branch>]
   reflog entry or change-feed entry.
 - Takes no store lock: it reads committed objects only.
 - `--as` is the branch name **on the outside remote**, so it follows git's own
-  ref-name rules, not clade's lowercase branch grammar: `release/v1.2`, `Main`
-  and `feature/x-y_z` are fine. It must be what `git check-ref-format` accepts
+  ref-name rules, not clade's branch grammar: `release/v1.2`, `Main` and
+  `user@topic` are fine. It must be what `git check-ref-format` accepts
   for `refs/heads/<name>` (no space, `~ ^ : ? * [ \`, control characters, `..`,
   `@{`, a leading `.` or `.lock` ending on any part, no empty part, no trailing
   `/` or `.`), and also never a leading `-` (it would be read as an option),

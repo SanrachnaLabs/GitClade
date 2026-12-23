@@ -41,7 +41,7 @@ hint: <next step>            # one or more lines
 | `INVALID_ARGUMENT` | A flag value fails validation | "`-m` needs a non-empty subject line; use 1–16 KiB of UTF-8 with no NUL or `Clade-*` trailers." |
 | `ACTOR_REQUIRED` | A write without `--actor` or `CLADE_ACTOR` | "`export CLADE_ACTOR=agent:<your-id>`, or pass `--actor agent:<your-id>`." |
 | `INVALID_PROJECT_ID` | Project path fails the grammar (01 §4) | "Use 1–8 `/`-separated segments of lowercase letters, digits or hyphens, for example `apps/sales-dash`." |
-| `INVALID_BRANCH_NAME` | Branch fails the grammar | "Use lowercase letters, digits or hyphens, optionally grouped with /, for example `region-filter` or `agent/run-12`." |
+| `INVALID_BRANCH_NAME` | Branch fails the grammar (01 §4) | "Use letters, digits, . _ or -, with / to group, for example `release/v1.2`, `Feature_x` or `agent/run-12`." |
 | `INVALID_PATH` | Path fails the rules, or a workspace file name contains a newline or tab | "Use a relative path such as `src/app.tsx` with no `..` segments." |
 | `INVALID_REVISION` | Rev doesn't match the grammar | "Use `HEAD`, `HEAD~N`, `@<branch>`, or a SHA from `clade log <project>`." |
 | `CONFIRMATION_REQUIRED` | `--confirm` missing or wrong | "Add `--confirm apps/sales-dash` to delete it." |
@@ -63,7 +63,7 @@ hint: <next step>            # one or more lines
 | `PROJECT_EXISTS` | | `create`, `fork` or `undelete` onto an existing path | "Choose another path, or use the existing project: `clade info <project>`." |
 | `BRANCH_NOT_FOUND` | | No such branch | "`clade branch list <project>` shows its branches." |
 | `BRANCH_EXISTS` | | `branch create` on an existing name, or on `main` | "Choose another name, or use the existing branch." |
-| `BRANCH_NAME_CONFLICT` | | `branch create` of `agent/x` while `agent` exists, or the reverse | "A name can't be both a branch and a group of branches (like `agent` and `agent/x`). Choose another name." |
+| `BRANCH_NAME_CONFLICT` | | `branch create` of `agent/x` while `agent` exists, or the reverse; of `Fix` while `fix` exists; `delete` of a project where plain git made two such branches | "A name can't be both a branch and a group of branches (like `agent` and `agent/x`). Choose another name.", or "Names must differ in more than capitals, …" |
 | `CANNOT_DELETE_MAIN` | | `branch delete` on `main` | "To delete the whole project: `clade delete <project> --confirm <project>`." |
 | `DELETION_NOT_FOUND` | | `undelete` of a path with no project deletion, or none at `--at` | "`clade deleted` lists the deleted projects." |
 | `AMBIGUOUS_DELETION` | | `undelete` without `--at` of a path deleted more than once | Lists each deletion with its exact `--at` value, then: "Pick one with --at." |

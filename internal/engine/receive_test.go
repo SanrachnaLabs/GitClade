@@ -173,7 +173,7 @@ func TestReceiveHeadMovedAndRefRules(t *testing.T) {
 		code        clierr.Code
 	}{
 		{"refs/tags/v1", tip, clierr.RefNotAllowed},
-		{"refs/heads/Bad", tip, clierr.InvalidBranchName},
+		{"refs/heads/a+b", tip, clierr.InvalidBranchName},
 		{"refs/heads/main", "", clierr.CannotDeleteMain},
 	} {
 		_, err := s.Receive(ctx, projectOptions(), c.request("apps/site", test.dst, test.commit, ""))

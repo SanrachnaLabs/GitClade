@@ -224,7 +224,7 @@ func TestReadCLIValidationAndLocks(t *testing.T) {
 		{[]string{"log", "apps/errors", "--limit", "bad"}, 1, "INVALID_ARGUMENT"},
 		{[]string{"cat", "apps/errors", "file", "--offset", "bad"}, 1, "INVALID_ARGUMENT"},
 		{[]string{"ls", "apps/errors", "--branch", "no-such"}, 1, "BRANCH_NOT_FOUND"},
-		{[]string{"ls", "apps/errors", "-b", "Bad"}, 1, "INVALID_BRANCH_NAME"},
+		{[]string{"ls", "apps/errors", "-b", "a+b"}, 1, "INVALID_BRANCH_NAME"},
 		{[]string{"ls", "apps/errors", "--rev", "@no-such"}, 1, "BRANCH_NOT_FOUND"},
 	} {
 		code, out, stderr := run(tc.args...)

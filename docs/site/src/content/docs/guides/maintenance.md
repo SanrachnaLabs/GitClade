@@ -84,11 +84,13 @@ A clean store prints `0 errors, 0 warnings, 0 info`. `verify` exits **1** (`STOR
 | `nested_projects` | error | Two projects nest. Only possible if refs were edited by hand. |
 | `invalid_pattern_file` | error | `.cladeprojects` can not be parsed. |
 | `fsck` | error | `git fsck` reported a problem (`--full` only). |
+| `bad_ref` | error | A ref made with plain git that clade can not work with: a name it can not read, so every other command leaves it out, or two branches that differ only in capitals. The line says how to rename or remove it. |
 | `orphan_workspace` | warning | A folder under `.store/branches/` belongs to no live branch. |
 | `orphan_project_dir` | warning | A folder with `.clade-pending`: an interrupted `create` or `fork`. Fix: `clade create <project> --adopt`, or remove the folder. |
 | `stale_merge_state` | warning | A merge state file for a branch that is gone, or does not match its head. |
 | `corrupt_index` | warning | A branch's index cache is damaged. Rebuilt on next use. |
 | `bad_snapshot` | warning | A change-feed snapshot does not parse. A cursor naming it gets `CURSOR_EXPIRED`. |
+| `unknown_file` | warning | A file under `.store/merges/` or `.store/branch-created/` that clade does not read, so it may hold a merge or a branch record nothing uses. Look at it, then remove it. |
 | `project_excluded` | info | An existing project no longer matches `.cladeprojects`. It keeps working. |
 | `untracked_candidate` | info | An eligible folder exists that is not a project (at most 100 listed). Track it with `clade create <path> --adopt`. |
 | `stale_lineage` | info | A lineage cache disagrees with history. `forks` and `maintain` rewrite it. |

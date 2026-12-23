@@ -138,6 +138,17 @@ can look like a problem for a moment (a workspace renamed just before its ref
 transaction), so a finding about a ref, a workspace or a merge state is
 checked a second time against freshly read refs before it is reported.
 
+A file under `.store/merges/` or `.store/branch-created/` that isn't
+`<project>/_b/<branch>@.json` is an `unknown_file` warning: clade doesn't read
+it, and it may hold a merge or a branch record.
+
+Every listing leaves out a ref under `refs/heads/projects/` or
+`refs/clade/deleted/` whose name clade can't read (only plain git can make one),
+so that one bad name breaks nothing else. Each is a `bad_ref` error, whose
+detail gives the reason, the commit it points at and the `git update-ref`
+commands that rename or remove it. Two branches of a project that differ only
+in capitals are a `bad_ref` too.
+
 This version supports folder patterns only (01 §2), so the marker kinds
 (`blocked_candidate`, `marker_missing`, `inner_marker`, and candidates
 "eligible by marker") can't occur yet; the table keeps them for when marker
@@ -709,7 +720,7 @@ until an operator removes it. The default message is "Delete project".
    work and merges in progress are captured, so nothing is lost.
 4. Move every workspace into
    `.store/trash/<project-with-slashes-as-%2F>-<unixNano>/<branch>` with
-   `rename(2)`.
+   `rename(2)`. Trash names longer than 255 bytes are shortened (01 §1).
 5. In one ref transaction (`update-ref --stdin`): for each branch, create its
    deleted ref and delete its head ref, checked against the old head. If the
    transaction fails, rename the workspaces back and fail.
@@ -717,6 +728,14 @@ until an operator removes it. The default message is "Delete project".
    container as `.merges/` and `.branch-created/` (branch names can't start
    with a dot, so these never clash with a workspace), and remove the index
    caches.
+7. A folder still under `.store/branches/<project>/_b/` with files in it has no
+   branch clade can read. It moves into the container as `.branches/`, and a
+   note gives its path; `undelete` doesn't bring it back.
+
+A branch ref whose name clade can't read is not deleted: it stays, and a note
+names it (`verify` reports it). If two branches differ only in capitals, which
+only plain git can do, `delete` fails with `BRANCH_NAME_CONFLICT` and changes
+nothing.
 
 Afterwards the path is free to reuse. `clade deleted` lists deleted projects
 and `clade undelete` brings one back. `clade maintain` removes trash older
@@ -767,7 +786,9 @@ Brings back one deletion of `<project>`, under its own ID or under `--as`.
    concurrent `delete` or `undelete` from changing the deleted refs.
 3. Check the target like `fork` does: eligible under `.cladeprojects`, not
    nested, not an existing project (`PROJECT_EXISTS`), and no folder at the
-   main workspace path (`WORKSPACE_EXISTS`). The hint suggests `--as`.
+   main workspace path (`WORKSPACE_EXISTS`). The hint suggests `--as`. A
+   branch ref left under the target (only plain git can leave one) that
+   clashes with a branch to restore is `BRANCH_NAME_CONFLICT` (01 §4).
 4. For each branch: the head is the tombstone's parent, and the tombstone's
    tree is the workspace at the time of the delete. If
    `.store/trash/<project>-<stamp>/<branch>` exists, it is the workspace
@@ -1316,7 +1337,7 @@ the project stays in the store.
   fork's real ancestry; nothing is trimmed.
 - `--as` defaults to the branch name. It names the branch on the outside
   remote, so it follows git's ref-name rules rather than clade's branch
-  grammar: `release/v1.2`, `Main` and `feature/x-y_z` are fine. Refused with
+  grammar: `release/v1.2`, `Main` and `user@topic` are fine. Refused with
   `INVALID_BRANCH_NAME`: what `git check-ref-format` refuses for `refs/heads/<name>`
   (spaces, `~ ^ : ? * [ \`, control characters, `..`, `@{`, a part that starts
   with `.` or ends with `.lock`, an empty part, a trailing `/` or `.`), a leading
@@ -1521,14 +1542,17 @@ clade branch create <project> <branch> [--from <rev>] [--meta <key=value>]...
 
 1. Validate the name (01 §4). `main` gives `BRANCH_EXISTS`.
 2. Take the project lock in shared mode, the name lock of the name's first
-   segment in exclusive mode, then the new branch's lock in exclusive mode.
-   The name lock serializes creating and deleting `agent` and `agent/x`, the
-   only names whose refs and folders can clash; other names run in parallel.
+   part (in lower case) in exclusive mode, then the new branch's lock in
+   exclusive mode. The name lock serializes creating and deleting `agent` and
+   `agent/x`, or `fix` and `Fix`, the only names whose refs and folders can
+   clash; other names run in parallel.
 3. Resolve `--from` (default `@main`) to a committed rev. `WORKSPACE` is not
    allowed.
 4. If the branch ref exists, fail with `BRANCH_EXISTS`. If an existing branch
-   is a group containing this name, or this name is a group containing it,
-   fail with `BRANCH_NAME_CONFLICT`.
+   is a group containing this name, or this name is a group containing it, or
+   the two differ only in capitals where they differ first, fail with
+   `BRANCH_NAME_CONFLICT` (01 §4). The same checks apply to a branch made by a
+   push, a rollout or `undelete`.
 5. Build the workspace in `.store/tmp/`, then rename it to
    `.store/branches/<project>/_b/<branch>`. A leftover folder at the target
    with no ref may hold someone's only copy of a file, so it is not deleted:

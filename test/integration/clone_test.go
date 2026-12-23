@@ -381,7 +381,7 @@ func TestPushNewBranchDeleteAndRefusals(t *testing.T) {
 	if r := c.git("push", "origin", "main:refs/notes/x"); r.code == 0 || !strings.Contains(r.stderr, "REF_NOT_ALLOWED") {
 		t.Errorf("notes ref: %d\n%s", r.code, r.stderr)
 	}
-	if r := c.git("push", "origin", "main:refs/heads/Upper"); r.code == 0 || !strings.Contains(r.stderr, "INVALID_BRANCH_NAME") {
+	if r := c.git("push", "origin", "main:refs/heads/a+b"); r.code == 0 || !strings.Contains(r.stderr, "INVALID_BRANCH_NAME") {
 		t.Errorf("bad name: %d\n%s", r.code, r.stderr)
 	}
 	// Forced push of a rewritten branch.

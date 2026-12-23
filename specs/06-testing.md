@@ -481,7 +481,8 @@ matcher, if one is used. The parent-exclusion rule has its own cases.
 | `cat` / `log` / `fork --rev` with a SHA from another project's history | `REVISION_NOT_FOUND` |
 | A rev of `--output=/tmp/x`, `HEAD^{tree}`, `@{-1}`, `main` | `INVALID_REVISION` |
 | A project path of `../x`, `A`, `-x`, `a//b`, `a/_b/c`, `.store/x`, `node_modules/x`, a 64-character segment, 9 segments | `INVALID_PROJECT_ID` |
-| A branch name of `main/x`, `-x`, `HEAD`, `a..b` | `INVALID_BRANCH_NAME` |
+| A branch name of `-x`, `HEAD`, `head/x`, `a..b`, `a@b`, `a.LOCK`, 201 bytes | `INVALID_BRANCH_NAME` |
+| `branch create` of `main/x` or `Main`, `Fix` next to `fix`, or `Agent/x` next to `agent/y`, also at the same time | `BRANCH_NAME_CONFLICT` |
 | A workspace `.gitattributes` naming a filter or merge driver | `commit` and `merge` succeed, and no driver runs |
 | A workspace containing `sub/.git/hooks/pre-commit` | `NESTED_REPOSITORY`, and the hook never runs |
 | A symlink in the workspace pointing outside it | `SYMLINK_NOT_ALLOWED` |
