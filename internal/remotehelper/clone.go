@@ -3,7 +3,6 @@ package remotehelper
 import (
 	"context"
 	"path/filepath"
-	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 	"github.com/SanrachnaLabs/GitClade/internal/engine"
@@ -14,7 +13,7 @@ import (
 
 // CloneOptions are the settings of a clone of a server's project.
 type CloneOptions struct {
-	// URL is what the user gave: clade+https://host:port/<project>.
+	// URL is what the user gave: an address serveproto.IsUserURL accepts.
 	URL, Dir, Branch string
 	// Actor is who the clone's commits are made as; without one, the actor of
 	// the token is used (the server says it with the listing).
@@ -35,7 +34,7 @@ var passEnv = []string{serveproto.EnvToken, serveproto.EnvCAFile,
 // no alternates, so the first fetch downloads the project's history. The token
 // is read from CLADE_TOKEN by the helper, and is never written to the clone.
 func CloneRemote(ctx context.Context, in CloneOptions) (result engine.CloneResult, err error) {
-	target, err := serveproto.Parse(strings.TrimPrefix(in.URL, "clade+"))
+	target, err := serveproto.Parse(serveproto.Address(in.URL))
 	if err != nil {
 		return engine.CloneResult{}, err
 	}

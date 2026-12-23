@@ -267,7 +267,9 @@ README for the rules and their hints.
 For a machine without the store, give the address of a clade serve instead
 of a project: clade+https://host:port/<project> (clade+http:// only for a
 loopback address). The clone then holds its own copy of the objects, needs no
-store and no --root, and its origin is clade::https://host:port/<project>.
+store and no --root, and its origin is clade::https://host:port/<project>,
+which clone takes as the same address. A bare https:// or http:// URL is
+refused with the command to type: clone a plain git repository with git clone.
 The token comes from CLADE_TOKEN, is never written to the clone, and has to be
 set for every later git fetch and git push. CLADE_CA_FILE names a PEM file of
 the certificate authorities to trust instead of the system's. user.name is

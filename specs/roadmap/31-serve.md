@@ -14,7 +14,8 @@ the network"). The code is `internal/serve` (tokens, HTTP server),
 
 - **URL form.** `clade clone clade+https://host:port/<project> <dir>` writes
   `clade::https://host:port/<project>` into the clone, so git runs the existing
-  `git-remote-clade`. The token comes from `CLADE_TOKEN`, a private CA from
+  `git-remote-clade`; `clade clone` takes that `clade::` form too, and answers a
+  bare `https://` URL with the command to type. The token comes from `CLADE_TOKEN`, a private CA from
   `CLADE_CA_FILE` (it replaces the system roots, so a self-signed server in a
   test, or a private CA, is exact). There is no skip-verify option. `clade+http://`
   is for loopback only.

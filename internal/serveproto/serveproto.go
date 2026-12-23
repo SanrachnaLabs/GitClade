@@ -258,9 +258,19 @@ const (
 	HelperScheme    = "clade::"
 )
 
-// IsUserURL reports whether s is a clade+http(s):// URL, as given to clade clone.
+// IsUserURL reports whether s is an address of a server's project, as given to
+// clade clone: clade+http(s)://…, or the clade::http(s)://… that git remote -v
+// shows in a clone.
 func IsUserURL(s string) bool {
+	if rest, ok := strings.CutPrefix(s, HelperScheme); ok {
+		return IsServerURL(rest)
+	}
 	return strings.HasPrefix(s, UserSchemeHTTPS) || strings.HasPrefix(s, UserSchemeHTTP)
+}
+
+// Address is the http(s):// part of an address IsUserURL accepts.
+func Address(userURL string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(userURL, "clade+"), HelperScheme)
 }
 
 // HelperURL turns a clade+https:// URL into the clade:: URL git is given.

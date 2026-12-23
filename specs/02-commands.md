@@ -532,7 +532,9 @@ run lead to at most one more check after it. Its note, or its failure, is a
 `maintenance` event in the log and never changes a push's result.
 
 **The client.** `clade clone clade+https://host:port/<project> <dir> [-b <branch>]`
-(`clade+http://` is accepted only for a loopback host). It needs no store, no `--root`
+(`clade+http://` is accepted only for a loopback host). `clade::https://…` and
+`clade::http://…`, which `git remote -v` shows in a clone, are the same address,
+under the same rules. It needs no store, no `--root`
 and no `--actor`. It asks the server for the refs, `git init`s `<dir>`, and sets:
 
 ```text
@@ -963,7 +965,13 @@ boundary: anyone with file access to the store can read all of it.
   store: see "The client" under `clade serve`. Everything above about
   `<dir>` and `-b` holds, including what a failed clone removes; there are no
   alternates and no `clade.root`, and `PROJECT_NOT_FOUND` is also what a project the token can't
-  see gets.
+  see gets. `clade::https://…` is the same address.
+- A bare `https://` or `http://` URL is `INVALID_ARGUMENT`, before any store is
+  looked for: a hint has the `clade clone clade+https://…` command to run
+  (`clade+http://` only for a loopback host), and another says that a plain git
+  repository is cloned with `git clone`. A user name, password or query of the
+  URL is not shown; where it isn't clear which part is secret, or the URL names
+  no project, the hint has `<host>:<port>/<project>` instead.
 
 Output:
 
