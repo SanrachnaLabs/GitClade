@@ -98,17 +98,31 @@ func Failure(err error) error {
 func (e *Executor) Run(ctx context.Context, args []string, opts RunOptions) ([]byte, error) {
 	for attempt := 0; ; attempt++ {
 		out, err := e.run(ctx, args, opts)
-		var commandErr *CommandError
-		if attempt == objectDirRetries || !errors.As(err, &commandErr) || !objectDirRemoved(commandErr) || !rewindStdin(opts.Stdin) {
+		if !repeatable(attempt, err) || !rewindStdin(opts.Stdin) {
 			return out, err
 		}
-		timer := time.NewTimer(time.Duration(attempt+1) * 5 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return out, ctx.Err()
-		case <-timer.C:
+		if err := pauseBeforeRepeat(ctx, attempt); err != nil {
+			return out, err
 		}
+	}
+}
+
+// repeatable reports whether err, of try number attempt, is the lost race of
+// objectDirRemoved and there is a try left.
+func repeatable(attempt int, err error) bool {
+	var commandErr *CommandError
+	return attempt < objectDirRetries && errors.As(err, &commandErr) && objectDirRemoved(commandErr)
+}
+
+// pauseBeforeRepeat waits before the next try, longer each time.
+func pauseBeforeRepeat(ctx context.Context, attempt int) error {
+	timer := time.NewTimer(time.Duration(attempt+1) * 5 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }
 

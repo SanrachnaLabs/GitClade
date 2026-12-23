@@ -197,7 +197,25 @@ type CopyResult struct {
 // up packs; more are kept whole by index-pack. The pack is a thin one (its
 // deltas may use objects of exclude), which both commands complete from the
 // store's own objects. Neither process runs a hook.
+//
+// unpack-objects reads a stream, so Run can't repeat it when maintenance takes
+// the folder it is writing to (objectDirRemoved). Both processes are started
+// again instead: pack-objects reads the same commits, and an object that was
+// already written is simply left as it is.
 func CopyObjects(ctx context.Context, clone, store *Executor, tip string, exclude []string) (CopyResult, error) {
+	for attempt := 0; ; attempt++ {
+		result, err := copyObjects(ctx, clone, store, tip, exclude)
+		if !repeatable(attempt, err) {
+			return result, err
+		}
+		if err := pauseBeforeRepeat(ctx, attempt); err != nil {
+			return CopyResult{}, err
+		}
+	}
+}
+
+// copyObjects is one try of CopyObjects.
+func copyObjects(ctx context.Context, clone, store *Executor, tip string, exclude []string) (CopyResult, error) {
 	var input strings.Builder
 	input.WriteString(tip + "\n")
 	for _, sha := range exclude {
@@ -250,6 +268,11 @@ func CopyObjects(ctx context.Context, clone, store *Executor, tip string, exclud
 	packWait := finish()
 	if ctx.Err() != nil {
 		return CopyResult{}, ctx.Err()
+	}
+	// A consumer that stopped early breaks pack-objects' pipe, so its own
+	// error is the one that says what happened.
+	if consumerWait != nil && repeatable(0, commandFailure(consumerWait, consumerErr.String())) {
+		return CopyResult{}, commandFailure(consumerWait, consumerErr.String())
 	}
 	if packWait != nil {
 		return CopyResult{}, commandFailure(packWait, packErr.String())
