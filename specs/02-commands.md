@@ -1024,6 +1024,8 @@ has as haves, and its pack is completed and kept in the clone (`index-pack
 errors are those of the server (`clade serve`, "Push"), shown as for a local clone.
 `UPSTREAM_READ_ONLY` and `READ_ONLY_TOKEN` are also refused by the helper before
 anything is sent. The token comes from `CLADE_TOKEN`, the actor of a push from the token.
+Ctrl-C during a push is 04 §6: before the request is sent nothing changes; after
+that the helper waits up to 10 s for the answer to say which refs moved.
 
 The actor of a push is `CLADE_ACTOR`, else the clone's `user.name` if it is a
 valid actor; with neither, a push fails with `ACTOR_REQUIRED` (reading never

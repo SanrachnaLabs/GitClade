@@ -189,7 +189,9 @@ that another project has and one that nobody has give the identical error: the a
 never says which. The fix is a
 pack that stands alone, which the helper always sends. A remote that can't be reached is
 `REMOTE_UNREACHABLE` (retryable); an `http` URL to a non-loopback host, or a malformed server
-URL, is `INVALID_ARGUMENT`.
+URL, is `INVALID_ARGUMENT`. A push that is interrupted reports each ref as
+`INTERRUPTED`, saying whether it was not changed or, when the server had the request and
+did not answer in 10 s, may or may not have been pushed (04 §6).
 
 ### Remote (`clade push`)
 

@@ -159,6 +159,8 @@ A URL, `--as` or token that is not allowed is `INVALID_ARGUMENT` or `INVALID_BRA
 | `LOCKED` | **yes** | A lock was not acquired within `--lock-timeout`. | "Another clade command is running on `<project>@<branch>`. Retry in a few seconds." |
 | `INTERRUPTED` | **yes** (exit 130) | Interrupted by `SIGINT` or `SIGTERM`, or a `clade serve` request that ran out of `--request-timeout`. | "Interrupted before completing. Nothing was committed." |
 
+A `git push` to a server that you interrupt says what became of each branch. If the request was not fully sent, nothing changed. If it was, clade waits up to 10 seconds for the server's answer and prints which branches moved; this can appear after your prompt is back. With no answer, it says that the push may or may not have been applied: run `git fetch` to see.
+
 ## Store and environment
 
 | Code | When |

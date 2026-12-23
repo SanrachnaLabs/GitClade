@@ -2,6 +2,7 @@ package remotehelper
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
+	"github.com/SanrachnaLabs/GitClade/internal/engine"
 	"github.com/SanrachnaLabs/GitClade/internal/git"
 	"github.com/SanrachnaLabs/GitClade/internal/serveproto"
 	"github.com/SanrachnaLabs/GitClade/internal/validate"
@@ -266,16 +268,32 @@ func (h *helper) remotePush(reader *bufio.Reader, first string) error {
 		updates = append(updates, serveproto.Update{Ref: spec.dst, Old: spec.old, New: spec.commit})
 	}
 	var results []serveproto.Result
+	// lost says what became of a sent ref when an interrupt left no answer.
+	var lost func(ref string) error
 	if len(updates) > 0 {
-		if results, err = h.sendPush(updates, tips); err != nil {
+		results, err = h.sendPush(updates, tips)
+		switch {
+		case err == nil:
+		case h.dryRun && h.ctx.Err() != nil:
+			lost = engine.PushInterrupted
+		case errors.Is(err, errPushNotSent):
+			lost = pushNotSent
+		case errors.Is(err, errPushUnanswered):
+			lost = pushUnanswered
+		default:
 			return err
 		}
 	}
 	var out strings.Builder
+	var moved []string
 	next := 0
 	for _, spec := range specs {
 		if spec.err != nil {
 			h.pushError(&out, spec.dst, spec.err)
+			continue
+		}
+		if lost != nil {
+			h.pushError(&out, spec.dst, lost(spec.dst))
 			continue
 		}
 		if next >= len(results) {
@@ -289,7 +307,20 @@ func (h *helper) remotePush(reader *bufio.Reader, first string) error {
 			continue
 		}
 		h.changed = h.changed || (!h.dryRun && result.Outcome != "up_to_date")
+		switch {
+		case result.Outcome == "up_to_date":
+			moved = append(moved, spec.dst+" was already up to date")
+		case !h.dryRun:
+			moved = append(moved, "the server pushed "+spec.dst)
+		}
 		fmt.Fprintf(&out, "ok %s\n", spec.dst)
+	}
+	// As for a local push: git may be gone, so the terminal is told what
+	// moved, before anything is written to git.
+	if h.ctx.Err() != nil {
+		for _, note := range moved {
+			fmt.Fprintf(h.Err, "note: %s\n", note)
+		}
 	}
 	out.WriteString("\n")
 	h.reply(out.String())
@@ -304,7 +335,14 @@ func (h *helper) pushError(out *strings.Builder, dst string, err error) {
 }
 
 // sendPush builds the pack and sends it with the ref updates.
-func (h *helper) sendPush(updates []serveproto.Update, tips []string) ([]serveproto.Result, error) {
+func (h *helper) sendPush(updates []serveproto.Update, tips []string) (results []serveproto.Result, err error) {
+	sending := false
+	defer func() {
+		// Whatever an interrupt broke before the request was under way.
+		if err != nil && !sending && h.ctx.Err() != nil {
+			err = errPushNotSent
+		}
+	}()
 	file, err := os.CreateTemp(h.gitDir, "clade-push-")
 	if err != nil {
 		return nil, &clierr.Error{Code: clierr.Internal, Message: "could not create a temporary file in the clone", Cause: err}
@@ -338,7 +376,18 @@ func (h *helper) sendPush(updates []serveproto.Update, tips []string) ([]servepr
 	open := func() (io.Reader, error) {
 		return io.NewSectionReader(file, 0, size), nil
 	}
-	response, err := h.remote.client.Push(h.ctx, h.remote.project, open, size)
+	var waiting func()
+	if !h.dryRun {
+		waiting = func() {
+			// Only the answer is missing now. The second signal ends clade as it
+			// is, so the pack mustn't wait for this function to return.
+			_ = os.Remove(file.Name())
+			fmt.Fprintf(h.Err, "note: the push was already sent, so the server may apply it: waiting up to %s for its answer.\n", answerWait)
+			fmt.Fprintln(h.Err, "note: another Ctrl-C stops at once, and `git fetch` then shows the result. If your prompt is already back, git has ended and the answer is printed here.")
+		}
+	}
+	sending = true
+	response, err := h.remote.client.Push(h.ctx, h.remote.project, open, size, waiting)
 	if err != nil {
 		return nil, err
 	}
