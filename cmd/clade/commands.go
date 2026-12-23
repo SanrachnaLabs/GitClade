@@ -719,7 +719,9 @@ operation, result code and duration; tokens are never logged. --max-body (defaul
 512MiB) bounds a push, --max-concurrent (default 32) the requests in flight
 (more get SERVER_BUSY, which is retryable), and --request-timeout (default 1h)
 the time of one request, its whole transfer included: a clone or push that
-takes longer is cut off, and its log line says so.
+takes longer is cut off, and its log line says so. A push whose time runs out
+after some refs moved or were refused is still answered ref by ref: the ones not
+reached are INTERRUPTED and unchanged.
 A push is answered before the automatic maintenance it may call for, which the
 server runs in the background, one at a time.
 On SIGTERM the server stops accepting connections, lets running requests and

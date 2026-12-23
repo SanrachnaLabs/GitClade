@@ -345,9 +345,16 @@ func (h *helper) push(reader *bufio.Reader, first string) error {
 		}
 	}
 	var out strings.Builder
+	var pushed []string
 	for _, spec := range lines {
 		dst, moved, err := h.pushOne(spec)
 		h.changed = h.changed || moved
+		if moved {
+			pushed = append(pushed, dst)
+		}
+		if engine.Interrupted(err) {
+			err = engine.PushInterrupted(dst)
+		}
 		if err != nil {
 			// The one line git shows, then the full text for the person.
 			e := clierr.From(err)
@@ -356,6 +363,14 @@ func (h *helper) push(reader *bufio.Reader, first string) error {
 			continue
 		}
 		fmt.Fprintf(&out, "ok %s\n", dst)
+	}
+	// Ctrl-C reaches git too, which then dies without reading the answers: the
+	// terminal is the only place left to say which branches moved. It is said
+	// first, as writing to a git that is gone ends this process.
+	if h.ctx.Err() != nil {
+		for _, dst := range pushed {
+			fmt.Fprintf(h.Err, "note: pushed %s before the interrupt\n", dst)
+		}
 	}
 	out.WriteString("\n")
 	h.reply(out.String())

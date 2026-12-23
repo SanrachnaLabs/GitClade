@@ -180,7 +180,14 @@ write either happened or didn't. Where the ref update is the only such change
 (`commit`, `update --skip`, `emancipate`, `rejoin`), and in `create`, whose new
 folder is removed again, the ref update itself is that point. A ref update is
 never killed: it has 60 s, above git's 30 s wait for the reftable lock. A second
-signal ends `clade` at once; that is a kill, as in the table.
+signal ends `clade` at once; that is a kill, as in the table. Git passes the
+signal that ends it on to `git-remote-clade`, which so gets one Ctrl-C twice:
+the helper takes signals within a second of the first as that one.
+
+A push of several refs that is interrupted between them answers for each: what
+moved, and `INTERRUPTED` (unchanged) for the refs not reached. In a terminal,
+Ctrl-C ends git as well, so the helper also names on stderr the refs that moved;
+the clone learns of them at its next fetch.
 
 **A failed ref update** is judged by the refs, read back. With every ref at its
 new value it is a success. Otherwise the command fails and puts the files back;

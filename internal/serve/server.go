@@ -625,9 +625,14 @@ func (s *Server) push(ctx context.Context, w http.ResponseWriter, rec *request, 
 		return
 	}
 	response := serveproto.PushResponse{Schema: serveproto.Schema}
-	moved := false
+	moved, timedOut := false, false
 	for _, o := range outcomes {
 		result := serveproto.Result{Ref: o.Update.Ref}
+		if o.Err != nil && ranOutOfTime(ctx.Err()) && clierr.From(o.Err).Code == clierr.Interrupted {
+			timedOut = true
+			o.Err = &clierr.Error{Code: clierr.Interrupted, Message: fmt.Sprintf("the request did not finish within the server's time limit of %s; %s was not changed", s.cfg.Timeout, o.Update.Ref), Retryable: true,
+				Hints: []clierr.Hint{clierr.Say("Ask the operator to raise --request-timeout.")}}
+		}
 		if o.Err != nil {
 			result.Error = clierr.ErrorObject(o.Err, nil)
 			if e := clierr.From(o.Err); e.Code == clierr.ProjectNotFound {
@@ -643,6 +648,11 @@ func (s *Server) push(ctx context.Context, w http.ResponseWriter, rec *request, 
 			moved = moved || o.Result.Changed()
 		}
 		response.Results = append(response.Results, result)
+	}
+	if timedOut {
+		// Over the code of an earlier refusal: the log is where the operator
+		// sees that --request-timeout is too short.
+		rec.code, rec.cause = clierr.Interrupted, s.timeoutCause()
 	}
 	writeJSON(w, response)
 	if moved && s.cfg.AutoMaintain {

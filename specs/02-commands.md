@@ -395,8 +395,10 @@ that branch first; one that is cut off earlier leaves only unreferenced objects
   1 h, a duration such as `90m`; zero or less is a usage error) bounds one request,
   its whole transfer included. A request that runs out of it is answered
   `INTERRUPTED` if nothing was sent yet, and otherwise cut off; either way its log
-  line has a `cause` that names `--request-timeout`. A push cut off this way may
-  already have moved some of its refs.
+  line has a `cause` that names `--request-timeout`. A push can have moved some of
+  its refs by then. If a ref has moved or was refused, the push is answered ref by
+  ref instead: the refs that were decided keep their result, and the others are
+  `INTERRUPTED` and unchanged. Automatic maintenance follows as after any push.
   Fetch and push of one project serialize only where the CLI does (branch locks);
   different projects run in parallel.
 
