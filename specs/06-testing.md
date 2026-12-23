@@ -15,7 +15,7 @@ integration/                 tests that run the built binary: multi-process, cra
 benchmarks/                  storage and latency benchmarks
 ```
 
-CI runs `go test -race ./...` and `go test -race -tags integration ./integration/...`
+CI runs `go test -race -timeout 30m ./...` and `go test -race -tags integration ./integration/...`
 on Linux with git 2.45 and the latest git release.
 
 ## 2. Behaviour tests (required)

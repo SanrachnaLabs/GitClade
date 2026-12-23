@@ -36,7 +36,7 @@ go vet ./...
 go test ./... -count=1 -timeout 30m
 ```
 
-Use `go test -race ./...` to match the CI test command. For an intentional CLI output change, regenerate the affected golden output with `UPDATE_CLADE_GOLDEN=1 go test ./cmd/clade -run '<test name>'` and review the resulting diff. See [how GitClade is tested](/project/testing/) for the test layers.
+Use `go test -race -timeout 30m ./...` to match the CI test command. For an intentional CLI output change, regenerate the affected golden output with `UPDATE_CLADE_GOLDEN=1 go test ./cmd/clade -run '<test name>'` and review the resulting diff. See [how GitClade is tested](/project/testing/) for the test layers.
 
 ## Edit the documentation
 

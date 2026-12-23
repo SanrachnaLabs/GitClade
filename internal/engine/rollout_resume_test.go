@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/SanrachnaLabs/GitClade/internal/git"
@@ -19,8 +20,11 @@ func TestRolloutInterruptedAfterMakingTheConflictBranch(t *testing.T) {
 	s, names := conflictingFixture(t, 2, 2)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var mu sync.Mutex // the rollout reads the forks in parallel
 	made := false
 	observed := git.WithInvocationObserver(ctx, func(args []string) {
+		mu.Lock()
+		defer mu.Unlock()
 		if made {
 			cancel() // on the first git call after the branch's ref
 		}
