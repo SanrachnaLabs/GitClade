@@ -279,6 +279,74 @@ func TestMaintainLeavesTrashInUse(t *testing.T) {
 	}
 }
 
+// A folder with no branch that create or undelete set aside must stay in trash
+// until the command is over: it goes back if the command fails.
+func TestMaintainLeavesLeftoverFolderInUse(t *testing.T) {
+	t.Parallel()
+	for _, what := range []string{"create", "failed create", "undelete"} {
+		what := what
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			s, _ := configStore(t)
+			writeStoreConfig(t, s, "[trash]\nkeepDays = 0\n")
+			if what == "undelete" {
+				createBranch(t, s, "apps/x", "side", "")
+				if _, err := s.Delete(ctx, projectOptions(), "apps/x", DeleteOptions{Confirm: "apps/x"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			first := ""
+			if what == "failed create" {
+				first = mainHead(t, s, "apps/x")
+				edit(t, s, "apps/x", "more", map[string]string{"small": "more\n"})
+			}
+			leftover := filepath.Join(s.BranchWorkspace("apps/x", "side"), "only-copy")
+			putFile(t, leftover, "mine\n")
+			ran := false
+			maintain := func() {
+				ran = true
+				result, err := s.Maintain(ctx, false)
+				if err != nil || result.TrashRemoved != 0 {
+					t.Errorf("maintain during %s removed %d entries, %v", what, result.TrashRemoved, err)
+				}
+			}
+			// The ref of a new branch is written after the folder was set aside.
+			observed := git.WithInvocationObserver(ctx, func(args []string) {
+				if ran || !strings.Contains(strings.Join(args, " "), "update-ref -m clade branch-create ") {
+					return
+				}
+				maintain()
+				if what == "failed create" { // someone else made the ref
+					runGit(t, s.Executor(), "update-ref", s.BranchRef("apps/x", "side"), first)
+				}
+			})
+			var err error
+			if what == "undelete" {
+				s.beforeUndeleteRefs = maintain
+				_, err = s.Undelete(ctx, projectOptions(), "apps/x", UndeleteOptions{})
+			} else {
+				_, err = s.CreateBranch(observed, projectOptions(), "apps/x", "side", BranchCreateOptions{})
+			}
+			if failed := what == "failed create"; !ran || failed != (err != nil) {
+				t.Fatalf("%s: ran %v, %v", what, ran, err)
+			}
+			if what == "failed create" {
+				if got := readFile(t, leftover); got != "mine\n" {
+					t.Fatalf("put back = %q", got)
+				}
+			}
+			// Once the command is done, the next run removes what is left.
+			if _, err := s.Maintain(ctx, false); err != nil {
+				t.Fatal(err)
+			}
+			if entries, err := os.ReadDir(filepath.Join(s.Root, ".store", "trash")); err != nil || len(entries) != 0 {
+				t.Errorf("trash = %v, %v", entries, err)
+			}
+		})
+	}
+}
+
 // The file is read by git once in a command, and again only when it changes.
 func TestConfigCostsAtMostOneGitProcess(t *testing.T) {
 	t.Parallel()

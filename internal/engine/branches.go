@@ -193,10 +193,11 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 		return BranchResult{}, err
 	}
 	workspace, indexPath := s.BranchWorkspace(project, branch), s.BranchIndexPath(project, branch)
-	kept, putBack, err := s.setAsideLeftover(project, branch)
+	kept, putBack, release, err := s.setAsideLeftover(project, branch)
 	if err != nil {
 		return BranchResult{}, err
 	}
+	defer release() // after putBack below
 	installed := false
 	if kept != "" {
 		// Deferred first, so it runs after the new workspace is removed.
@@ -340,19 +341,22 @@ func (s *Store) checkDeletedRecords(ctx context.Context, project, branch string)
 // copy of a file, so it is moved to trash, not deleted. Its container there is
 // new, so maintain keeps it as long as any trash, and has a name no deletion has. An empty
 // folder is just removed. kept is "" if there was nothing to keep; putBack is
-// for a command that then fails.
-func (s *Store) setAsideLeftover(project, branch string) (kept string, putBack func() error, err error) {
+// for a command that then fails. release is nil only with an error: until the
+// command calls it, maintain leaves the trash entry alone, even with
+// trash.keepDays at 0 (trash.go).
+func (s *Store) setAsideLeftover(project, branch string) (kept string, putBack func() error, release func(), err error) {
 	workspace := s.BranchWorkspace(project, branch)
 	removeEmptyTree(workspace)
 	if _, err := os.Lstat(workspace); errors.Is(err, os.ErrNotExist) {
-		return "", nil, nil
+		return "", nil, func() {}, nil
 	} else if err != nil {
-		return "", nil, storeIOError("inspect leftover branch workspace", workspace, err)
+		return "", nil, nil, storeIOError("inspect leftover branch workspace", workspace, err)
 	}
 	container, err := os.MkdirTemp(filepath.Join(s.Root, ".store", "trash"), "leftover@")
 	if err != nil {
-		return "", nil, storeIOError("create trash directory", s.Root, err)
+		return "", nil, nil, storeIOError("create trash directory", s.Root, err)
 	}
+	release = holdTrash(container)
 	kept = filepath.Join(container, filepath.FromSlash(project), filepath.FromSlash(branch))
 	err = os.Chmod(container, 0755)
 	if err == nil {
@@ -363,7 +367,8 @@ func (s *Store) setAsideLeftover(project, branch string) (kept string, putBack f
 	}
 	if err != nil {
 		removeEmptyTree(container)
-		return "", nil, storeIOError("move leftover branch workspace to trash", workspace, err)
+		release()
+		return "", nil, nil, storeIOError("move leftover branch workspace to trash", workspace, err)
 	}
 	return kept, func() error {
 		if err := os.MkdirAll(filepath.Dir(workspace), 0755); err != nil {
@@ -374,7 +379,7 @@ func (s *Store) setAsideLeftover(project, branch string) (kept string, putBack f
 		}
 		removeEmptyTree(container)
 		return nil
-	}, nil
+	}, release, nil
 }
 
 func leftoverNote(kept string) string {

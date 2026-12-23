@@ -286,6 +286,13 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 		return UndeleteResult{}, err
 	}
 	var undo []func()
+	// Trash entries of set-aside folders, held until anything is undone.
+	var held []func()
+	defer func() {
+		for _, release := range held {
+			release()
+		}
+	}()
 	committed := false
 	defer func() {
 		if committed {
@@ -308,10 +315,11 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 				}
 			})
 		} else {
-			kept, putBack, err := s.setAsideLeftover(target, b.Branch)
+			kept, putBack, release, err := s.setAsideLeftover(target, b.Branch)
 			if err != nil {
 				return UndeleteResult{}, err
 			}
+			held = append(held, release)
 			if kept != "" {
 				result.Notes = append(result.Notes, leftoverNote(kept))
 				undo = append(undo, func() {
