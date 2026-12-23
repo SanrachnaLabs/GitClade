@@ -116,8 +116,8 @@ hint: to abort:                       clade restore apps/hr-portal --rev HEAD --
 - `template changes` lists upstream commits in `merge-base(I, F)..F`, newest
   first, at most 10 (then `… and N more`).
 - The lockfile hint appears when a conflicted path's base name is
-  `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lockb`,
-  `Cargo.lock`, `poetry.lock` or `go.sum`.
+  `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`,
+  `Cargo.lock`, `poetry.lock`, `uv.lock` or `go.sum`.
 - `diff` on the template with `--from <merge-base>` is allowed: the merge
   base is reachable in the template.
 

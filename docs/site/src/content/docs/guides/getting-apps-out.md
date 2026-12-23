@@ -84,7 +84,9 @@ The new repo has the app's files at its root and **all of its history, including
 
 - **HTTPS:** set `CLADE_REMOTE_TOKEN`. It is sent as a header that never appears on a command line and is removed from git's messages.
 - **SSH:** load a key into ssh-agent. `SSH_AUTH_SOCK` and `GIT_SSH_COMMAND` are passed through. The remote's host key must already be known to ssh.
-- git runs with no credential helpers, no `~/.gitconfig`, no prompts and none of your environment.
+- git runs with no credential helpers, no `~/.gitconfig` and no prompts.
+
+**Proxies and private certificates.** git gets your `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (in either case), and `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `SSL_CERT_FILE` and `SSL_CERT_DIR`. A proxy password is removed from git's messages. Certificates are always checked: `GIT_SSL_NO_VERIFY` is not passed on. Nothing else of your environment reaches git.
 
 Failure modes:
 

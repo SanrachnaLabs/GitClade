@@ -327,10 +327,18 @@ leading -) is INVALID_ARGUMENT, and nothing is started. Credentials in the
 URL are ignored: for HTTPS set CLADE_REMOTE_TOKEN (sent as a Basic header
 that never appears on a command line and is removed from git's messages); for
 SSH load a key into ssh-agent (SSH_AUTH_SOCK and GIT_SSH_COMMAND are passed
-through). git runs with no credential helpers, no ~/.gitconfig, no terminal
-prompts and no other part of your environment. A remote that asks for
-credentials fails with REMOTE_AUTH_FAILED, a network failure or --timeout
-(default 2m, for the whole push) with REMOTE_UNREACHABLE, which can be retried.`,
+through).
+
+Behind a proxy or with a private certificate authority, set what git reads:
+HTTP_PROXY, HTTPS_PROXY and NO_PROXY (in either case), and GIT_SSL_CAINFO,
+GIT_SSL_CAPATH, SSL_CERT_FILE or SSL_CERT_DIR. A proxy password is removed
+from git's messages. Certificates are always checked. CLADE_CA_FILE is not
+used here: it is for clade serve.
+
+git runs with no credential helpers, no ~/.gitconfig, no terminal prompts and
+no other part of your environment. A remote that asks for credentials fails
+with REMOTE_AUTH_FAILED, a network failure or --timeout (default 2m, for the
+whole push) with REMOTE_UNREACHABLE, which can be retried.`,
 			examples: []string{"clade push apps/sales-dash --remote git@github.com:acme/sales-dash.git", "CLADE_REMOTE_TOKEN=$TOKEN clade push apps/sales-dash --remote https://github.com/acme/sales-dash.git", "clade push apps/sales-dash -b release --as main --remote ssh://git@git.example.com/acme/sales-dash.git --timeout 30s"},
 		},
 		{
@@ -411,9 +419,12 @@ Paths are relative POSIX paths: no leading / or ./, trailing /, dot segments,
 backslashes, .git segments, NUL, newlines or tabs (4096 bytes total, 255/segment).
 
 The byte window defaults to 256 KiB (maximum 10 MiB); truncation notes give
-the next offset. UTF-8 text is cut back to the last complete character. Binary
-detection checks the first 8 KiB for NUL or invalid UTF-8; without --binary,
-print a size notice instead. Directories fail with NOT_A_FILE; use ls for them.`,
+the next offset. UTF-8 text is cut back to the last complete character; a
+character longer than --max-bytes is printed whole, so a page can be up to 3
+bytes over.
+Binary detection checks the first 8 KiB for NUL or invalid UTF-8; without
+--binary, print a size notice instead. Directories fail with NOT_A_FILE; use ls
+for them.`,
 			examples: []string{"clade cat apps/sales-dash src/App.tsx", "clade cat apps/sales-dash assets/logo.png --binary --max-bytes 1048576"},
 		},
 		{
@@ -716,7 +727,9 @@ operation, result code and duration; tokens are never logged. --max-body (defaul
 512MiB) bounds a push, --max-concurrent (default 32) the requests in flight
 (more get SERVER_BUSY, which is retryable), and --request-timeout (default 1h)
 the time of one request, its whole transfer included: a clone or push that
-takes longer is cut off, and its log line says so.
+takes longer is cut off, and its log line says so. A push whose time runs out
+after some refs moved or were refused is still answered ref by ref: the ones not
+reached are INTERRUPTED and unchanged.
 A push is answered before the automatic maintenance it may call for, which the
 server runs in the background, one at a time.
 On SIGTERM the server stops accepting connections, lets running requests and

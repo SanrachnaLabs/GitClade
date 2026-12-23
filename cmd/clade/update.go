@@ -15,8 +15,8 @@ import (
 // lockfiles are the files whose conflicts are best resolved by taking one side
 // and regenerating the file (spec 21).
 var lockfiles = map[string]bool{
-	"package-lock.json": true, "pnpm-lock.yaml": true, "yarn.lock": true, "bun.lockb": true,
-	"Cargo.lock": true, "poetry.lock": true, "go.sum": true,
+	"package-lock.json": true, "pnpm-lock.yaml": true, "yarn.lock": true, "bun.lock": true, "bun.lockb": true,
+	"Cargo.lock": true, "poetry.lock": true, "uv.lock": true, "go.sum": true,
 }
 
 type updateSourceJSON struct {

@@ -155,8 +155,8 @@ func (s *testServer) mustClone(t *testing.T, tok, project string, args ...string
 	return c
 }
 
-// selfSigned writes a certificate and key for 127.0.0.1 and localhost.
-func selfSigned(t *testing.T) (certFile, keyFile string) {
+// selfSigned writes a certificate and key for 127.0.0.1, localhost and names.
+func selfSigned(t *testing.T, names ...string) (certFile, keyFile string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -167,7 +167,7 @@ func selfSigned(t *testing.T) (certFile, keyFile string) {
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true, IsCA: true,
-		DNSNames: []string{"localhost"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		DNSNames: append(names, "localhost"), IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {

@@ -465,6 +465,8 @@ actor: agent:builder-7
 
 Only `https://host/path`, `ssh://user@host/path` and `user@host:path` URLs are accepted. Credentials come from `CLADE_REMOTE_TOKEN` (HTTPS) or ssh-agent (SSH), never from the URL.
 
+Behind a proxy, or with a private certificate authority, set `HTTPS_PROXY`, `NO_PROXY` or `GIT_SSL_CAINFO` as you would for git; see [environment](/reference/environment/). Certificates are always checked.
+
 Errors: `INVALID_ARGUMENT`, `INVALID_BRANCH_NAME`, `REMOTE_REJECTED`, `REMOTE_AUTH_FAILED`, `REMOTE_UNREACHABLE` (retryable), `GIT_FAILED`, `ACTOR_REQUIRED`.
 
 Guide: [getting apps out](/guides/getting-apps-out/).

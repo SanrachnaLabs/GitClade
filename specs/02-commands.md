@@ -395,8 +395,10 @@ that branch first; one that is cut off earlier leaves only unreferenced objects
   1 h, a duration such as `90m`; zero or less is a usage error) bounds one request,
   its whole transfer included. A request that runs out of it is answered
   `INTERRUPTED` if nothing was sent yet, and otherwise cut off; either way its log
-  line has a `cause` that names `--request-timeout`. A push cut off this way may
-  already have moved some of its refs.
+  line has a `cause` that names `--request-timeout`. A push can have moved some of
+  its refs by then. If a ref has moved or was refused, the push is answered ref by
+  ref instead: the refs that were decided keep their result, and the others are
+  `INTERRUPTED` and unchanged. Automatic maintenance follows as after any push.
   Fetch and push of one project serialize only where the CLI does (branch locks);
   different projects run in parallel.
 
@@ -1355,8 +1357,14 @@ and scp-style `git@host:path` as given.
 - **SSH:** the caller's `SSH_AUTH_SOCK` and `GIT_SSH_COMMAND` are passed
   through (without `GIT_SSH_COMMAND`, `ssh -o BatchMode=yes` is used, so ssh
   never asks anything). The remote's host key must already be known to ssh.
-- No credential helpers, no `~/.gitconfig`, no terminal prompts, no proxy
-  variables and no redirects. See 01 §9 for the exact environment.
+- **Proxy and certificates:** the caller's `HTTP_PROXY`, `HTTPS_PROXY`,
+  `NO_PROXY` (and lowercase forms), `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`,
+  `SSL_CERT_FILE` and `SSL_CERT_DIR` are passed through, so a push works behind
+  a proxy or with a private certificate authority. A proxy's password is removed
+  from everything shown. `GIT_SSL_NO_VERIFY` is never passed: certificates are
+  always checked. `CLADE_CA_FILE` is not used; it is for `clade serve`.
+- No credential helpers, no `~/.gitconfig`, no terminal prompts and no
+  redirects. See 01 §9 for the exact environment.
 
 **How it runs.**
 
@@ -1882,8 +1890,8 @@ hint: to abort:                       clade restore apps/hr-portal --rev HEAD --
   base is reachable there. The `diff` hint names the first conflicted path that isn't a lockfile
   (the first path when all are).
 - The lockfile hint appears when a conflicted path's base name is
-  `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lockb`, `Cargo.lock`,
-  `poetry.lock` or `go.sum`; it repeats `-b` and `--rev` when given.
+  `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`,
+  `Cargo.lock`, `poetry.lock`, `uv.lock` or `go.sum`; it repeats `-b` and `--rev` when given.
 - `taken (upstream): …` and `kept (own): …` list the files `--take-upstream`
   and `--keep-own` set differently from the merge, as `kept (owned)` does for
   owned paths. Conflicts are sorted by path, as in `merge`.
@@ -2228,7 +2236,10 @@ workspace, agents use normal file tools on the workspace path.
 - `--max-bytes` defaults to 256 KiB, with a maximum of 10 MiB. If the file is
   longer, stderr gets
   `note: truncated at 262144 of 1048576 bytes; continue with --offset 262144`.
-  UTF-8 text is cut back to the last complete character.
+  UTF-8 text is cut back to the last complete character. A page always holds at
+  least one whole character, so it can be up to 3 bytes over `--max-bytes`: an
+  empty page would repeat its offset for ever. An offset inside a character is
+  `INVALID_ARGUMENT`. A byte that isn't valid UTF-8 counts on its own.
 - A binary file (NUL bytes or invalid UTF-8 in the first 8 KiB) isn't printed
   unless `--binary` is given. Instead stdout gets
   `binary file, 48213 bytes; use --binary to print it`.

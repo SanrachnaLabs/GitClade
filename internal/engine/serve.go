@@ -274,14 +274,39 @@ func (s *Store) ServePush(ctx context.Context, opts Options, project string, upd
 		}
 	}
 	outcomes := make([]PushOutcome, len(updates))
+	// told is set once a ref moved or was refused: an interrupt must then not
+	// replace the answers per ref with one error.
+	told := false
 	for i, u := range updates {
-		result, err := s.Receive(ctx, opts, ReceiveRequest{Project: project, Dst: u.Ref, Commit: u.New, Expected: u.Old, Quarantine: q, DryRun: dryRun})
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		var result ReceiveResult
+		err := ctx.Err()
+		if err == nil {
+			result, err = s.Receive(ctx, opts, ReceiveRequest{Project: project, Dst: u.Ref, Commit: u.New, Expected: u.Old, Quarantine: q, DryRun: dryRun})
 		}
+		// A ref ends with the context's error only if it was not changed: a
+		// write that has started on a branch finishes (04 §6).
+		if Interrupted(err) {
+			if !told {
+				return nil, err
+			}
+			err = PushInterrupted(u.Ref)
+		}
+		told = told || err != nil || result.Changed()
 		outcomes[i] = PushOutcome{Update: u, Result: result, Err: err}
 	}
 	return outcomes, nil
+}
+
+// Interrupted reports whether err is that of a cancelled or timed out context.
+func Interrupted(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// PushInterrupted is the answer for a ref of a push that an interrupt kept
+// from being applied.
+func PushInterrupted(ref string) error {
+	return &clierr.Error{Code: clierr.Interrupted, Message: "the push was interrupted; " + ref + " was not changed", Retryable: true,
+		Hints: []clierr.Hint{clierr.Say("Push it again.")}}
 }
 
 // trackedReader remembers the error of the body it reads, so a body that ran

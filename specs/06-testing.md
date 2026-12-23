@@ -80,7 +80,11 @@ return**.
 
 **`cat`**
 - `--offset` and `--max-bytes` windows don't split a UTF-8 character.
+- Following the offsets always advances and gives back the exact file, also
+  with `--max-bytes` shorter than a character and with invalid bytes.
 - Binary files aren't printed without `--binary`.
+- A small page of a big file takes little memory, and every offset gives the
+  same answer as reading the whole file.
 - `NOT_A_FILE` and `PATH_NOT_FOUND`.
 
 **`ls`**
