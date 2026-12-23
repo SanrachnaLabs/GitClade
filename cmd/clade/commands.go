@@ -650,7 +650,8 @@ so a nightly job can alert on the exit code. Warnings and info never fail.
 
 Errors: missing_workspace, nested_projects, stale_ref_lock,
 invalid_pattern_file, fsck. Warnings: orphan_workspace, orphan_project_dir,
-stale_merge_state, corrupt_index, bad_snapshot. Info: project_excluded,
+stale_merge_state, corrupt_index, bad_snapshot, unknown_file (a file among
+the merge states or branch records that clade doesn't read). Info: project_excluded,
 untracked_candidate (at most 100 listed), stale_lineage (a lineage cache that
 disagrees with history; forks and maintain rewrite it). --full also runs git fsck --connectivity-only, which
 reads every object and is slow on a large store.

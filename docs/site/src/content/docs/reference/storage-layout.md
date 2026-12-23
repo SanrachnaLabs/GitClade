@@ -15,9 +15,9 @@ An example store with the pattern file `apps/*/` and `teams/*/apps/*/`:
 │   ├── repo.git/                       # bare repository (reftable ref format)
 │   ├── ignore                          # store-wide file ignore rules (core.excludesFile)
 │   ├── branches/<project>/_b/<branch>/ # workspaces of non-main branches
-│   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache)
-│   ├── merges/<project>/_b/<branch>.json     # merge or update in progress
-│   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why
+│   ├── indexes/<project>/_b/<branch>@.index  # per-branch git index (a cache)
+│   ├── merges/<project>/_b/<branch>@.json    # merge or update in progress
+│   ├── branch-created/<project>/_b/<branch>@.json  # who created a branch and why
 │   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor
 │   ├── lineage/<project>.json          # lineage cache: a project's parent and whether it follows it
 │   ├── rollouts/<template>/<unixNano>.json   # one record per update --all-forks-of run
@@ -96,7 +96,7 @@ merge.conflictStyle=diff3
 
 ## The merge state file
 
-`.store/merges/<project>/_b/<branch>.json`:
+`.store/merges/<project>/_b/<branch>@.json`:
 
 ```json
 {

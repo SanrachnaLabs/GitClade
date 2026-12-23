@@ -41,6 +41,7 @@ const (
 	IssueUntrackedCandidate = "untracked_candidate"
 	IssueStaleLineage       = "stale_lineage"
 	IssueInvalidPatternFile = "invalid_pattern_file"
+	IssueUnknownFile        = "unknown_file"
 	IssueFsck               = "fsck"
 )
 
@@ -49,6 +50,7 @@ var issueSeverity = map[string]string{
 	IssueInvalidPatternFile: SeverityError, IssueFsck: SeverityError,
 	IssueOrphanWorkspace: SeverityWarning, IssueOrphanProjectDir: SeverityWarning,
 	IssueStaleMergeState: SeverityWarning, IssueCorruptIndex: SeverityWarning, IssueBadSnapshot: SeverityWarning,
+	IssueUnknownFile:     SeverityWarning,
 	IssueProjectExcluded: SeverityInfo, IssueUntrackedCandidate: SeverityInfo, IssueStaleLineage: SeverityInfo,
 }
 
@@ -115,7 +117,7 @@ func (s *Store) Verify(ctx context.Context, full bool) (VerifyResult, error) {
 		}
 	}
 	steps := []func(context.Context, map[string]string, map[string]bool) error{
-		v.nestedProjects, v.workspaces, v.orphanWorkspaces, v.layout, v.mergeStates, v.indexes, v.snapshots, v.refLocks, v.lineage,
+		v.nestedProjects, v.workspaces, v.orphanWorkspaces, v.layout, v.mergeStates, v.branchRecords, v.indexes, v.snapshots, v.refLocks, v.lineage,
 	}
 	for _, step := range steps {
 		if err := step(ctx, live, projects); err != nil {
@@ -419,8 +421,9 @@ func (v *verifier) childDirs(dir string, out *[]string) error {
 }
 
 // branchFiles walks .store/<kind>/<project>/_b/<branch><suffix> files,
-// skipping temporary and lock files.
-func (v *verifier) branchFiles(kind, suffix string, visit func(path, project, branch string) error) error {
+// skipping temporary and lock files. stray, when set, gets every other file,
+// by its path below the store root.
+func (v *verifier) branchFiles(kind, suffix string, visit func(path, project, branch string) error, stray func(rel string)) error {
 	root := filepath.Join(v.s.Root, ".store", kind)
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if errors.Is(err, os.ErrNotExist) {
@@ -429,15 +432,19 @@ func (v *verifier) branchFiles(kind, suffix string, visit func(path, project, br
 		if err != nil {
 			return err
 		}
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), suffix) || strings.HasPrefix(entry.Name(), ".") {
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			return nil
 		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
-		project, branch, found := strings.Cut(strings.TrimSuffix(filepath.ToSlash(rel), suffix), "/_b/")
-		if !found || validate.ProjectID(project) != nil || validate.BranchName(branch) != nil {
+		name, hasSuffix := strings.CutSuffix(filepath.ToSlash(rel), suffix)
+		project, branch, found := strings.Cut(name, "/_b/")
+		if !hasSuffix || !found || validate.ProjectID(project) != nil || validate.BranchName(branch) != nil {
+			if stray != nil {
+				stray(".store/" + kind + "/" + filepath.ToSlash(rel))
+			}
 			return nil
 		}
 		return visit(path, project, branch)
@@ -455,7 +462,7 @@ func (v *verifier) branchFiles(kind, suffix string, visit func(path, project, br
 func (v *verifier) mergeStates(ctx context.Context, live map[string]string, _ map[string]bool) error {
 	type stale struct{ project, branch, detail string }
 	var found []stale
-	err := v.branchFiles("merges", ".json", func(path, project, branch string) error {
+	err := v.branchFiles("merges", stateSuffix, func(path, project, branch string) error {
 		head, ok := live[project+"@"+branch]
 		if !ok {
 			found = append(found, stale{project, branch, "merge state for a branch that does not exist"})
@@ -478,7 +485,7 @@ func (v *verifier) mergeStates(ctx context.Context, live map[string]string, _ ma
 		}
 		found = append(found, stale{project, branch, fmt.Sprintf("head %s is neither the merge base %s nor its merge commit", short(head), short(state.Base))})
 		return nil
-	})
+	}, v.unknownFile)
 	if err != nil || len(found) == 0 {
 		return err
 	}
@@ -498,6 +505,17 @@ func (v *verifier) mergeStates(ctx context.Context, live map[string]string, _ ma
 	return nil
 }
 
+// branchRecords only looks for unknown files among the creation records.
+func (v *verifier) branchRecords(context.Context, map[string]string, map[string]bool) error {
+	return v.branchFiles("branch-created", stateSuffix, func(string, string, string) error { return nil }, v.unknownFile)
+}
+
+// unknownFile is a merge state or creation record that clade can't have
+// written under this name. It is reported so that none is lost without a word.
+func (v *verifier) unknownFile(rel string) {
+	v.add(IssueUnknownFile, rel, "clade doesn't read this file; it may hold a merge in progress or the record of who created a branch. Look at it, then remove it")
+}
+
 func short(sha string) string {
 	if len(sha) > 12 {
 		return sha[:12]
@@ -512,7 +530,7 @@ func (v *verifier) indexes(ctx context.Context, live map[string]string, _ map[st
 	if err != nil {
 		return err
 	}
-	return v.branchFiles("indexes", ".index", func(path, project, branch string) error {
+	return v.branchFiles("indexes", indexSuffix, func(path, project, branch string) error {
 		if _, ok := live[project+"@"+branch]; !ok {
 			return nil // a cache without a branch is harmless
 		}
@@ -528,7 +546,7 @@ func (v *verifier) indexes(ctx context.Context, live map[string]string, _ map[st
 			v.add(IssueCorruptIndex, branchLabel(project, branch), problem+"; it is rebuilt on next use")
 		}
 		return nil
-	})
+	}, nil) // an index is only a cache: a stray one holds nothing
 }
 
 func indexProblem(data []byte, format string) string {

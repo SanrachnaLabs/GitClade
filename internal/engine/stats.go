@@ -65,7 +65,7 @@ func (s *Store) Stats(ctx context.Context) (StoreStats, error) {
 		if err != nil {
 			return err
 		}
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") && !strings.HasPrefix(entry.Name(), ".") {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), stateSuffix) && !strings.HasPrefix(entry.Name(), ".") {
 			stats.MergesInProgress++
 		}
 		return nil

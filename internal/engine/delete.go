@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
@@ -112,7 +111,7 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 	if ctx, err = noReturn(ctx); err != nil {
 		return DeleteResult{}, err
 	}
-	container := filepath.Join(s.Root, ".store", "trash", strings.ReplaceAll(project, "/", "%2F")+"-"+stamp)
+	container := s.deletionContainer(project, stamp)
 	// Mkdir is exclusive: never replace an earlier deletion's workspace.
 	if err := os.Mkdir(container, 0755); err != nil {
 		return DeleteResult{}, storeIOError("create trash directory", container, err)
@@ -133,7 +132,7 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 			continue
 		}
 		b := &result.Branches[i]
-		b.Trash = filepath.Join(container, strings.ReplaceAll(b.Branch, "/", "%2F"))
+		b.Trash = filepath.Join(container, trashName(b.Branch, maxName))
 		if err := os.Rename(s.BranchWorkspace(project, b.Branch), b.Trash); err != nil {
 			b.Trash = ""
 			return DeleteResult{}, rollback(storeIOError("move workspace to trash", s.BranchWorkspace(project, b.Branch), err))

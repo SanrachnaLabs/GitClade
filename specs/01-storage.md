@@ -13,9 +13,9 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
 │   ├── repo.git/                       # bare repository (reftable ref format)
 │   ├── ignore                          # store-wide file ignore rules (core.excludesFile, §8)
 │   ├── branches/<project>/_b/<branch>/ # workspaces of non-main branches
-│   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache, §7)
-│   ├── merges/<project>/_b/<branch>.json     # merge-in-progress state (02, `clade merge`)
-│   ├── branch-created/<project>/_b/<branch>.json  # who created a branch and why (§6)
+│   ├── indexes/<project>/_b/<branch>@.index  # per-branch git index (a cache, §7)
+│   ├── merges/<project>/_b/<branch>@.json    # merge-in-progress state (02, `clade merge`)
+│   ├── branch-created/<project>/_b/<branch>@.json  # who created a branch and why (§6)
 │   ├── changes/<id>.snap               # change-feed snapshots; <id> is the cursor (02, `clade changes`); created on first use. Full (gzip) or a delta against another snapshot (§1 "Change-feed snapshots"); capped at 256 MiB by `maintain`
 │   ├── lineage/<project>.json          # lineage cache: a project's parent and whether it follows it (§5, 02 `clade forks`); a cache of history, rebuilt when missing
 │   ├── rollouts/<template>/<unixNano>.json   # one record per `update --all-forks-of` run (02 `clade update`); advisory, pruned by `maintain` after 90 days
@@ -44,7 +44,14 @@ Example store with the pattern file `apps/*/`, `teams/*/apps/*/` and
   branch folder can never match a pattern and look like a new project.
 - Everything internal sits under `.store/` with keys of the form
   `<project>/_b/<branch>`. The `_b` segment can never appear in a project path
-  (§4), so these keys are unambiguous and never collide as files and folders.
+  (§4), so these keys are unambiguous.
+- Clade's own files for a branch put an `@` before the suffix
+  (`<branch>@.index`, `<branch>@.json`). No branch name has an `@`, so the file
+  of branch `a` is never where the folder of a branch `a.index/b` goes. Lock
+  files are `<branch>.lock`: git refuses a part ending in `.lock`.
+- A file name in `.store/trash` is the project, `<project>@<branch>` or the
+  branch with every `/` written as `%2F`. One that would pass 255 bytes is cut
+  and ends in `~` and a hash of the whole name.
 
 `clade.json`:
 
@@ -380,7 +387,7 @@ folder under `rollouts/` is the template's project ID, nested as a project is.
 
 ## 6. Merge state file and branch creation record
 
-`.store/merges/<project>/_b/<branch>.json` exists only while a merge is in
+`.store/merges/<project>/_b/<branch>@.json` exists only while a merge is in
 progress on that branch:
 
 ```json
@@ -409,7 +416,7 @@ This file is GitClade's equivalent of git's `MERGE_HEAD`. It is written with
 write-to-temp, `fsync`, then `rename`. It is only read or written while
 holding the branch lock.
 
-**Branch creation record.** `.store/branch-created/<project>/_b/<branch>.json`
+**Branch creation record.** `.store/branch-created/<project>/_b/<branch>@.json`
 says who created a branch and why, so the name doesn't have to:
 
 ```json
@@ -435,7 +442,7 @@ creator.
 ## 7. Per-branch index
 
 Each branch has a permanent index at
-`.store/indexes/<project>/_b/<branch>.index`. It is **purely a cache**. It
+`.store/indexes/<project>/_b/<branch>@.index`. It is **purely a cache**. It
 lets git skip re-hashing files whose size and modification time haven't
 changed. It never decides what is in a snapshot: git treats every path in its
 index as tracked, so ignore rules no longer apply to it. Every snapshot
@@ -579,7 +586,7 @@ All git access goes through one internal executor (`internal/git`). Rules:
   ```text
   GIT_DIR=<root>/.store/repo.git
   GIT_WORK_TREE=<branch workspace>            # only for workspace operations
-  GIT_INDEX_FILE=<root>/.store/indexes/<project>/_b/<branch>.index
+  GIT_INDEX_FILE=<root>/.store/indexes/<project>/_b/<branch>@.index
   GIT_CONFIG_NOSYSTEM=1
   GIT_CONFIG_GLOBAL=/dev/null
   GIT_ATTR_NOSYSTEM=1

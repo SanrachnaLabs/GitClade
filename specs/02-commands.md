@@ -138,6 +138,10 @@ can look like a problem for a moment (a workspace renamed just before its ref
 transaction), so a finding about a ref, a workspace or a merge state is
 checked a second time against freshly read refs before it is reported.
 
+A file under `.store/merges/` or `.store/branch-created/` that isn't
+`<project>/_b/<branch>@.json` is an `unknown_file` warning: clade doesn't read
+it, and it may hold a merge or a branch record.
+
 This version supports folder patterns only (01 §2), so the marker kinds
 (`blocked_candidate`, `marker_missing`, `inner_marker`, and candidates
 "eligible by marker") can't occur yet; the table keeps them for when marker
@@ -707,7 +711,7 @@ until an operator removes it. The default message is "Delete project".
    work and merges in progress are captured, so nothing is lost.
 4. Move every workspace into
    `.store/trash/<project-with-slashes-as-%2F>-<unixNano>/<branch>` with
-   `rename(2)`.
+   `rename(2)`. Trash names longer than 255 bytes are shortened (01 §1).
 5. In one ref transaction (`update-ref --stdin`): for each branch, create its
    deleted ref and delete its head ref, checked against the old head. If the
    transaction fails, rename the workspaces back and fail.

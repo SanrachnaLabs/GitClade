@@ -184,7 +184,7 @@ func TestStorePathsAndExecutors(t *testing.T) {
 	project := "teams/finance/apps/budget"
 	for name, paths := range map[string][2]string{
 		"workspace": {store.WorkspacePath(project), filepath.Join(root, project)},
-		"index":     {store.IndexPath(project), filepath.Join(root, ".store/indexes/teams/finance/apps/budget/_b/main.index")},
+		"index":     {store.IndexPath(project), filepath.Join(root, ".store/indexes/teams/finance/apps/budget/_b/main@.index")},
 		"creation":  {store.CreationLockPath(), filepath.Join(root, ".store/locks/_create.lock")},
 		"project":   {store.ProjectLockPath(project), filepath.Join(root, ".store/locks/teams/finance/apps/budget/_p.lock")},
 		"branch":    {store.BranchLockPath(project), filepath.Join(root, ".store/locks/teams/finance/apps/budget/_b/main.lock")},

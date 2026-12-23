@@ -89,6 +89,7 @@ A clean store prints `0 errors, 0 warnings, 0 info`. `verify` exits **1** (`STOR
 | `stale_merge_state` | warning | A merge state file for a branch that is gone, or does not match its head. |
 | `corrupt_index` | warning | A branch's index cache is damaged. Rebuilt on next use. |
 | `bad_snapshot` | warning | A change-feed snapshot does not parse. A cursor naming it gets `CURSOR_EXPIRED`. |
+| `unknown_file` | warning | A file under `.store/merges/` or `.store/branch-created/` that clade does not read, so it may hold a merge or a branch record nothing uses. Look at it, then remove it. |
 | `project_excluded` | info | An existing project no longer matches `.cladeprojects`. It keeps working. |
 | `untracked_candidate` | info | An eligible folder exists that is not a project (at most 100 listed). Track it with `clade create <path> --adopt`. |
 | `stale_lineage` | info | A lineage cache disagrees with history. `forks` and `maintain` rewrite it. |

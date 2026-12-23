@@ -219,7 +219,7 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 	defer branchLocks.Release()
 
 	result := UndeleteResult{Project: target, Source: source, Deletion: deletion}
-	container := filepath.Join(s.Root, ".store", "trash", strings.ReplaceAll(source, "/", "%2F")+"-"+deletion.Stamp)
+	container := s.deletionContainer(source, deletion.Stamp)
 	// Plan every branch before touching anything: read the tombstones and
 	// write rebuilt workspaces into scratch, which nobody else can see.
 	scratch, err := os.MkdirTemp(filepath.Join(s.Root, ".store", "tmp"), "undelete-")
@@ -250,7 +250,7 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 			return UndeleteResult{}, err
 		}
 		restored := UndeletedBranch{Branch: b.Branch, Head: head, Workspace: s.BranchWorkspace(target, b.Branch), Uncommitted: tree != headTree}
-		trash := filepath.Join(container, strings.ReplaceAll(b.Branch, "/", "%2F"))
+		trash := filepath.Join(container, trashName(b.Branch, maxName))
 		if info, err := os.Lstat(trash); err == nil && info.IsDir() {
 			plans[i].from = trash
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -343,7 +343,7 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 			{"merges", s.MergeStatePath(target, b.Branch)},
 			{"branch-created", s.BranchCreationPath(target, b.Branch)},
 		} {
-			saved := filepath.Join(container, "."+kept.dir, filepath.FromSlash(b.Branch)+".json")
+			saved := filepath.Join(container, "."+kept.dir, filepath.FromSlash(b.Branch)+stateSuffix)
 			if _, err := os.Lstat(saved); errors.Is(err, os.ErrNotExist) {
 				// Nothing kept (or kept by an older version): clear a leftover.
 				if err := os.Remove(kept.path); err != nil && !errors.Is(err, os.ErrNotExist) {

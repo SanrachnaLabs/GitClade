@@ -415,14 +415,13 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 	if !missing {
 		// The workspace keeps its old file times when moved. Maintain dates a
 		// trash entry by its newest time, so it goes into a folder made now.
-		container := filepath.Join(s.Root, ".store", "trash",
-			strings.ReplaceAll(project, "/", "%2F")+"@"+strings.ReplaceAll(branch, "/", "%2F")+"-"+stamp)
+		container := s.deletionContainer(project+"@"+branch, stamp)
 		// Mkdir is exclusive: never replace an earlier deletion's workspace.
 		if err := os.Mkdir(container, 0755); err != nil {
 			return BranchDeleteResult{}, storeIOError("create trash directory", container, err)
 		}
 		defer os.Remove(container) // Only removes an empty container after a failure.
-		result.Trash = filepath.Join(container, strings.ReplaceAll(branch, "/", "%2F"))
+		result.Trash = filepath.Join(container, trashName(branch, maxName))
 		if err := os.Rename(workspace, result.Trash); err != nil {
 			return BranchDeleteResult{}, storeIOError("move branch workspace to trash", workspace, err)
 		}

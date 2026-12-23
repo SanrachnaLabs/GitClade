@@ -214,7 +214,7 @@ can't be read, nothing is undone or deleted, and the error says to run
   created exclusively and copied (02, `clade export`).
 - **Index cache:** every snapshot starts from the branch head, or from the
   merge in progress, never from what an earlier command left in the index (01
-  §7), so a command that was killed or refused affects no later one. A kill can leave a half-written `<branch>.index.lock`. Git
+  §7), so a command that was killed or refused affects no later one. A kill can leave a half-written `<branch>@.index.lock`. Git
   refuses to write while it exists. Because only the branch-lock holder
   touches the index, `clade` deletes a leftover `.index.lock` **after
   acquiring the branch flock**. A dead process left it, by construction.
