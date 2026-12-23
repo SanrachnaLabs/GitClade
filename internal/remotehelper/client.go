@@ -157,16 +157,55 @@ func decodeFailure(resp *http.Response) error {
 		Hints:     []clierr.Hint{clierr.Say("Check the URL; something between you and the server (a proxy?) may have answered.")}}
 }
 
+// maxAnswer bounds a JSON answer, so that a broken or hostile server can't
+// fill the client's memory. It is room for the list of some 250,000 branches
+// with names of the longest kind. A pack is a stream and has no such limit.
+const maxAnswer = 64 << 20
+
+// errAnswerTooLarge is the cause of the error for an answer over maxAnswer.
+var errAnswerTooLarge = errors.New("the answer is over the limit")
+
 func decodeJSON(resp *http.Response, into any) error {
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
 		return &clierr.Error{Code: clierr.RemoteUnreachable, Message: "the server's answer was cut off", Retryable: true, Cause: err}
+	}
+	if len(data) > maxAnswer {
+		return answerTooLarge(resp, int64(len(data)))
 	}
 	if err := json.Unmarshal(data, into); err != nil {
 		return &clierr.Error{Code: clierr.RemoteUnreachable, Message: "the server's answer is not valid JSON", Cause: err}
 	}
 	return nil
+}
+
+// answerTooLarge says how large the answer is, of which read bytes have been
+// read: the rest is counted and thrown away, up to a point.
+func answerTooLarge(resp *http.Response, read int64) error {
+	const counted = 1 << 30
+	size, over := resp.ContentLength, ""
+	if size < 0 {
+		rest, err := io.Copy(io.Discard, io.LimitReader(resp.Body, counted))
+		size = read + rest
+		if err != nil || rest == counted {
+			over = "over "
+		}
+	}
+	return &clierr.Error{Code: clierr.PayloadTooLarge, Message: fmt.Sprintf("the server's answer is %s%d bytes, larger than the %d bytes clade accepts", over, size, maxAnswer),
+		Data: map[string]any{"limit": maxAnswer, "size": size}, Cause: errAnswerTooLarge}
+}
+
+// withHints adds hints to the error of an answer that is too large, and leaves
+// any other as it is.
+func withHints(err error, hints ...string) error {
+	if errors.Is(err, errAnswerTooLarge) {
+		e := clierr.From(err)
+		for _, hint := range hints {
+			e.Hints = append(e.Hints, clierr.Say(hint))
+		}
+	}
+	return err
 }
 
 // Refs lists a project, or with upstream the one branch it follows.
@@ -181,7 +220,7 @@ func (c *Client) Refs(ctx context.Context, project string, upstream bool) (serve
 	}
 	var refs serveproto.Refs
 	if err := decodeJSON(resp, &refs); err != nil {
-		return serveproto.Refs{}, err
+		return serveproto.Refs{}, withHints(err, "The project's list of branches is too long: delete branches that are no longer needed, on the server.")
 	}
 	return refs, nil
 }

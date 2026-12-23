@@ -558,6 +558,13 @@ roots, so a private CA is exact). There is no option to skip verification. Redir
 to a non-loopback host is `INVALID_ARGUMENT` before a request is made. A
 `SERVER_BUSY` answer is retried up to 4 times, with a growing pause.
 
+The client reads at most 64 MiB of a JSON answer (a list or a push), so that no
+server can fill its memory; a larger one is `PAYLOAD_TOO_LARGE`, with its size.
+A list entry is under 300 bytes, so more than 200,000 branches fit; a push's
+results can be larger when thousands of refs are refused with long details, and
+the error then says that the push may have been applied. A pack is a stream and
+has no such limit.
+
 ---
 
 ## Project commands

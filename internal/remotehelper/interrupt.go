@@ -98,13 +98,14 @@ func (c *Client) pushOnce(ctx context.Context, project string, open body, length
 		return sending, err
 	}, 1)
 	if err == nil {
-		err = decodeJSON(resp, &answer)
+		// The server had the whole request, whatever its answer is like.
+		err = withHints(decodeJSON(resp, &answer), "The push may have been applied: `git fetch` shows the result.", "Push fewer branches at a time.")
 	}
 	close(answered)
 	switch {
 	case <-stopped:
 		return answer, errPushNotSent
-	case err != nil && ctx.Err() != nil && (engine.Interrupted(err) || clierr.From(err).Code == clierr.RemoteUnreachable):
+	case err != nil && ctx.Err() != nil && (engine.Interrupted(err) || errors.Is(err, errAnswerTooLarge) || clierr.From(err).Code == clierr.RemoteUnreachable):
 		// Anything but the server's own error leaves the outcome open.
 		return answer, errPushUnanswered
 	}

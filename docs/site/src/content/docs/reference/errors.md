@@ -138,6 +138,7 @@ A server answers with the same error object as the CLI and an HTTP status. See [
 | `UNAUTHENTICATED` | | No token, or an unknown, malformed, expired or removed one (one answer for all). | "Set `CLADE_TOKEN` to a token issued by the operator (`clade serve token add`)." |
 | `READ_ONLY_TOKEN` | | A push with a read-only token. | "Ask the operator for a token that can write." |
 | `PAYLOAD_TOO_LARGE` | | A push body over `--max-body`. | "Push fewer commits at a time, or ask the operator to raise `--max-body`." |
+| `PAYLOAD_TOO_LARGE` | | A server's list of branches or push results is over the 64 MiB clade accepts. A list of more than 200,000 branches still fits. A pack has no such limit. | "Delete branches that are no longer needed." For a push: "The push may have been applied: `git fetch` shows the result." |
 | `SERVER_BUSY` | **yes** | More requests in flight than `--max-concurrent`. | "Try again in a moment." (the helper retries by itself, 4 times) |
 
 A project the token can not see gets `PROJECT_NOT_FOUND` with the same text as one that does not exist. A fetch of a commit that is not this project's gets `INVALID_ARGUMENT` whether or not it exists.

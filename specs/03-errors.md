@@ -178,6 +178,7 @@ fetch of a commit that isn't this project's is `INVALID_ARGUMENT` whether or not
 | `UNAUTHENTICATED` | | No token, or an unknown, malformed, expired or removed one: one answer for all of them | "Set `CLADE_TOKEN` to a token issued by the operator (`clade serve token add`)." |
 | `READ_ONLY_TOKEN` | | A push with a `write: false` token | "Ask the operator for a token that can write." |
 | `PAYLOAD_TOO_LARGE` | | A push body over `--max-body` | "Push fewer commits at a time, or ask the operator to raise `--max-body`." |
+| `PAYLOAD_TOO_LARGE` | | A list or push answer over the 64 MiB the client accepts; the message has the size | For a list: delete branches that are no longer needed. For a push: it may have been applied, `git fetch` shows the result. |
 | `SERVER_BUSY` | **yes** | More requests in flight than `--max-concurrent` | "Try again in a moment." (the helper retries by itself, 4 times) |
 
 `CROSS_PROJECT_HISTORY` has a second reason through a server: a pushed pack that doesn't
