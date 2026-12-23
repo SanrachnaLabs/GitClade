@@ -162,7 +162,7 @@ All git access goes through one internal executor:
 - Arguments are an array, never a shell string.
 - Machine-readable output (`-z`, `--porcelain`, explicit `--format=`).
 - A hardened environment: `GIT_DIR=<root>/.store/repo.git`, plus `GIT_WORK_TREE` and `GIT_INDEX_FILE` for workspace operations, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_ATTR_NOSYSTEM=1`, `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, `HOME=<root>/.store/tmp`.
-- Always-on config: `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.autocrlf=false`, `core.safecrlf=false`, `core.quotePath=false`, `core.excludesFile=<root>/.store/ignore`, `gc.auto=0`, `maintenance.auto=false`.
+- Always-on config: `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.autocrlf=false`, `core.safecrlf=false`, `core.quotePath=false`, `core.excludesFile=<root>/.store/ignore`, `gc.auto=0`, `maintenance.auto=false`, `pack.windowMemory=100m` (bounds the memory used to pack large files).
 - Filter, diff and merge drivers are configured nowhere, so a `.gitattributes` file can not run code.
 - **One exception: remote operations.** `clade push` is the only CLI command that talks to the network. It uses a second runner that opens only `https` and `ssh`, with no credential helpers and no redirects. See [getting apps out](/guides/getting-apps-out/).
 

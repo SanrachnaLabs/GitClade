@@ -675,7 +675,13 @@ All git access goes through one internal executor (`internal/git`). Rules:
   gc.auto=0
   maintenance.auto=false
   advice.detachedHead=false
+  pack.windowMemory=100m
   ```
+
+  `pack.windowMemory` bounds the memory git takes to pack large files. It
+  still compares each file with the one before, so large files that are alike
+  are still stored as deltas, and packs of small files don't change. It is a
+  `-c` flag because a push packs in the user's clone.
 
 - **One exception: remote operations.** `clade push` (02) is the only command
   that talks to the network, and it uses a second runner, `git.Remote`, that
