@@ -3,7 +3,9 @@ package engine
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -75,34 +77,81 @@ func (s *Store) Cat(ctx context.Context, project, path string, input CatOptions)
 	if input.Offset > entry.Size {
 		return CatResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("cat offset must be at most the file size (%d bytes)", entry.Size)}
 	}
-	data, err := s.Executor().Blob(ctx, entry.SHA)
+	var result CatResult
+	err = s.Executor().StreamBlob(ctx, entry.SHA, func(blob io.Reader) (err error) {
+		result, err = catPage(blob, entry.Size, input)
+		return err
+	})
 	if err != nil {
 		return CatResult{}, err
 	}
-	if int64(len(data)) != entry.Size {
-		return CatResult{}, fmt.Errorf("blob size disagrees with tree entry")
+	return result, nil
+}
+
+var errBlobSize = errors.New("blob size disagrees with tree entry")
+
+// catPage answers cat from a blob of size bytes as it streams by. It keeps the
+// first 8 KiB, which tell text from binary, and the page, however big the blob
+// is, and reads no further than the page.
+func catPage(blob io.Reader, size int64, input CatOptions) (CatResult, error) {
+	// binaryStart decodes whole characters, so it may look past its 8192 bytes.
+	head := make([]byte, min(size, 8192+utf8.UTFMax-1))
+	if err := readBlob(blob, head); err != nil {
+		return CatResult{}, err
 	}
-	binary := binaryStart(data)
-	result := CatResult{Size: entry.Size, BinaryNotice: binary && !input.Binary}
+	read := int64(len(head))
+	binary := binaryStart(head)
+	result := CatResult{Size: size, BinaryNotice: binary && !input.Binary}
+	var page []byte
+	if !result.BinaryNotice {
+		// One byte more than asked, to see whether the page would cut a character.
+		page = make([]byte, min(size-input.Offset, input.MaxBytes+1))
+		have := 0
+		if input.Offset < read {
+			have = copy(page, head[input.Offset:])
+		} else if _, err := io.CopyN(io.Discard, blob, input.Offset-read); err == io.EOF {
+			return CatResult{}, errBlobSize
+		} else if err != nil {
+			return CatResult{}, err
+		}
+		if err := readBlob(blob, page[have:]); err != nil {
+			return CatResult{}, err
+		}
+		read = max(read, input.Offset+int64(len(page)))
+	}
+	if read == size {
+		// Read to its end: the blob must stop where the tree says it does.
+		if n, err := io.ReadFull(blob, make([]byte, 1)); n != 0 {
+			return CatResult{}, errBlobSize
+		} else if err != io.EOF {
+			return CatResult{}, err
+		}
+	}
 	if result.BinaryNotice {
 		return result, nil
 	}
-	if !binary && input.Offset < entry.Size && !utf8.RuneStart(data[input.Offset]) {
+	if !binary && input.Offset < size && !utf8.RuneStart(page[0]) {
 		return CatResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("cat offset %d is inside a UTF-8 character", input.Offset),
 			Hints: []clierr.Hint{clierr.Say("Use the --offset value from the previous truncation note.")}}
 	}
-	end := entry.Size
-	if input.MaxBytes < entry.Size-input.Offset {
-		end = input.Offset + input.MaxBytes
-	}
-	if !binary && end < entry.Size {
-		for end > input.Offset && !utf8.RuneStart(data[end]) {
-			end--
+	n := min(input.MaxBytes, size-input.Offset)
+	if !binary && input.Offset+n < size {
+		for n > 0 && !utf8.RuneStart(page[n]) {
+			n--
 		}
 	}
-	result.Data = data[input.Offset:end]
-	result.End, result.Truncated = end, end < entry.Size
+	result.Data = page[:n]
+	result.End, result.Truncated = input.Offset+n, input.Offset+n < size
 	return result, nil
+}
+
+// readBlob fills p from a blob that the tree says holds at least that much.
+func readBlob(blob io.Reader, p []byte) error {
+	_, err := io.ReadFull(blob, p)
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return errBlobSize
+	}
+	return err
 }
 
 // Decode whole runes beginning within the probe, including a rune crossing
