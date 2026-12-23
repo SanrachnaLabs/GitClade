@@ -2228,7 +2228,10 @@ workspace, agents use normal file tools on the workspace path.
 - `--max-bytes` defaults to 256 KiB, with a maximum of 10 MiB. If the file is
   longer, stderr gets
   `note: truncated at 262144 of 1048576 bytes; continue with --offset 262144`.
-  UTF-8 text is cut back to the last complete character.
+  UTF-8 text is cut back to the last complete character. A page always holds at
+  least one whole character, so it can be up to 3 bytes over `--max-bytes`: an
+  empty page would repeat its offset for ever. An offset inside a character is
+  `INVALID_ARGUMENT`. A byte that isn't valid UTF-8 counts on its own.
 - A binary file (NUL bytes or invalid UTF-8 in the first 8 KiB) isn't printed
   unless `--binary` is given. Instead stdout gets
   `binary file, 48213 bytes; use --binary to print it`.

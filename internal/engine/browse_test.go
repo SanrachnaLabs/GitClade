@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -35,7 +36,9 @@ func plumbingFile(t *testing.T, s *Store, project string, content []byte) {
 }
 
 // catWhole is cat over a file held in memory whole: the plain way, to compare
-// the streaming one with. badOffset is the refusal of an offset.
+// the streaming one with. It finds the characters of a text file by decoding it
+// from its start, a byte that is not UTF-8 counting as one. badOffset is the
+// refusal of an offset.
 func catWhole(data []byte, input CatOptions) (want CatResult, badOffset bool) {
 	size := int64(len(data))
 	binary := binaryStart(data)
@@ -43,13 +46,24 @@ func catWhole(data []byte, input CatOptions) (want CatResult, badOffset bool) {
 	if want.BinaryNotice {
 		return want, false
 	}
-	if !binary && input.Offset < size && !utf8.RuneStart(data[input.Offset]) {
+	boundary := make([]bool, size+1)
+	for pos := 0; pos < len(data); {
+		boundary[pos] = true
+		_, n := utf8.DecodeRune(data[pos:])
+		pos += n
+	}
+	boundary[size] = true
+	if !binary && !boundary[input.Offset] {
 		return CatResult{}, true
 	}
 	end := min(input.Offset+input.MaxBytes, size)
-	if !binary && end < size {
-		for end > input.Offset && !utf8.RuneStart(data[end]) {
+	if !binary {
+		for !boundary[end] {
 			end--
+		}
+		if end == input.Offset && end < size {
+			for end++; !boundary[end]; end++ {
+			}
 		}
 	}
 	want.Data, want.End, want.Truncated = data[input.Offset:end], end, end < size
@@ -176,6 +190,43 @@ func TestCatPageChecksTheSize(t *testing.T) {
 			data := bytes.Repeat([]byte("a"), int(length))
 			if _, err := catPage(bytes.NewReader(data), size, input); err != errBlobSize {
 				t.Errorf("a blob of %d bytes, %d expected: %v", length, size, err)
+			}
+		}
+	}
+}
+
+// A client that follows the offsets of a text file or of any other always gets
+// to the end, one whole character at least per page, and has the file.
+func TestCatPagingAlwaysAdvances(t *testing.T) {
+	t.Parallel()
+	files := catSamples()
+	for pad := 0; pad < 6; pad++ {
+		// 2-, 3- and 4-byte characters at every distance from a page edge.
+		files[fmt.Sprintf("edges-%d", pad)] = []byte(strings.Repeat("a", pad) + "é€𝄞𝄞€é" + "ab" + "𝄞a€a" + "é")
+	}
+	for name, data := range files {
+		for max := int64(1); max <= 5; max++ {
+			var offset int64
+			var all []byte
+			for {
+				page, err := catPage(bytes.NewReader(data), int64(len(data)), CatOptions{Offset: offset, MaxBytes: max, Binary: true})
+				if err != nil {
+					t.Fatalf("%s, --max-bytes %d, --offset %d: %v", name, max, offset, err)
+				}
+				all = append(all, page.Data...)
+				if int64(len(page.Data)) > max+3 || (utf8.Valid(data) && !utf8.Valid(page.Data)) {
+					t.Fatalf("%s, --max-bytes %d, --offset %d: page %q", name, max, offset, page.Data)
+				}
+				if !page.Truncated {
+					break
+				}
+				if page.End <= offset {
+					t.Fatalf("%s, --max-bytes %d: stuck at offset %d", name, max, offset)
+				}
+				offset = page.End
+			}
+			if !bytes.Equal(all, data) {
+				t.Fatalf("%s, --max-bytes %d: the pages make %d bytes of %d", name, max, len(all), len(data))
 			}
 		}
 	}

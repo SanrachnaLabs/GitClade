@@ -306,6 +306,11 @@ func TestCatUTF8CLINote(t *testing.T) {
 	if code != 0 || out != "a" || stderr != "note: truncated at 1 of 8 bytes; continue with --offset 1\n" {
 		t.Fatalf("utf8: %d, %q, %q", code, out, stderr)
 	}
+	// A character longer than the window is printed whole, so paging goes on.
+	code, out, stderr = run("cat", "apps/utf8", "text", "--offset", "1", "--max-bytes", "1")
+	if code != 0 || out != "€" || stderr != "note: truncated at 4 of 8 bytes; continue with --offset 4\n" {
+		t.Fatalf("over the window: %d, %q, %q", code, out, stderr)
+	}
 	code, out, stderr = run("cat", "apps/utf8", "text", "--offset", "1")
 	if code != 0 || out != "€日z" || stderr != "" {
 		t.Fatalf("continuation: %d, %q, %q", code, out, stderr)

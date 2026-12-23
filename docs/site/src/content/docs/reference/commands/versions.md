@@ -221,7 +221,7 @@ clade cat apps/sales-dash src/App.tsx
 clade cat apps/sales-dash assets/logo.png --binary --max-bytes 1048576
 ```
 
-If the file is longer than the window, stderr gets `note: truncated at 262144 of 1048576 bytes; continue with --offset 262144`. UTF-8 text is cut back to the last complete character. A binary file (a NUL or invalid UTF-8 in the first 8 KiB) is not printed without `--binary`. stdout gets `binary file, 48213 bytes; use --binary to print it` instead.
+If the file is longer than the window, stderr gets `note: truncated at 262144 of 1048576 bytes; continue with --offset 262144`. UTF-8 text is cut back to the last complete character. A character longer than `--max-bytes` is printed whole, so a page can be up to 3 bytes over. A binary file (a NUL or invalid UTF-8 in the first 8 KiB) is not printed without `--binary`. stdout gets `binary file, 48213 bytes; use --binary to print it` instead.
 
 Errors: `NOT_A_FILE` (a directory), `PATH_NOT_FOUND`, `INVALID_PATH`, `REVISION_NOT_FOUND`.
 

@@ -102,14 +102,16 @@ func catPage(blob io.Reader, size int64, input CatOptions) (CatResult, error) {
 	read := int64(len(head))
 	binary := binaryStart(head)
 	result := CatResult{Size: size, BinaryNotice: binary && !input.Binary}
+	// The page is read with the three bytes before and after it, to see whether
+	// its ends fall inside a character.
 	var page []byte
+	from := max(input.Offset-(utf8.UTFMax-1), 0)
 	if !result.BinaryNotice {
-		// One byte more than asked, to see whether the page would cut a character.
-		page = make([]byte, min(size-input.Offset, input.MaxBytes+1))
+		page = make([]byte, min(size, input.Offset+input.MaxBytes+utf8.UTFMax-1)-from)
 		have := 0
-		if input.Offset < read {
-			have = copy(page, head[input.Offset:])
-		} else if _, err := io.CopyN(io.Discard, blob, input.Offset-read); err == io.EOF {
+		if from < read {
+			have = copy(page, head[from:])
+		} else if _, err := io.CopyN(io.Discard, blob, from-read); err == io.EOF {
 			return CatResult{}, errBlobSize
 		} else if err != nil {
 			return CatResult{}, err
@@ -117,7 +119,7 @@ func catPage(blob io.Reader, size int64, input CatOptions) (CatResult, error) {
 		if err := readBlob(blob, page[have:]); err != nil {
 			return CatResult{}, err
 		}
-		read = max(read, input.Offset+int64(len(page)))
+		read = max(read, from+int64(len(page)))
 	}
 	if read == size {
 		// Read to its end: the blob must stop where the tree says it does.
@@ -130,19 +132,41 @@ func catPage(blob io.Reader, size int64, input CatOptions) (CatResult, error) {
 	if result.BinaryNotice {
 		return result, nil
 	}
-	if !binary && input.Offset < size && !utf8.RuneStart(page[0]) {
-		return CatResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("cat offset %d is inside a UTF-8 character", input.Offset),
-			Hints: []clierr.Hint{clierr.Say("Use the --offset value from the previous truncation note.")}}
-	}
-	n := min(input.MaxBytes, size-input.Offset)
-	if !binary && input.Offset+n < size {
-		for n > 0 && !utf8.RuneStart(page[n]) {
-			n--
+	at := int(input.Offset - from)
+	if !binary {
+		if _, _, inside := runeAround(page, at); inside {
+			return CatResult{}, &clierr.Error{Code: clierr.InvalidArgument, Message: fmt.Sprintf("cat offset %d is inside a UTF-8 character", input.Offset),
+				Hints: []clierr.Hint{clierr.Say("Use the --offset value from the previous truncation note.")}}
 		}
 	}
-	result.Data = page[:n]
-	result.End, result.Truncated = input.Offset+n, input.Offset+n < size
+	end := at + int(min(input.MaxBytes, size-input.Offset))
+	if !binary {
+		if start, after, inside := runeAround(page, end); inside {
+			end = start
+			// A page holds a whole character at least, even over max-bytes:
+			// an empty one would send the client to the same offset for ever.
+			if start == at {
+				end = after
+			}
+		}
+	}
+	result.Data = page[at:end]
+	result.End = from + int64(end)
+	result.Truncated = result.End < size
 	return result, nil
+}
+
+// runeAround finds the UTF-8 character that pos falls inside, after its first
+// byte. A byte that is not valid UTF-8 belongs to none, so text can be cut on
+// either side of it.
+func runeAround(data []byte, pos int) (start, end int, inside bool) {
+	for start = pos - 1; start >= 0 && start > pos-utf8.UTFMax; start-- {
+		if utf8.RuneStart(data[start]) {
+			_, size := utf8.DecodeRune(data[start:])
+			return start, start + size, start+size > pos
+		}
+	}
+	return 0, 0, false
 }
 
 // readBlob fills p from a blob that the tree says holds at least that much.

@@ -411,9 +411,12 @@ Paths are relative POSIX paths: no leading / or ./, trailing /, dot segments,
 backslashes, .git segments, NUL, newlines or tabs (4096 bytes total, 255/segment).
 
 The byte window defaults to 256 KiB (maximum 10 MiB); truncation notes give
-the next offset. UTF-8 text is cut back to the last complete character. Binary
-detection checks the first 8 KiB for NUL or invalid UTF-8; without --binary,
-print a size notice instead. Directories fail with NOT_A_FILE; use ls for them.`,
+the next offset. UTF-8 text is cut back to the last complete character; a
+character longer than --max-bytes is printed whole, so a page can be up to 3
+bytes over.
+Binary detection checks the first 8 KiB for NUL or invalid UTF-8; without
+--binary, print a size notice instead. Directories fail with NOT_A_FILE; use ls
+for them.`,
 			examples: []string{"clade cat apps/sales-dash src/App.tsx", "clade cat apps/sales-dash assets/logo.png --binary --max-bytes 1048576"},
 		},
 		{
