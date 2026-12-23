@@ -158,7 +158,8 @@ changes; info describes the committed project.`,
 			description: `Soft-delete the project and all its branches, capturing each workspace
 (including uncommitted work and merges in progress) in a tombstone commit, moving the workspace to store trash and preserving
 a deleted ref. The project path is then free to reuse. --confirm must exactly
-match the project ID. An actor is required.
+match the project ID. An actor is required. A branch ref that plain git made
+with a name clade can't read is not deleted, and a note names it (see verify).
 
 Use restore to undo changes while keeping the project. clade deleted lists
 deleted projects and clade undelete brings one back. Workspaces stay in store
@@ -651,7 +652,9 @@ and then a summary. Exit 1 (STORE_UNHEALTHY) if any issue is an error, else 0,
 so a nightly job can alert on the exit code. Warnings and info never fail.
 
 Errors: missing_workspace, nested_projects, stale_ref_lock,
-invalid_pattern_file, fsck. Warnings: orphan_workspace, orphan_project_dir,
+invalid_pattern_file, fsck, bad_ref (a ref made with plain git whose name clade
+can't read, which every other command leaves out, or two branches that differ
+only in capitals; the detail says what to do). Warnings: orphan_workspace, orphan_project_dir,
 stale_merge_state, corrupt_index, bad_snapshot, unknown_file (a file among
 the merge states or branch records that clade doesn't read). Info: project_excluded,
 untracked_candidate (at most 100 listed), stale_lineage (a lineage cache that

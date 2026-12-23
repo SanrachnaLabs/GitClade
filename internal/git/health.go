@@ -27,7 +27,7 @@ func (e *Executor) AllBranches(ctx context.Context) ([]ProjectBranch, error) {
 	return branches, nil
 }
 
-// DeletedCounts counts soft-deleted branches (every deleted ref) and deleted
+// DeletedCounts counts soft-deleted branches (the deleted refs) and deleted
 // projects (deleted refs of main: one per project deletion).
 func (e *Executor) DeletedCounts(ctx context.Context) (branches, projects int, err error) {
 	out, err := e.Run(ctx, []string{"for-each-ref", "--format=%(refname)", "refs/clade/deleted/"}, RunOptions{ReadOnly: true})
@@ -35,13 +35,13 @@ func (e *Executor) DeletedCounts(ctx context.Context) (branches, projects int, e
 		return 0, 0, Failure(err)
 	}
 	for _, ref := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if ref == "" {
+		// A ref clade can't read isn't counted, as no listing shows it.
+		_, branch, _, err := parseDeletedRef(ref)
+		if err != nil {
 			continue
 		}
 		branches++
-		// The first /_b/ ends the project; a branch may have _b parts too.
-		_, rest, _ := strings.Cut(ref, "/_b/")
-		if stamp, found := strings.CutPrefix(rest, "main/"); found && !strings.Contains(stamp, "/") {
+		if branch == "main" {
 			projects++
 		}
 	}

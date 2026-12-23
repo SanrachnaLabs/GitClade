@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -32,8 +33,66 @@ type headRecord struct {
 	updated               time.Time
 }
 
-// headRecords lists refs under prefix, split at the /_b/ segment. The _b
-// segment can't occur in a project ID, so the split is unambiguous.
+const headRefPrefix = "refs/heads/projects/"
+
+// parseHeadRef splits a ref under refs/heads/projects/ at its first /_b/: _b
+// can't occur in a project ID, so that is unambiguous. It fails for a name
+// that only plain git can have given.
+func parseHeadRef(ref string) (project, branch string, err error) {
+	project, branch, found := strings.Cut(strings.TrimPrefix(ref, headRefPrefix), "/_b/")
+	if !found {
+		return "", "", errNoBranchPart
+	}
+	if err := validate.ProjectID(project); err != nil {
+		return "", "", err
+	}
+	return project, branch, validate.BranchName(branch)
+}
+
+var errNoBranchPart = errors.New("it has no /_b/ between a project and a branch")
+
+// BadRef is a ref among clade's own whose name clade can't read.
+type BadRef struct {
+	Ref, SHA, Problem string
+	// Deleted is set for a ref under refs/clade/deleted/.
+	Deleted bool
+}
+
+// BadRefs lists the branch and deleted refs that every listing leaves out.
+func (e *Executor) BadRefs(ctx context.Context) ([]BadRef, error) {
+	out, err := e.Run(ctx, []string{"for-each-ref", "--format=%(refname)%00%(objectname)", headRefPrefix, deletedRefPrefix}, RunOptions{ReadOnly: true})
+	if err != nil {
+		return nil, Failure(err)
+	}
+	var bad []BadRef
+	for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+		ref, sha, found := strings.Cut(line, "\x00")
+		if !found {
+			continue
+		}
+		deleted := strings.HasPrefix(ref, deletedRefPrefix)
+		var problem error
+		if deleted {
+			_, _, _, problem = parseDeletedRef(ref)
+		} else {
+			_, _, problem = parseHeadRef(ref)
+		}
+		if problem == nil {
+			continue
+		}
+		message := problem.Error()
+		var invalid *clierr.Error
+		if errors.As(problem, &invalid) {
+			message = invalid.Message
+		}
+		bad = append(bad, BadRef{Ref: ref, SHA: sha, Problem: message, Deleted: deleted})
+	}
+	return bad, nil
+}
+
+// headRecords lists the branch refs under prefix. A ref that clade can't read
+// is left out, so that one bad name doesn't break every listing; verify
+// reports it (BadRefs).
 func (e *Executor) headRecords(ctx context.Context, prefix string) ([]headRecord, error) {
 	out, err := e.Run(ctx, []string{"for-each-ref", refFormat, prefix}, RunOptions{ReadOnly: true})
 	if err != nil {
@@ -48,15 +107,9 @@ func (e *Executor) headRecords(ctx context.Context, prefix string) ([]headRecord
 		if len(fields) != 3 {
 			return nil, fmt.Errorf("invalid project ref record")
 		}
-		project, branch, found := strings.Cut(strings.TrimPrefix(fields[0], "refs/heads/projects/"), "/_b/")
-		if !found {
+		project, branch, err := parseHeadRef(fields[0])
+		if err != nil {
 			continue
-		}
-		if err := validate.ProjectID(project); err != nil {
-			return nil, fmt.Errorf("invalid stored project ID: %w", err)
-		}
-		if err := validate.BranchName(branch); err != nil {
-			return nil, fmt.Errorf("invalid stored branch name: %w", err)
 		}
 		updated, err := time.Parse(time.RFC3339, fields[2])
 		if err != nil {

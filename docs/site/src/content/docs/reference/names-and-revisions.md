@@ -29,6 +29,8 @@ The path must also be allowed by `.cladeprojects` (`PROJECT_PATH_NOT_ALLOWED`), 
 
 Error: `INVALID_BRANCH_NAME`. Examples that fail: `-x`, `HEAD`, `a..b`, `a@b`, `a b`, `é`.
 
+A ref made with plain git whose name breaks these rules is left out of every listing. [`verify`](/reference/commands/store/) reports it.
+
 ## Paths inside a project
 
 - Relative POSIX paths with `/` separators. No leading `/` or `./`, no trailing `/` (except where a folder is named, for example `--take-upstream src/`).

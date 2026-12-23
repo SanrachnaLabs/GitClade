@@ -3,9 +3,11 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
@@ -64,6 +66,30 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 	branches, err := s.Executor().ProjectBranches(ctx, project)
 	if err != nil {
 		return DeleteResult{}, err
+	}
+	var names []string
+	listed := map[string]bool{}
+	for _, branch := range branches {
+		names, listed[branch.Name] = append(names, branch.Name), true
+	}
+	// Plain git can make two branches whose folders are one on macOS; moving
+	// them to trash one by one would go wrong.
+	if pairs := capitalClashes(names); len(pairs) > 0 {
+		return DeleteResult{}, &clierr.Error{Code: clierr.BranchNameConflict,
+			Message: fmt.Sprintf("branches %s and %s of project %s differ only in capitals", pairs[0][0], pairs[0][1], project),
+			Hints:   []clierr.Hint{clierr.Command("It says how to rename one: ", "verify")}}
+	}
+	// A ref clade can't read is not a branch it can delete. It stays, and the
+	// result says so.
+	all, err := s.Executor().BranchRefNames(ctx, project)
+	if err != nil {
+		return DeleteResult{}, err
+	}
+	var unread []string
+	for _, name := range all {
+		if !listed[name] {
+			unread = append(unread, s.BranchRef(project, name))
+		}
 	}
 	var requests []lock.Request
 	for _, branch := range branches {
@@ -173,11 +199,24 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 		filepath.Join(s.Root, ".store", "indexes", filepath.FromSlash(project), "_b"),
 		filepath.Join(s.Root, ".store", "merges", filepath.FromSlash(project), "_b"),
 		filepath.Join(s.Root, ".store", "branch-created", filepath.FromSlash(project), "_b"),
-		filepath.Join(s.Root, ".store", "branches", filepath.FromSlash(project), "_b"),
 	} {
 		if err := os.RemoveAll(dir); err != nil {
 			result.Notes = append(result.Notes, "project deleted; could not remove "+dir)
 		}
+	}
+	// A folder still under branches/ has no branch that clade can read: a
+	// leftover, or the workspace of a ref renamed with plain git. It may hold
+	// someone's only copy of a file, so it goes to trash.
+	left := filepath.Join(s.Root, ".store", "branches", filepath.FromSlash(project), "_b")
+	removeEmptyTree(left)
+	kept := filepath.Join(container, ".branches")
+	if err := os.Rename(left, kept); err == nil {
+		result.Notes = append(result.Notes, "folders with files but no branch were under the project; moved to trash, where maintain keeps them 7 days: "+kept)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		result.Notes = append(result.Notes, "project deleted; could not move "+left+" to trash, so it was left")
+	}
+	if len(unread) > 0 {
+		result.Notes = append(result.Notes, "not deleted, as clade can't read their names: "+strings.Join(unread, ", ")+"; see clade verify")
 	}
 	return result, nil
 }

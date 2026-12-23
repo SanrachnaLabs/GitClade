@@ -182,6 +182,8 @@ With several branches the first line is `deleted apps/sales-dash (3 branches)`.
 
 `--confirm` must equal the project ID exactly (`CONFIRMATION_REQUIRED`). Workspaces stay in trash for 7 days. After that, `undelete` rebuilds them from the tombstone commits, without ignored files. Use `restore` to undo changes while keeping the project.
 
+A branch ref that plain git made with a name clade can not read is not deleted. A note names it, and [`verify`](/reference/commands/store/) reports it.
+
 
 ## `clade deleted`
 

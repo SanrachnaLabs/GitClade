@@ -42,12 +42,13 @@ const (
 	IssueStaleLineage       = "stale_lineage"
 	IssueInvalidPatternFile = "invalid_pattern_file"
 	IssueUnknownFile        = "unknown_file"
+	IssueBadRef             = "bad_ref"
 	IssueFsck               = "fsck"
 )
 
 var issueSeverity = map[string]string{
 	IssueMissingWorkspace: SeverityError, IssueStaleRefLock: SeverityError, IssueNestedProjects: SeverityError,
-	IssueInvalidPatternFile: SeverityError, IssueFsck: SeverityError,
+	IssueInvalidPatternFile: SeverityError, IssueFsck: SeverityError, IssueBadRef: SeverityError,
 	IssueOrphanWorkspace: SeverityWarning, IssueOrphanProjectDir: SeverityWarning,
 	IssueStaleMergeState: SeverityWarning, IssueCorruptIndex: SeverityWarning, IssueBadSnapshot: SeverityWarning,
 	IssueUnknownFile:     SeverityWarning,
@@ -117,7 +118,7 @@ func (s *Store) Verify(ctx context.Context, full bool) (VerifyResult, error) {
 		}
 	}
 	steps := []func(context.Context, map[string]string, map[string]bool) error{
-		v.nestedProjects, v.workspaces, v.orphanWorkspaces, v.layout, v.mergeStates, v.branchRecords, v.indexes, v.snapshots, v.refLocks, v.lineage,
+		v.badRefs, v.nestedProjects, v.workspaces, v.orphanWorkspaces, v.layout, v.mergeStates, v.branchRecords, v.indexes, v.snapshots, v.refLocks, v.lineage,
 	}
 	for _, step := range steps {
 		if err := step(ctx, live, projects); err != nil {
@@ -164,6 +165,45 @@ func (v *verifier) recheck(ctx context.Context) (map[string]string, error) {
 func splitKey(key string) (project, branch string) {
 	project, branch, _ = strings.Cut(key, "@")
 	return project, branch
+}
+
+// badRefs reports the refs that only plain git can have made: names clade
+// can't read, which every listing leaves out, and branches that differ only in
+// capitals.
+func (v *verifier) badRefs(ctx context.Context, live map[string]string, _ map[string]bool) error {
+	bad, err := v.s.Executor().BadRefs(ctx)
+	if err != nil {
+		return err
+	}
+	git := "git --git-dir " + clierr.Quote(v.s.GitDir) + " update-ref "
+	for _, ref := range bad {
+		remove := git + "-d " + clierr.Quote(ref.Ref)
+		detail := "clade ignores it: " + ref.Problem + ". It points at " + ref.SHA + ". "
+		if ref.Deleted {
+			detail += "Once nothing in it is needed, remove it: " + remove
+		} else {
+			detail += "To keep its commits, first name them as clade does: " + git + "refs/heads/projects/<project>/_b/<branch> " + ref.SHA +
+				", then clade restore <project> -b <branch> --rev HEAD --discard. Then remove it: " + remove
+		}
+		v.add(IssueBadRef, ref.Ref, detail)
+	}
+	names := map[string][]string{}
+	for key := range live {
+		project, branch := splitKey(key)
+		names[project] = append(names[project], branch)
+	}
+	for project, branches := range names {
+		for _, pair := range capitalClashes(branches) {
+			other, branch := pair[0], pair[1]
+			if branch == MainBranch {
+				other, branch = branch, other
+			}
+			ref := v.s.BranchRef(project, branch)
+			v.add(IssueBadRef, ref, "differs only in capitals from "+v.s.BranchRef(project, other)+
+				", and macOS puts both in one folder, so a command on one can change the other's files. Give one of them another name with "+git)
+		}
+	}
+	return nil
 }
 
 func (v *verifier) nestedProjects(_ context.Context, _ map[string]string, projects map[string]bool) error {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -146,7 +147,14 @@ func (s *Store) createBranch(ctx context.Context, opts Options, project, branch 
 				Data:    map[string]any{"head": ref.Head, "workspace": s.BranchWorkspace(project, branch)},
 				Hints:   []clierr.Hint{clierr.Command("Choose another name, or use the existing branch: ", "status", project, "-b", branch)}}
 		}
-		if err := branchNameClash(project, branch, ref.Name); err != nil {
+	}
+	// Every ref counts, also one with a name clade can't read.
+	names, err := s.Executor().BranchRefNames(ctx, project)
+	if err != nil {
+		return BranchResult{}, err
+	}
+	for _, name := range names {
+		if err := branchNameClash(project, branch, name); err != nil {
 			return BranchResult{}, err
 		}
 	}
@@ -274,6 +282,29 @@ func branchNameClash(project, branch, other string) error {
 	return &clierr.Error{Code: clierr.BranchNameConflict,
 		Message: fmt.Sprintf("branch %s can't exist next to branch %s of project %s", branch, other, project),
 		Hints:   []clierr.Hint{clierr.Say(hint)}}
+}
+
+// capitalClashes pairs up branch names of one project that differ only in
+// capitals where they first differ. Only plain git can make such a pair.
+func capitalClashes(names []string) [][2]string {
+	sort.Strings(names)
+	type spelling struct{ prefix, name string }
+	seen := map[string]spelling{}
+	var pairs [][2]string
+	for _, name := range names {
+		parts := strings.Split(name, "/")
+		for i := range parts {
+			prefix := strings.Join(parts[:i+1], "/")
+			first, ok := seen[strings.ToLower(prefix)]
+			if !ok {
+				seen[strings.ToLower(prefix)] = spelling{prefix, name}
+			} else if first.prefix != prefix {
+				pairs = append(pairs, [2]string{first.name, name})
+				break
+			}
+		}
+	}
+	return pairs
 }
 
 // checkDeletedRecords refuses a name that goes on from a deleted branch's

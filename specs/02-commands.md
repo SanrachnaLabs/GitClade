@@ -142,6 +142,13 @@ A file under `.store/merges/` or `.store/branch-created/` that isn't
 `<project>/_b/<branch>@.json` is an `unknown_file` warning: clade doesn't read
 it, and it may hold a merge or a branch record.
 
+Every listing leaves out a ref under `refs/heads/projects/` or
+`refs/clade/deleted/` whose name clade can't read (only plain git can make one),
+so that one bad name breaks nothing else. Each is a `bad_ref` error, whose
+detail gives the reason, the commit it points at and the `git update-ref`
+commands that rename or remove it. Two branches of a project that differ only
+in capitals are a `bad_ref` too.
+
 This version supports folder patterns only (01 §2), so the marker kinds
 (`blocked_candidate`, `marker_missing`, `inner_marker`, and candidates
 "eligible by marker") can't occur yet; the table keeps them for when marker
@@ -719,6 +726,14 @@ until an operator removes it. The default message is "Delete project".
    container as `.merges/` and `.branch-created/` (branch names can't start
    with a dot, so these never clash with a workspace), and remove the index
    caches.
+7. A folder still under `.store/branches/<project>/_b/` with files in it has no
+   branch clade can read. It moves into the container as `.branches/`, and a
+   note gives its path; `undelete` doesn't bring it back.
+
+A branch ref whose name clade can't read is not deleted: it stays, and a note
+names it (`verify` reports it). If two branches differ only in capitals, which
+only plain git can do, `delete` fails with `BRANCH_NAME_CONFLICT` and changes
+nothing.
 
 Afterwards the path is free to reuse. `clade deleted` lists deleted projects
 and `clade undelete` brings one back. `clade maintain` removes trash older
