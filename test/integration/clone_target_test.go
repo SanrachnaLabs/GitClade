@@ -24,7 +24,9 @@ func hookedClade(t *testing.T, hook string) string {
 	t.Helper()
 	dir := t.TempDir()
 	clade := filepath.Join(dir, "clade")
-	if err := os.Symlink(binary, clade); err != nil {
+	// Not a symlink: on Linux a program sees the folder of what the link points
+	// to as its own, so clade would find the real helper.
+	if err := os.Link(binary, clade); err != nil {
 		t.Fatal(err)
 	}
 	real := filepath.Join(filepath.Dir(binary), "git-remote-clade")

@@ -104,10 +104,15 @@ func TestMaintainKeepsBadRefs(t *testing.T) {
 	t.Parallel()
 	s, p := badRefStore(t)
 	tree := strings.TrimSpace(runGit(t, s.Executor(), "rev-parse", p.Head+"^{tree}"))
-	only := strings.TrimSpace(runGit(t, s.Executor(), "commit-tree", "-m", "only here", tree))
+	// Named here, because git can't work out a name on every machine.
+	commitTree := func(message string) string {
+		return strings.TrimSpace(runGit(t, s.Executor(), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+			"commit-tree", "-m", message, tree))
+	}
+	only := commitTree("only here")
 	runGit(t, s.Executor(), "update-ref", "refs/heads/projects/apps/x/_b/only@here", only)
 	// The control: no ref points at this one, so maintain removes it.
-	loose := strings.TrimSpace(runGit(t, s.Executor(), "commit-tree", "-m", "nowhere", tree))
+	loose := commitTree("nowhere")
 	old := time.Now().Add(-30 * 24 * time.Hour)
 	for _, sha := range []string{only, loose} {
 		if err := os.Chtimes(filepath.Join(s.GitDir, "objects", sha[:2], sha[2:]), old, old); err != nil {

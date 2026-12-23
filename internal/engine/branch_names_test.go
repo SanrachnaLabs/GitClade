@@ -360,6 +360,9 @@ func TestLeftoverFolderInOtherCapitals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := os.Stat(filepath.Join(s.Root, ".store", "branches", "apps", "folder", "_b", "Agent")); os.IsNotExist(err) {
+		t.Skip("this file system tells capitals apart, so the folder isn't reused")
+	}
 	b := createBranch(t, s, p.Project, "Agent/y", "")
 	putFile(t, filepath.Join(b.Workspace, "file.txt"), "two\n")
 	commitOn(t, s, p.Project, "Agent/y", "Edit")

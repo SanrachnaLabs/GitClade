@@ -481,6 +481,7 @@ func packObjects(t *testing.T, pack []byte, alternate string) []string {
 		t.Fatalf("pack not indexed")
 	}
 	listing := exec.Command("git", "show-index")
+	listing.Dir = dir // some versions of git crash outside a repository
 	data, err := os.ReadFile(idx[0])
 	if err != nil {
 		t.Fatal(err)

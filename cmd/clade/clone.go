@@ -101,7 +101,8 @@ func showable(raw string) (scheme, host, project string) {
 }
 
 // binaryDir is the folder of the running clade, where git-remote-clade sits.
-// The folder of the link is tried before the folder of what it links to.
+// When clade was started through a link, the folder of the link is tried before
+// the folder of what it links to. On Linux only the second is known.
 func binaryDir() string {
 	exe, err := os.Executable()
 	if err != nil {
