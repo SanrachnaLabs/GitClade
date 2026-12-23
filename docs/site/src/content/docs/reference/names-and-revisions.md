@@ -63,7 +63,7 @@ Errors: `INVALID_REVISION` when the form is wrong (`--output=/tmp/x`, `HEAD^{tre
 
 | Limit | Value | Error |
 |---|---|---|
-| File size | 10 MiB | `FILE_TOO_LARGE` |
+| File size | 100 MiB; [`limits.maxFileSize`](/reference/storage-layout/#settings) changes it | `FILE_TOO_LARGE` |
 | Files per project, new commits per push | no limit | |
 | Symlinks, nested git repositories | not allowed | `SYMLINK_NOT_ALLOWED`, `NESTED_REPOSITORY` |
 | Locks wait | `--lock-timeout`, default 30 s | `LOCKED` |

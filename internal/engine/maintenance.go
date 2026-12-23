@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,11 @@ func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResul
 	}
 	defer locks.Release()
 	ctx = locks.Context(ctx)
+	// Before anything is deleted: with a config that can't be read, nothing is.
+	config, err := s.Config(ctx)
+	if err != nil {
+		return MaintainResult{}, err
+	}
 	result := MaintainResult{Full: full}
 	result.Before, err = s.Executor().ObjectStats(ctx)
 	if err != nil {
@@ -59,7 +65,7 @@ func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResul
 	}
 	// Use one cutoff for the whole run. A directory is eligible only if every
 	// descendant is old too; an old scratch directory may still be in use.
-	result.TrashRemoved, err = s.removeOldEntries(ctx, "trash", started.Add(-7*24*time.Hour), &result.Notes)
+	result.TrashRemoved, err = s.removeOldEntries(ctx, "trash", trashCutoff(started, config.TrashKeepDays), &result.Notes)
 	if err != nil {
 		return MaintainResult{}, err
 	}
@@ -86,6 +92,20 @@ func (s *Store) maintain(ctx context.Context, full, lineage bool) (MaintainResul
 	result.After, err = s.Executor().ObjectStats(ctx)
 	result.Duration = time.Since(started)
 	return result, err
+}
+
+// trashCutoff is the time before which a whole trash entry must have changed
+// last to be removed.
+func trashCutoff(now time.Time, keepDays int64) time.Time {
+	const day = 24 * time.Hour
+	switch {
+	case keepDays == 0:
+		// Everything goes, also what holds a file dated in the future.
+		return now.AddDate(1000, 0, 0)
+	case keepDays > int64(math.MaxInt64/day):
+		return time.Time{}
+	}
+	return now.Add(-time.Duration(keepDays) * day)
 }
 
 // removeOldEntries removes the entries of .store/<name> in which everything is
@@ -130,7 +150,13 @@ func (s *Store) removeOldEntries(ctx context.Context, name string, cutoff time.T
 		if !old {
 			continue
 		}
-		if err := s.removeEntry(ctx, path); err != nil {
+		release, free := claimTrash(path)
+		if !free {
+			continue // A delete or undelete is using it.
+		}
+		err = s.removeEntry(ctx, path)
+		release()
+		if err != nil {
 			if ctx.Err() != nil {
 				return removed, ctx.Err()
 			}

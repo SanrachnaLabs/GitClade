@@ -533,7 +533,7 @@ func TestPushContentRules(t *testing.T) {
 	}
 	c.mustGit("reset", "-q", "--hard", "origin/main")
 
-	big := strings.Repeat("x", 10*1024*1024+1)
+	big := strings.Repeat("x", 100<<20+1)
 	c.commit("big.bin", big, "Big")
 	if r := c.git("push", "origin", "main"); r.code == 0 || !strings.Contains(r.stderr, "FILE_TOO_LARGE") {
 		t.Errorf("big file: %d\n%s", r.code, r.stderr)

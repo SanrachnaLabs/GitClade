@@ -54,6 +54,7 @@ hint: <next step>            # one or more lines
 | `PROJECT_NESTED` | Path is inside, or contains, an existing project | "`<path>` is inside the project `<project>`. Choose a path outside it." |
 | `OUTER_MARKER` | An ancestor folder contains a marker, so the outermost marker wins | "`<ancestor>` contains the marker `<file>`, so `<ancestor>` is the project here. Create that instead: `clade create <ancestor> --adopt`, or remove `<ancestor>/<file>`." |
 | `INVALID_PATTERN_FILE` | `.cladeprojects` is unreadable or invalid | "Fix line `<n>` of `<root>/.cladeprojects`." |
+| `INVALID_CONFIG` | `.store/config` can't be read, has an unknown key or an invalid value | "Fix or remove `.store/config` in the store. Its keys are `limits.maxFileSize` and `trash.keepDays`." |
 
 ### Not found and conflicts
 
@@ -126,7 +127,7 @@ one the update in progress brings.
 |---|---|---|
 | `NESTED_REPOSITORY` | A folder in the workspace contains a `.git` | "Delete `<path>/.git`. Projects can't contain git repositories." |
 | `SYMLINK_NOT_ALLOWED` | A symlink in the workspace | "Replace symlinks with regular files, or add them to `.gitignore`." |
-| `FILE_TOO_LARGE` | A file over `MaxFileBytes` (default 10 MiB) | "Add large or generated files to `.gitignore`." |
+| `FILE_TOO_LARGE` | A file over `limits.maxFileSize` (default 100 MiB); the message states the limit | "Add large or generated files to `.gitignore`, or raise `limits.maxFileSize` in the store's `.store/config`." |
 
 For content errors, the detail lines list the offending paths.
 

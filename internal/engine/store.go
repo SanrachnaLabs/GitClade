@@ -34,6 +34,7 @@ type Store struct {
 	PatternFile string
 	// The staging-limit hook is set before use in engine tests.
 	stagingLimits *stageLimits
+	configCache   configCache
 	// Set before use in tests; nil uses Git's default loose-object threshold.
 	autoMaintainThreshold *int
 	// Set before use in tests; nil uses autoPackLimit.

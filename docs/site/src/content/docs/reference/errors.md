@@ -55,6 +55,7 @@ In the tables, **Retry** means exit code 3 (the same command may succeed later).
 | `PROJECT_NESTED` | The path is inside, or contains, an existing project. | "`<path>` is inside the project `<project>`. Choose a path outside it." |
 | `OUTER_MARKER` | An ancestor folder contains a marker file. Marker patterns are not supported in this version, so this code does not occur yet. | |
 | `INVALID_PATTERN_FILE` | `.cladeprojects` is unreadable or invalid. | "Fix line `<n>` of `<root>/.cladeprojects`." |
+| `INVALID_CONFIG` | [`.store/config`](/reference/storage-layout/#settings) can't be read, has an unknown key or an invalid value. | "Fix or remove `.store/config` in the store. Its keys are `limits.maxFileSize` and `trash.keepDays`." |
 
 ## Not found and conflicts
 
@@ -107,7 +108,7 @@ The detail lines list the offending paths.
 |---|---|---|
 | `NESTED_REPOSITORY` | A folder in the workspace contains a `.git`. | "Delete `<path>/.git`. Projects can't contain git repositories." |
 | `SYMLINK_NOT_ALLOWED` | A symlink in the workspace. | "Replace symlinks with regular files, or add them to `.gitignore`." |
-| `FILE_TOO_LARGE` | A file over 10 MiB. | "Add large or generated files to `.gitignore`." |
+| `FILE_TOO_LARGE` | A file over `limits.maxFileSize` (100 MiB unless [`.store/config`](/reference/storage-layout/#settings) says otherwise). | "Add large or generated files to `.gitignore`, or raise `limits.maxFileSize` in the store's `.store/config`." |
 
 ## Git-native view: `clade clone` and the `clade::` remote
 

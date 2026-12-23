@@ -216,7 +216,7 @@ projects completed all 40 commits at about **20 commits per second**.
 ## Project status
 
 GitClade is in early development. Commands may change before 1.0.
-Projects currently support up to 10 MiB per file.
+A file may be up to 100 MiB; `limits.maxFileSize` in `.store/config` changes this.
 Symlinks and nested Git repositories are unsupported. Anyone with direct
 read access to the store can read every app in it.
 

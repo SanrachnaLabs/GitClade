@@ -14,6 +14,7 @@ An example store with the pattern file `apps/*/` and `teams/*/apps/*/`:
 │   ├── clade.json                      # store format version; created by `clade init`, never rewritten
 │   ├── repo.git/                       # bare repository (reftable ref format)
 │   ├── ignore                          # store-wide file ignore rules (core.excludesFile)
+│   ├── config                          # optional settings; you create it
 │   ├── branches/<project>/_b/<branch>/ # workspaces of non-main branches
 │   ├── indexes/<project>/_b/<branch>.index   # per-branch git index (a cache)
 │   ├── merges/<project>/_b/<branch>.json     # merge or update in progress
@@ -46,6 +47,7 @@ An example store with the pattern file `apps/*/` and `teams/*/apps/*/`:
 | `.store/clade.json` | `{ "format": 1, "createdAt": "…" }`. Every command refuses a store with an unknown format (`UNSUPPORTED_FORMAT`). |
 | `.store/repo.git/` | The one shared bare repository. All project histories live here. |
 | `.store/ignore` | Store-wide ignore rules. They win over a project's `.gitignore`. |
+| `.store/config` | Optional [settings](#settings): the largest file and the days in trash. |
 | `.store/indexes/` | Per-branch git index. Purely a cache. Rebuilt with `read-tree` when missing or corrupt. |
 | `.store/merges/` | Exists only while a merge or update is in progress on that branch. Equivalent of git's `MERGE_HEAD`. |
 | `.store/branch-created/` | Who created a branch and why (`createdAt`, `actor`, `session`, `from`, `fromCommit`, `meta`). `main` has none. |
@@ -55,13 +57,33 @@ An example store with the pattern file `apps/*/` and `teams/*/apps/*/`:
 | `.store/serve/tokens.json` | Tokens for `clade serve`. Only the SHA-256 of each is stored. Edited with `serve token`. |
 | `.store/locks/` | Lock files. Created on demand and never deleted. |
 | `.store/tmp/` | Scratch. Entries older than 24 hours are removed by `maintain`. A push through `serve` uses `quarantine-*` folders here. |
-| `.store/trash/` | Soft-deleted workspaces, kept 7 days. |
+| `.store/trash/` | Soft-deleted workspaces, kept 7 days unless [settings](#settings) say otherwise. |
 
 ## Files that are never versioned
 
-`.store/ignore` and `.store/serve/tokens.json` are operator files. Store rules win over project files. `.clade-pending` (left by an interrupted `create` or `fork`) is ignored by a built-in rule that no `.gitignore` can re-include.
+`.store/ignore`, `.store/config` and `.store/serve/tokens.json` are operator files. Store rules win over project files. `.clade-pending` (left by an interrupted `create` or `fork`) is ignored by a built-in rule that no `.gitignore` can re-include.
 
 The only versioned file in a project that clade gives a meaning to is `.clade-own` (owned paths for `update`).
+
+## Settings
+
+`.store/config` is a file in git's config format. `clade init` doesn't create it; without it the defaults apply.
+
+```ini
+[limits]
+	maxFileSize = 100m   # the largest file the store accepts
+[trash]
+	keepDays = 7         # days a deleted workspace stays in trash
+```
+
+| Key | Value | Default |
+|---|---|---|
+| `limits.maxFileSize` | Bytes, above 0. `k`, `m` and `g` multiply by 1024. | 100 MiB |
+| `trash.keepDays` | Days, 0 or more. `0` means the next `clade maintain` removes it. | 7 |
+
+An edit takes effect at once, also for a running `clade serve`. An unknown key, an invalid value or a file that can't be read is [`INVALID_CONFIG`](/reference/errors/): commands that need the settings stop, and `clade maintain` removes nothing.
+
+Lowering `maxFileSize` below a file that is already committed stops further commits and deletes of that app, until the file is removed from the workspace or the limit is raised again.
 
 ## Refs
 

@@ -100,7 +100,19 @@ the store-wide rules.
 
 Patterns use gitignore folder syntax and must end in /, including exclusions
 such as !apps/archive/. Marker file patterns are not supported in this version.
-With no --pattern, the default is apps/*/. Initialization does not need an actor.`,
+With no --pattern, the default is apps/*/. Initialization does not need an actor.
+
+Two settings may be changed in .store/config, a file in git's config format
+that init doesn't create:
+
+  [limits]
+          maxFileSize = 100m   # the largest file the store accepts; k, m or g
+  [trash]
+          keepDays = 7         # days a deleted workspace stays; 0 removes it
+                               # at the next clade maintain
+
+Those are the defaults. Another key, or a value that can't be read, is an
+INVALID_CONFIG error.`,
 			examples: []string{
 				"clade --root /srv/clade init",
 				"clade --root /srv/clade init --pattern 'apps/*/' --pattern 'teams/*/apps/*/'",
@@ -162,8 +174,9 @@ match the project ID. An actor is required.
 
 Use restore to undo changes while keeping the project. clade deleted lists
 deleted projects and clade undelete brings one back. Workspaces stay in store
-trash for 7 days (clade maintain removes older ones); after that, undelete
-rebuilds them from the tombstone commits, without ignored files.`,
+trash for 7 days, or trash.keepDays of .store/config, until clade maintain
+removes older ones; after that, undelete rebuilds them from the tombstone
+commits, without ignored files.`,
 			examples: []string{"clade delete apps/sales-dash --confirm apps/sales-dash", "clade delete apps/old-app --confirm apps/old-app -m 'Retire old app'"},
 		},
 		{
@@ -183,8 +196,9 @@ clade branch delete are not listed. Reads refs only and takes no lock.`,
 had, every workspace with the uncommitted changes it had at the time, and any
 merge in progress. Workspaces come back from store trash, ignored files
 included; if the trash copy is gone (clade maintain removes trash after 7
-days), the workspace is rebuilt from its tombstone commit instead, without
-ignored files. No commit is written; the reflog records the undelete.
+days, or trash.keepDays of .store/config), the workspace is rebuilt from its
+tombstone commit instead, without ignored files. No commit is written; the
+reflog records the undelete.
 
 If the path was deleted more than once, --at picks the deletion: a DELETED AT
 time from clade deleted, or the unixNano suffix of its deleted refs. If the
@@ -615,8 +629,11 @@ older than two weeks. The default uses incremental geometric repacking; --full
 recompresses all objects with a 250-object window and depth 50. Recent discarded
 workspace trees remain recoverable. Deleted project history stays reachable.
 
-Remove trash entries older than seven days and temporary entries older than
-24 hours, preserving the Git version cache and entries with newer contents.
+Remove trash entries older than 7 days (trash.keepDays in .store/config; 0
+removes all of them) and temporary entries older than 24 hours, preserving the
+Git version cache and entries with newer contents. Trash that a delete or
+undelete is using stays. With a .store/config that can't be read, maintain
+removes nothing and fails with INVALID_CONFIG.
 Read-only folders in an expired entry are made writable so it can be removed.
 What still can't be inspected or removed stays, a note says why, and the rest
 of the cleanup carries on.

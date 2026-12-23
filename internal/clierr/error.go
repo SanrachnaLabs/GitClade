@@ -97,6 +97,10 @@ const (
 	IgnoredFilePushed     Code = "IGNORED_FILE_PUSHED"
 	OwnedPathChanged      Code = "OWNED_PATH_CHANGED"
 
+	// InvalidConfig is a .store/config that can't be read, or says something
+	// clade doesn't know.
+	InvalidConfig Code = "INVALID_CONFIG"
+
 	// The network view (spec 31): what clade serve answers a client it won't
 	// serve. ServerBusy is the only one worth retrying unchanged.
 	Unauthenticated Code = "UNAUTHENTICATED"

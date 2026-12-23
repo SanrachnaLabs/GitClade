@@ -422,6 +422,7 @@ func (s *Store) DeleteBranch(ctx context.Context, opts Options, project, branch 
 			return BranchDeleteResult{}, storeIOError("create trash directory", container, err)
 		}
 		defer os.Remove(container) // Only removes an empty container after a failure.
+		defer holdTrash(container)()
 		result.Trash = filepath.Join(container, strings.ReplaceAll(branch, "/", "%2F"))
 		if err := os.Rename(workspace, result.Trash); err != nil {
 			return BranchDeleteResult{}, storeIOError("move branch workspace to trash", workspace, err)

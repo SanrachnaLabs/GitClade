@@ -31,6 +31,8 @@ type pushCheck struct {
 	// upstream branch while the project follows it, else "".
 	Heads        map[string]string
 	UpstreamHead string
+	// maxFileBytes is the store's limit, for the message of a refusal.
+	maxFileBytes int64
 }
 
 type violation struct {
@@ -43,6 +45,11 @@ type violation struct {
 // are, or the error of the first rule that was broken (the rules in the order
 // of pushPriority), listing every commit and path that breaks it.
 func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck) (int, error) {
+	limits, err := s.fileLimits(ctx)
+	if err != nil {
+		return 0, err
+	}
+	c.maxFileBytes = limits.bytes
 	commits, err := clone.NewCommits(ctx, c.Tip, c.Exclude)
 	if err != nil {
 		return 0, err
@@ -72,7 +79,7 @@ func (s *Store) checkPush(ctx context.Context, clone *git.Executor, c pushCheck)
 			found = append(found, violation{clierr.InvalidArgument, commit.SHA, "message " + problem})
 		}
 	}
-	files, err := s.checkPushedFiles(ctx, clone, commits)
+	files, err := s.checkPushedFiles(ctx, clone, commits, limits)
 	if err != nil {
 		return 0, err
 	}
@@ -171,7 +178,7 @@ func (s *Store) crossProjectHistory(ctx context.Context, c pushCheck, commits []
 // checkPushedFiles applies the path, ignore, symlink, gitlink and size rules
 // to every path a pushed commit adds or changes (for a merge, against each
 // parent).
-func (s *Store) checkPushedFiles(ctx context.Context, clone *git.Executor, commits []git.PushedCommit) ([]violation, error) {
+func (s *Store) checkPushedFiles(ctx context.Context, clone *git.Executor, commits []git.PushedCommit, limits stageLimits) ([]violation, error) {
 	var first, others []git.DiffPair
 	for _, commit := range commits {
 		if len(commit.Parents) == 0 {
@@ -191,11 +198,6 @@ func (s *Store) checkPushedFiles(ctx context.Context, clone *git.Executor, commi
 	if err != nil {
 		return nil, err
 	}
-	limits := stageLimits{bytes: MaxFileBytes}
-	if s.stagingLimits != nil {
-		limits = *s.stagingLimits
-	}
-
 	var found []violation
 	type entry struct {
 		commit string
@@ -512,7 +514,7 @@ func pushViolations(c pushCheck, found []violation) error {
 		case clierr.NestedRepository:
 			e.Message = fmt.Sprintf("%d pushed %s contain%s nested git repositories", count, noun, plural(count, "s", ""))
 		case clierr.FileTooLarge:
-			e.Message = fmt.Sprintf("%d pushed %s contain%s files over %d bytes", count, noun, plural(count, "s", ""), MaxFileBytes)
+			e.Message = fmt.Sprintf("%d pushed %s contain%s files over the %s limit", count, noun, plural(count, "s", ""), readableBytes(c.maxFileBytes))
 		case clierr.InvalidPath:
 			e.Message = fmt.Sprintf("%d pushed %s contain%s file names clade can't version", count, noun, plural(count, "s", ""))
 		}
@@ -554,7 +556,7 @@ func historyFixHints(code clierr.Code, base string, paths []string) []clierr.Hin
 	case clierr.IgnoredFilePushed:
 		hints = append(hints, clierr.Say("The store never versions these files (see .store/ignore). Keep them out of git too: add them to .gitignore."))
 	case clierr.FileTooLarge:
-		hints = append(hints, clierr.Say("Files over 10 MiB aren't versioned. Add large or generated files to .gitignore."))
+		hints = append(hints, clierr.Say(tooLargeHint))
 	case clierr.SymlinkNotAllowed:
 		hints = append(hints, clierr.Say("Replace symlinks with regular files."))
 	case clierr.NestedRepository:

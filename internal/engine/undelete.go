@@ -220,6 +220,8 @@ func (s *Store) Undelete(ctx context.Context, opts Options, source string, input
 
 	result := UndeleteResult{Project: target, Source: source, Deletion: deletion}
 	container := filepath.Join(s.Root, ".store", "trash", strings.ReplaceAll(source, "/", "%2F")+"-"+deletion.Stamp)
+	// Waits if maintain is removing it: then what is gone is rebuilt below.
+	defer holdTrash(container)()
 	// Plan every branch before touching anything: read the tombstones and
 	// write rebuilt workspaces into scratch, which nobody else can see.
 	scratch, err := os.MkdirTemp(filepath.Join(s.Root, ".store", "tmp"), "undelete-")

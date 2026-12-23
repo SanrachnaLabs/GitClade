@@ -118,6 +118,7 @@ func (s *Store) Delete(ctx context.Context, opts Options, project string, input 
 		return DeleteResult{}, storeIOError("create trash directory", container, err)
 	}
 	defer os.Remove(container) // Only removes an empty container after rollback.
+	defer holdTrash(container)()
 	var moved []int
 	rollback := func(failure error) error {
 		for i := len(moved) - 1; i >= 0; i-- {

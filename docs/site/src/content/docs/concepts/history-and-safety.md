@@ -41,7 +41,7 @@ See [agents and concurrency](/concepts/agents-and-concurrency/) for locks, and t
 2. The workspace folder moves to `.store/trash/`.
 3. The head is kept under a deleted ref, `refs/clade/deleted/…`, so its objects are never pruned.
 
-`clade deleted` lists deleted projects and `clade undelete` brings one back, with every branch and its uncommitted work. The workspace folders stay in trash for **7 days** (`clade maintain` removes older ones). After that, `undelete` rebuilds workspaces from the tombstone commits, but without ignored files such as `.env`.
+`clade deleted` lists deleted projects and `clade undelete` brings one back, with every branch and its uncommitted work. The workspace folders stay in trash for **7 days** ([`trash.keepDays`](/reference/storage-layout/#settings) changes this) (`clade maintain` removes older ones). After that, `undelete` rebuilds workspaces from the tombstone commits, but without ignored files such as `.env`.
 
 Branches deleted on their own with `branch delete` are not listed by `deleted`. Their refs stay under `refs/clade/deleted/`.
 
