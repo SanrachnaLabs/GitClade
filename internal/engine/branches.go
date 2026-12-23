@@ -33,7 +33,8 @@ type BranchInfo struct {
 }
 
 // Branches lists a project's branches, main first. It takes no lock: every
-// value comes from refs and the merge state file.
+// value comes from refs and the merge state file. However many branches there
+// are, it runs two git processes.
 func (s *Store) Branches(ctx context.Context, project string) ([]BranchInfo, error) {
 	if err := validate.ProjectID(project); err != nil {
 		return nil, err
@@ -42,17 +43,19 @@ func (s *Store) Branches(ctx context.Context, project string) ([]BranchInfo, err
 	if err != nil {
 		return nil, err
 	}
-	main := refs[0].Head
+	var counts map[string][2]int
+	if len(refs) > 1 {
+		// One pattern that covers every branch of the project.
+		if counts, err = s.Executor().AheadBehind(ctx, refs[0].Head, []string{s.BranchRef(project, "")}); err != nil {
+			return nil, err
+		}
+	}
 	var result []BranchInfo
 	for _, ref := range refs {
 		info := BranchInfo{Name: ref.Name, Head: ref.Head, Updated: ref.Updated, Workspace: s.BranchWorkspace(project, ref.Name)}
 		if ref.Name != MainBranch {
-			if info.Ahead, err = s.Executor().CountCommits(ctx, ref.Head, main, aheadBehindCap); err != nil {
-				return nil, err
-			}
-			if info.Behind, err = s.Executor().CountCommits(ctx, main, ref.Head, aheadBehindCap); err != nil {
-				return nil, err
-			}
+			count := counts[s.BranchRef(project, ref.Name)]
+			info.Ahead, info.Behind = min(count[0], aheadBehindCap+1), min(count[1], aheadBehindCap+1)
 		}
 		// Unlocked reads: a corrupt or racing file only hides the value.
 		if state, err := s.readMergeState(project, ref.Name); err == nil && state != nil {

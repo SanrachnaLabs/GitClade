@@ -395,10 +395,6 @@ func (s *Store) InfoBranch(ctx context.Context, project, branch string) (Project
 	if err != nil {
 		return ProjectInfo{}, err
 	}
-	origin, err := s.Executor().OriginCommit(ctx, head)
-	if err != nil {
-		return ProjectInfo{}, err
-	}
 	info := ProjectInfo{Project: project, Branch: branch, Workspace: s.BranchWorkspace(project, branch), Head: head, Updated: commit.Time}
 	info.Branches, err = s.Branches(ctx, project)
 	if err != nil {
@@ -417,18 +413,24 @@ func (s *Store) InfoBranch(ctx context.Context, project, branch string) (Project
 			info.Head, info.Updated = b.Head, b.Updated
 		}
 	}
-	if origin.Op == "fork" {
-		parts := strings.Split(origin.ForkedFrom, "@")
-		if len(parts) == 3 && len(parts[2]) >= 12 {
-			info.ForkedFrom = parts[0] + "@" + parts[2][:12]
-			info.Origin = origin.ForkedFrom
-		}
-	}
 	lineage, err := s.Lineage(ctx, project)
 	if err != nil {
 		return ProjectInfo{}, err
 	}
 	info.Parent, info.Emancipated, info.Forks = lineage.Parent, lineage.Emancipated, lineage.Forks
+	// Only a fork has a "forked from". The lineage is cached, so this keeps
+	// info from reading the history of every other project.
+	if lineage.Parent != nil {
+		origin, err := s.Executor().OriginCommit(ctx, head)
+		if err != nil {
+			return ProjectInfo{}, err
+		}
+		parts := strings.Split(origin.ForkedFrom, "@")
+		if origin.Op == "fork" && len(parts) == 3 && len(parts[2]) >= 12 {
+			info.ForkedFrom = parts[0] + "@" + parts[2][:12]
+			info.Origin = origin.ForkedFrom
+		}
+	}
 	matcher, _, parseErr, err := s.ownFileAt(ctx, info.Head)
 	if err != nil {
 		return ProjectInfo{}, err
