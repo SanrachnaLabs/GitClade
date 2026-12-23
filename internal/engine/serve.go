@@ -26,9 +26,10 @@ func (s *Store) storeConfig() git.Config { return git.Config{Root: s.Root, GitDi
 func (s *Store) quarantineParent() string { return filepath.Join(s.Root, ".store", "tmp") }
 
 // maxServeHaves is how many haves of a fetch are looked at; the rest are
-// ignored, which only costs a larger pack. Wants and pushed refs have no count
-// limit: the server bounds the size of the request instead.
-const maxServeHaves = 256
+// ignored, which only costs a larger pack. Against 10,000 branches that many add
+// under half a second to a fetch, and 100,000 would add six. Wants and pushed
+// refs have no count limit: the server bounds the size of the request instead.
+const maxServeHaves = 10_000
 
 // ServeUpstream is the branch a project follows, as a client sees it.
 type ServeUpstream struct {

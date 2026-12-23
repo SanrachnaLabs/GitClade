@@ -37,7 +37,9 @@ type Env struct {
 
 type helper struct {
 	Env
-	ctx     context.Context
+	ctx context.Context
+	// name is the remote's name as git gave it: its URL when it has none.
+	name    string
 	store   *engine.Store
 	opts    engine.Options
 	project string // the project the URL names
@@ -64,7 +66,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Err, "usage: %s <remote> <clade::project>\n", Name)
 		return 2
 	}
-	h := &helper{Env: env, ctx: ctx, listed: map[string]string{}}
+	h := &helper{Env: env, ctx: ctx, name: args[0], listed: map[string]string{}}
 	err := h.serve(args[1])
 	if err != nil {
 		clierr.Print(env.Err, err)

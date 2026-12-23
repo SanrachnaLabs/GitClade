@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/SanrachnaLabs/GitClade/internal/clierr"
@@ -36,8 +35,10 @@ type remoteSession struct {
 	project string
 }
 
-// maxHaves is how many commits of the clone are offered as haves.
-const maxHaves = 256
+// maxHaves is how many commits of the clone are offered as haves; the server
+// reads as many. More only makes a larger pack. Against 10,000 branches they add
+// under half a second to a fetch, and 100,000 would add six. A variable for tests.
+var maxHaves = 10_000
 
 func (h *helper) openRemote() error {
 	if h.remote.client != nil {
@@ -119,15 +120,18 @@ func (h *helper) remoteFetch(reader *bufio.Reader, first string) error {
 		return &clierr.Error{Code: clierr.InvalidArgument, Message: "fetch needs a git repository to put the objects in"}
 	}
 	seen := map[string]bool{}
-	var wants []string
+	var wants, branches []string
 	for _, line := range lines {
-		sha, _, _ := strings.Cut(line, " ")
+		sha, ref, _ := strings.Cut(line, " ")
+		if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			branches = append(branches, name)
+		}
 		if sha != "" && !seen[sha] {
 			seen[sha] = true
 			wants = append(wants, sha)
 		}
 	}
-	haves, err := h.haves(wants)
+	haves, err := h.haves(wants, branches)
 	if err != nil {
 		return err
 	}
@@ -150,9 +154,12 @@ func (h *helper) remoteFetch(reader *bufio.Reader, first string) error {
 
 // haves are the commits the clone already has that the server may build the
 // pack against: the heads of its branches and remote-tracking branches. The
-// server uses only those it can see in the project.
-func (h *helper) haves(wants []string) ([]string, error) {
-	out, err := h.cloneExecutor().Run(h.ctx, []string{"for-each-ref", "--format=%(objectname) %(objecttype)", "refs/heads", "refs/remotes"}, git.RunOptions{ReadOnly: true})
+// server uses only those it can see in the project. As no more than maxHaves are
+// sent, the likeliest to help come first: what the wanted branches were at this
+// remote's last fetch, then its other tracking branches, then the rest; each
+// group newest first.
+func (h *helper) haves(wants, branches []string) ([]string, error) {
+	out, err := h.cloneExecutor().Run(h.ctx, []string{"for-each-ref", "--sort=-committerdate", "--format=%(objectname) %(objecttype) %(refname)", "refs/heads", "refs/remotes"}, git.RunOptions{ReadOnly: true})
 	if err != nil {
 		return nil, git.Failure(err)
 	}
@@ -160,19 +167,34 @@ func (h *helper) haves(wants []string) ([]string, error) {
 	for _, sha := range wants {
 		isWant[sha] = true
 	}
-	seen := map[string]bool{}
-	var haves []string
+	wanted := map[string]bool{}
+	for _, name := range branches {
+		wanted[name] = true
+	}
+	tracking := "refs/remotes/" + h.name + "/"
+	var before, sameRemote, others []string
 	for _, line := range strings.Split(string(out), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) != 2 || fields[1] != "commit" || seen[fields[0]] || isWant[fields[0]] {
+		if len(fields) != 3 || fields[1] != "commit" || isWant[fields[0]] {
 			continue
 		}
-		seen[fields[0]] = true
-		haves = append(haves, fields[0])
+		name, ok := strings.CutPrefix(fields[2], tracking)
+		switch {
+		case ok && wanted[name]:
+			before = append(before, fields[0])
+		case ok:
+			sameRemote = append(sameRemote, fields[0])
+		default:
+			others = append(others, fields[0])
+		}
 	}
-	sort.Strings(haves)
-	if len(haves) > maxHaves {
-		haves = haves[:maxHaves]
+	seen := map[string]bool{}
+	var haves []string
+	for _, sha := range append(append(before, sameRemote...), others...) {
+		if !seen[sha] && len(haves) < maxHaves {
+			seen[sha] = true
+			haves = append(haves, sha)
+		}
 	}
 	return haves, nil
 }

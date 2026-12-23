@@ -1027,7 +1027,12 @@ for loopback) makes the helper a client of `clade serve` instead of a reader of 
 store: `list` is `GET refs` (the upstream remote asks with `?upstream=1`, through
 the clone's own project), `fetch` is `POST fetch` with the commits the clone already
 has as haves, and its pack is completed and kept in the clone (`index-pack
---fix-thin`), and `push` sends a non-thin pack and the ref updates. The checks and
+--fix-thin`), and `push` sends a non-thin pack and the ref updates. The haves are
+the heads of the clone's branches and remote-tracking branches, at most 10,000
+(the server reads no more): first what the wanted branches were at this remote's
+last fetch, then its other tracking branches, then the rest, each newest first.
+Against 10,000 branches that many add under half a second to a fetch; 100,000
+would add six. The checks and
 errors are those of the server (`clade serve`, "Push"), shown as for a local clone.
 `UPSTREAM_READ_ONLY` and `READ_ONLY_TOKEN` are also refused by the helper before
 anything is sent. The token comes from `CLADE_TOKEN`, the actor of a push from the token.
