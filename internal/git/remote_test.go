@@ -290,3 +290,69 @@ func TestRemoteCallerCancellationIsNotUnreachable(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Of the caller's network settings, those that reach a remote are passed on,
+// and none that weakens the check of its certificate.
+func TestRemoteCommandPassesProxyAndCertificateSettings(t *testing.T) {
+	names := []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+		"GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR"}
+	network := map[string]string{"GIT_SSL_NO_VERIFY": "1", "GIT_SSL_CERT": "/c", "CLADE_CA_FILE": "/ca", "GIT_EXEC_PATH": "/evil", "ALL_PROXY": "p"}
+	for _, name := range names {
+		network[name] = "value-of-" + name
+	}
+	env := NewRemote(remoteConfig(t), RemoteAuth{Network: network}, nil).command(context.Background(), []string{"push"}).Env
+	got := map[string]string{}
+	for _, kv := range env {
+		name, value, _ := strings.Cut(kv, "=")
+		got[name] = value
+	}
+	for _, name := range names {
+		if got[name] != "value-of-"+name {
+			t.Errorf("%s = %q", name, got[name])
+		}
+	}
+	for _, name := range []string{"GIT_SSL_NO_VERIFY", "GIT_SSL_CERT", "CLADE_CA_FILE", "GIT_EXEC_PATH", "ALL_PROXY"} {
+		if value, ok := got[name]; ok {
+			t.Errorf("%s = %q was passed on", name, value)
+		}
+	}
+}
+
+func TestRemoteRedactsProxyPasswords(t *testing.T) {
+	for _, test := range []struct {
+		proxy   string
+		secrets []string
+	}{
+		{"http://bob:hunter2@proxy.test:3128", []string{"hunter2", base64.StdEncoding.EncodeToString([]byte("bob:hunter2"))}},
+		{"bob:hunter2@proxy.test:3128", []string{"hunter2"}},
+		{"http://bob:p%40ssw%3Ard@proxy.test", []string{"p%40ssw%3Ard", "p@ssw:rd", base64.StdEncoding.EncodeToString([]byte("bob:p@ssw:rd"))}},
+		{"http://bob:pa@ssword@proxy.test", []string{"pa@ssword"}},
+		{"http://t0ken-as-user@proxy.test", []string{"t0ken-as-user"}},
+		{"http://bob:abc@proxy.test", []string{"bob:abc", "abc@"}},
+	} {
+		echo := "cannot use proxy " + test.proxy + " or " + strings.Join(test.secrets, " or ") + " for host"
+		runner := NewRemote(remoteConfig(t), RemoteAuth{Network: map[string]string{"https_proxy": test.proxy}},
+			&RemoteHooks{Program: fakeProgram(t, "echo '"+echo+"' >&2; exit 128")})
+		_, err := runner.Run(context.Background(), []string{"push"})
+		var commandErr *CommandError
+		if !errors.As(err, &commandErr) {
+			t.Fatalf("%s: %v", test.proxy, err)
+		}
+		for _, secret := range test.secrets {
+			if strings.Contains(commandErr.Stderr, secret) {
+				t.Errorf("%s: stderr still has %q: %q", test.proxy, secret, commandErr.Stderr)
+			}
+		}
+		if !strings.HasPrefix(commandErr.Stderr, "cannot use proxy ") || !strings.Contains(commandErr.Stderr, "for host") {
+			t.Errorf("%s: the message is lost: %q", test.proxy, commandErr.Stderr)
+		}
+	}
+	// A proxy with no password blots out nothing.
+	plain := NewRemote(remoteConfig(t), RemoteAuth{Network: map[string]string{"https_proxy": "http://proxy.test:3128", "NO_PROXY": "a@b"}},
+		&RemoteHooks{Program: fakeProgram(t, "echo 'proxy.test:3128 is down' >&2; exit 128")})
+	_, err := plain.Run(context.Background(), nil)
+	var commandErr *CommandError
+	if !errors.As(err, &commandErr) || commandErr.Stderr != "proxy.test:3128 is down\n" {
+		t.Fatalf("%v", err)
+	}
+}

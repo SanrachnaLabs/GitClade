@@ -624,14 +624,17 @@ All git access goes through one internal executor (`internal/git`). Rules:
   GIT_CONFIG_COUNT=1                    # only with CLADE_REMOTE_TOKEN, https only
   GIT_CONFIG_KEY_0=http.extraHeader
   GIT_CONFIG_VALUE_0=Authorization: Basic <base64("x-access-token:" + token)>
+  HTTP_PROXY= HTTPS_PROXY= NO_PROXY=    # the caller's, if set; lowercase too
+  GIT_SSL_CAINFO= GIT_SSL_CAPATH=       # the caller's, if set
+  SSL_CERT_FILE= SSL_CERT_DIR=          # the caller's, if set
   ```
 
   `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL=/dev/null`
   stay, so there is no `~/.gitconfig` and no terminal prompt. Nothing else of
-  the caller's environment is passed (no proxy variables, no `GIT_*`).
-  The token is never put in argv and never printed; git's stderr is redacted
-  (the token, its base64 form and any `Authorization:` value) **before** it is
-  cut to 2 KiB. The process runs in its own process group (`Setpgid`), and on
+  the caller's environment is passed (no other `GIT_*`, and never
+  `GIT_SSL_NO_VERIFY`). The token is never put in argv and never printed; git's
+  stderr is redacted (the token, its base64 form, a proxy's password and any
+  `Authorization:` value) **before** it is cut to 2 KiB. The process runs in its own process group (`Setpgid`), and on
   `--timeout` or an interrupt the whole group is killed. The `file://`
   transport exists only behind a hook that Go tests set; no flag or variable
   reaches it, and the released binary refuses `file://` and local paths

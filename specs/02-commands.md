@@ -1357,8 +1357,14 @@ and scp-style `git@host:path` as given.
 - **SSH:** the caller's `SSH_AUTH_SOCK` and `GIT_SSH_COMMAND` are passed
   through (without `GIT_SSH_COMMAND`, `ssh -o BatchMode=yes` is used, so ssh
   never asks anything). The remote's host key must already be known to ssh.
-- No credential helpers, no `~/.gitconfig`, no terminal prompts, no proxy
-  variables and no redirects. See 01 §9 for the exact environment.
+- **Proxy and certificates:** the caller's `HTTP_PROXY`, `HTTPS_PROXY`,
+  `NO_PROXY` (and lowercase forms), `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`,
+  `SSL_CERT_FILE` and `SSL_CERT_DIR` are passed through, so a push works behind
+  a proxy or with a private certificate authority. A proxy's password is removed
+  from everything shown. `GIT_SSL_NO_VERIFY` is never passed: certificates are
+  always checked. `CLADE_CA_FILE` is not used; it is for `clade serve`.
+- No credential helpers, no `~/.gitconfig`, no terminal prompts and no
+  redirects. See 01 §9 for the exact environment.
 
 **How it runs.**
 

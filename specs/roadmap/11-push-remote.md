@@ -58,10 +58,18 @@ prompts. `push` relaxes only what a push needs:
   The URL shown is `https://host/path` for https, and for ssh the user without
   any password (`git@` stays for scp-style).
 - **SSH:** the caller's `SSH_AUTH_SOCK` and `GIT_SSH_COMMAND` are passed
-  through. Nothing else from the caller's environment is. When
+  through. When
   `GIT_SSH_COMMAND` is unset, `ssh -o BatchMode=yes` is used so ssh can't
   stop to ask. (The first draft didn't say; without it a host-key question
   would wait for a terminal.)
+- **Proxy and certificates:** the proxy variables that `clade clone` passes on,
+  and `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `SSL_CERT_FILE` and `SSL_CERT_DIR`,
+  are passed through; a proxy's password is redacted like the token.
+  `GIT_SSL_NO_VERIFY` and everything else of the caller's environment are not.
+  `CLADE_CA_FILE` is for `clade serve`: as git's `CAINFO` it would replace the
+  system's authorities, and break a push to a public host for someone who set
+  it for their own server. (The first version passed no proxy or certificate
+  settings, so a push could not work behind a proxy.)
 - **HTTPS:** a token in `CLADE_REMOTE_TOKEN` is sent as an
   `http.extraHeader` (`Authorization: Basic base64("x-access-token:" + token)`),
   set through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n` so it

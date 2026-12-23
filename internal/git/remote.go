@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -46,7 +47,20 @@ type RemoteAuth struct {
 	// SSHAuthSock and SSHCommand are the caller's SSH_AUTH_SOCK and
 	// GIT_SSH_COMMAND.
 	SSHAuthSock, SSHCommand string
+	// Network holds the caller's values of the names in RemoteEnv, to reach a
+	// remote through a proxy or with a private certificate authority. Other
+	// names are not passed on.
+	Network map[string]string
 }
+
+// RemoteEnv names the settings a push takes from the caller's environment
+// besides credentials: the proxy variables clade clone passes on, and those
+// that name certificate authorities. Nothing that weakens the check of a
+// certificate, such as GIT_SSL_NO_VERIFY, belongs here.
+var RemoteEnv = append(append([]string(nil), proxyEnv...), "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR")
+
+// proxyEnv are the names in RemoteEnv whose values may hold a password.
+var proxyEnv = []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
 
 // Remote is the one runner that may talk to the network (spec 11). It starts
 // from the hardened base of Executor, and relaxes exactly what a push needs:
@@ -113,6 +127,11 @@ func (r *Remote) environment() []string {
 		sshCommand = "ssh -o BatchMode=yes"
 	}
 	env = append(env, "GIT_SSH_COMMAND="+sshCommand)
+	for _, name := range RemoteEnv {
+		if value := r.auth.Network[name]; value != "" {
+			env = append(env, name+"="+value)
+		}
+	}
 	if r.auth.Token != "" {
 		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader",
 			"GIT_CONFIG_VALUE_0=Authorization: Basic "+basicCredentials(r.auth.Token))
@@ -192,14 +211,19 @@ var (
 	urlPassword        = regexp.MustCompile(`(://)[^/@\s:]*:[^/@\s]*@`)
 )
 
-// redact removes every form of the token from git's diagnostics, then cuts
-// them to 2 KiB. Redacting first means a secret can't survive by straddling
+// redact removes every form of the token and of a proxy's password from git's
+// diagnostics, then cuts them to 2 KiB. Redacting first means a secret can't survive by straddling
 // the cut.
 func (r *Remote) redact(text string) string {
 	if token := r.auth.Token; token != "" {
 		forms := []string{basicCredentials(token), base64.StdEncoding.EncodeToString([]byte(token)), token}
 		for _, form := range forms {
 			text = strings.ReplaceAll(text, form, "***")
+		}
+	}
+	for _, name := range proxyEnv {
+		for _, secret := range proxySecrets(r.auth.Network[name]) {
+			text = strings.ReplaceAll(text, secret, "***")
 		}
 	}
 	text = authorizationValue.ReplaceAllString(text, "${1}***")
@@ -211,6 +235,42 @@ func (r *Remote) redact(text string) string {
 		}
 	}
 	return text
+}
+
+// proxySecrets lists the forms in which the password of a proxy setting could
+// show, longest first; none when it has no user. A user without a password is
+// taken for a secret too, as it may be a token.
+func proxySecrets(proxy string) []string {
+	rest := proxy
+	if _, after, found := strings.Cut(proxy, "://"); found {
+		rest = after
+	}
+	// The last @, since a password may hold one that was not escaped.
+	at := strings.LastIndex(rest, "@")
+	if at < 0 {
+		return nil
+	}
+	userinfo := rest[:at]
+	user, password, found := strings.Cut(userinfo, ":")
+	secrets := []string{proxy, userinfo + "@"}
+	if found {
+		plainUser, _ := url.PathUnescape(user)
+		plain, _ := url.PathUnescape(password)
+		secrets = append(secrets, userinfo, base64.StdEncoding.EncodeToString([]byte(plainUser+":"+plain)))
+	} else {
+		password = user
+	}
+	plain, _ := url.PathUnescape(password)
+	if password != "" {
+		secrets = append(secrets, password+"@")
+	}
+	for _, form := range []string{password, plain} {
+		// On its own, a very short one would blot out words that hold it.
+		if len(form) >= 4 {
+			secrets = append(secrets, form)
+		}
+	}
+	return secrets
 }
 
 // ListRemoteBranch asks the remote for the head of refs/heads/<branch>, and
