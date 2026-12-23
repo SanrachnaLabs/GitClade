@@ -292,7 +292,9 @@ func Parse(rest string) (Target, error) {
 		return Target{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "not a server URL: " + redact(rest),
 			Hints: []clierr.Hint{clierr.Say("Use clade+https://<host>:<port>/<project>.")}}
 	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	// No host or project has an "@": one that is left is part of a password with
+	// an unescaped "/", which the rest of the URL would show.
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Contains(rest, "@") {
 		return Target{}, &clierr.Error{Code: clierr.InvalidArgument, Message: "a server URL has no credentials, query or fragment",
 			Hints: []clierr.Hint{clierr.Say("The token comes from CLADE_TOKEN, never from the URL.")}}
 	}
@@ -302,7 +304,8 @@ func Parse(rest string) (Target, error) {
 }
 
 func redact(s string) string {
-	if i := strings.Index(s, "@"); i >= 0 {
+	// The last one: a password may hold an "@" of its own.
+	if i := strings.LastIndex(s, "@"); i >= 0 {
 		return "…" + s[i:]
 	}
 	return s

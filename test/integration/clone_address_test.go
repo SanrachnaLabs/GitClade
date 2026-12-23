@@ -80,3 +80,21 @@ func TestCloneTakesTheFormGitShows(t *testing.T) {
 	r = cloneNoStore(t, gitEnv(t), "clade::https://clade.invalid/apps/site", filepath.Join(t.TempDir(), "y"))
 	mustContain(t, r.stderr, "UNAUTHENTICATED", "CLADE_TOKEN")
 }
+
+// A password that is not escaped as a URL wants it must not show either.
+func TestCloneNeverShowsAPasswordOfAServerURL(t *testing.T) {
+	t.Parallel()
+	for _, url := range []string{
+		"clade+https://someuser:hun@ter2%zz@clade.internal/apps/site",
+		"clade::https://someuser:hun@ter2%zz@clade.internal/apps/site",
+		"clade+https://someuser:12/hunter2@clade.internal/apps/site",
+	} {
+		r := cloneNoStore(t, gitEnv(t), url, filepath.Join(t.TempDir(), "x"))
+		mustContain(t, r.stderr, "INVALID_")
+		for _, secret := range []string{"someuser", "hun", "ter2"} {
+			if strings.Contains(r.stderr, secret) {
+				t.Errorf("%s: %q is in:\n%s", url, secret, r.stderr)
+			}
+		}
+	}
+}
