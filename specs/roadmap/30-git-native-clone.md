@@ -44,10 +44,11 @@ Decisions where the plan was silent:
 - **Pushing nothing new.** A push whose commit is already in the upstream's
   history, or equals the head, adds no commits and changes only the ref (or
   nothing).
-- **`pushed by`.** Found from the branch's reflog (the last 500 entries), only for
-  commits without a `Clade-Op` on the page of `log`; a commit that arrived by a
-  later merge of another branch, or whose reflog entry is gone, shows no pusher. A
-  branch created by a push has `created_by` in `branch list`, not a `push` entry.
+- **`pushed by`.** Found from the branch's reflog (every entry, with one `git
+  rev-list` however many there are), only for commits without a `Clade-Op` on the
+  page of `log`; a commit that arrived by a later merge of another branch, or
+  whose reflog entry is gone, shows no pusher. A branch created by a push has
+  `created_by` in `branch list`, not a `push` entry.
 - **Tests' hooks.** The kill tests are in-process (`Store.afterReceiveObjects` and
   `beforeReceiveRef`); no flag or variable of the binary can fail a push.
 - `fetch` is implemented and checked, but git rarely calls it: the objects are

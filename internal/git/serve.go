@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/SanrachnaLabs/GitClade/internal/clierr"
 )
 
 // The git side of clade serve (spec 31): handing out packs of what a project
@@ -219,7 +221,7 @@ func packProblem(stderr string) error {
 	}
 	problem := &PackProblem{Message: first}
 	if len(problem.Message) > 200 {
-		problem.Message = problem.Message[:200] + "…"
+		problem.Message = clierr.Prefix(problem.Message, 200) + "…"
 	}
 	// A delta against an object the pack doesn't carry (a thin pack). Git says
 	// the same whether that base is in the store or nowhere; the message kept

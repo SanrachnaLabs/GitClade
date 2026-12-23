@@ -104,7 +104,7 @@ func messageLine(message string, number int) string {
 	}
 	text := strings.TrimSpace(lines[number-1])
 	if len(text) > 80 {
-		text = text[:80] + "…"
+		text = clierr.Prefix(text, 80) + "…"
 	}
 	return text
 }
