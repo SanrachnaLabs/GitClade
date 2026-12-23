@@ -356,10 +356,25 @@ func (h *helper) push(reader *bufio.Reader, first string) error {
 		}
 		h.remember()
 	}
+	// What the refs share is read once. A source without a commit here is asked
+	// about alone by pushOne, which gives it its own error.
+	var srcs, tips []string
+	for _, spec := range lines {
+		if src, _, _ := strings.Cut(strings.TrimPrefix(spec, "+"), ":"); src != "" {
+			srcs = append(srcs, src)
+		}
+	}
+	commits, _ := h.resolveAll(srcs)
+	for _, src := range srcs {
+		if commit := commits[src]; commit != "" {
+			tips = append(tips, commit)
+		}
+	}
+	refs := h.store.NewPush(tips)
 	var out strings.Builder
 	var pushed []string
 	for _, spec := range lines {
-		dst, moved, err := h.pushOne(spec)
+		dst, moved, err := h.pushOne(refs, commits, spec)
 		h.changed = h.changed || moved
 		if moved {
 			pushed = append(pushed, dst)
@@ -395,7 +410,8 @@ func firstLine(s string) string {
 }
 
 // pushOne applies "[+]<src>:<dst>". It returns the destination ref git named.
-func (h *helper) pushOne(spec string) (dst string, moved bool, err error) {
+// commits are the sources already resolved.
+func (h *helper) pushOne(refs *engine.Push, commits map[string]string, spec string) (dst string, moved bool, err error) {
 	spec = strings.TrimPrefix(spec, "+")
 	src, dst, ok := strings.Cut(spec, ":")
 	if !ok || dst == "" {
@@ -406,13 +422,13 @@ func (h *helper) pushOne(spec string) (dst string, moved bool, err error) {
 		req.Expected = h.listed[name]
 	}
 	if src != "" {
-		commit, err := h.resolve(src)
-		if err != nil {
-			return dst, false, err
+		if req.Commit = commits[src]; req.Commit == "" {
+			if req.Commit, err = h.resolve(src); err != nil {
+				return dst, false, err
+			}
 		}
-		req.Commit = commit
 	}
-	result, err := h.store.Receive(h.ctx, h.opts, req)
+	result, err := refs.Receive(h.ctx, h.opts, req)
 	for _, note := range result.Notes {
 		fmt.Fprintf(h.Err, "note: %s\n", note)
 	}

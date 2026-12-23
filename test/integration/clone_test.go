@@ -346,6 +346,27 @@ func TestPushedByAnotherActor(t *testing.T) {
 	}
 }
 
+// Branches made by one push from a clone on the store's machine share commits:
+// both name who pushed them, whichever branch brought them in.
+func TestPushedByForBranchesOfOnePush(t *testing.T) {
+	t.Parallel()
+	root := seeded(t)
+	c := cloneOf(t, root, "apps/site")
+	c.mustGit("config", "user.name", "Jane Doe")
+	c.mustGit("checkout", "-q", "-b", "one")
+	c.commit("one.txt", "1\n", "One")
+	c.mustGit("checkout", "-q", "-b", "two")
+	c.commit("two.txt", "2\n", "Two")
+	c.env = append(c.env, "CLADE_ACTOR=user:pusher")
+	c.mustGit("push", "-q", "origin", "one", "two")
+	for branch, want := range map[string]int{"one": 1, "two": 2} {
+		text := mustRun(t, root, "log", "apps/site", "-b", branch).stdout
+		if got := strings.Count(text, "(pushed by user:pusher)"); got != want {
+			t.Errorf("%s: %d commits name the pusher, want %d:\n%s", branch, got, want, text)
+		}
+	}
+}
+
 func TestPushNewBranchDeleteAndRefusals(t *testing.T) {
 	t.Parallel()
 	root := seeded(t)
