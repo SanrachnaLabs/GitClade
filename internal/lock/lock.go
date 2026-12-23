@@ -108,9 +108,18 @@ func timeoutError(path string, started time.Time, timeout time.Duration) error {
 	}
 }
 
-// Release closes the descriptor; the kernel releases the lock. It is idempotent.
+// Release gives the lock up and closes the descriptor. It is idempotent.
+//
+// Closing alone isn't enough: a flock lasts until every copy of the descriptor
+// is closed, and a process that another goroutine is starting has one until
+// its exec, so the lock could look held for a moment after its release. The
+// copies that git children inherit on purpose matter only when clade is killed
+// and never gets here.
 func (l *Lock) Release() error {
-	l.once.Do(func() { l.err = l.file.Close() })
+	l.once.Do(func() {
+		_ = syscall.Flock(int(l.file.Fd()), syscall.LOCK_UN)
+		l.err = l.file.Close()
+	})
 	return l.err
 }
 
