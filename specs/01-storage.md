@@ -530,6 +530,10 @@ brings in. Any other file is included only if no ignore rule matches it now.
    --replace`. A state file for another head, or one that can't be parsed,
    counts as no merge.
 1. `git add -A -- .` with the branch's `GIT_WORK_TREE` and `GIT_INDEX_FILE`.
+   New objects go to a folder of the command's own in `.store/tmp/`
+   (`GIT_OBJECT_DIRECTORY`, with the store's objects as an alternate), and
+   are moved into the store before step 5. So a snapshot that is refused
+   leaves nothing in the store.
    On macOS it runs with `core.fsyncMethod=batch`: one disk flush for all the
    new objects instead of one each, so the first commit of a large project
    takes seconds, not minutes. git documents it as just as safe there.

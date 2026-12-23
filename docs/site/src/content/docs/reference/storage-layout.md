@@ -177,4 +177,6 @@ All git access goes through one internal executor:
 5. `git write-tree` produces the workspace tree.
 6. Compare it with the head's tree: equal means clean.
 
+New objects are first written to `.store/tmp/` and moved into the store after the checks, so a refused file is never stored.
+
 Blobs written by staging but never committed are garbage, removed by maintenance after the prune grace period. See [history and safety](/concepts/history-and-safety/) for the write order of each command.
