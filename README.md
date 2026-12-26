@@ -211,7 +211,7 @@ projects completed all 40 commits at about **20 commits per second**.
 | Concepts | [Store and projects](docs/site/src/content/docs/concepts/store-and-projects.md) · [Templates and forks](docs/site/src/content/docs/concepts/templates-and-forks.md) · [History and recovery](docs/site/src/content/docs/concepts/history-and-safety.md) |
 | Commands | [Store](docs/site/src/content/docs/reference/commands/store.md) · [Projects](docs/site/src/content/docs/reference/commands/projects.md) · [Versions](docs/site/src/content/docs/reference/commands/versions.md) · [Branches](docs/site/src/content/docs/reference/commands/branches.md) |
 | Operations | [Serve over HTTPS](docs/site/src/content/docs/guides/serving.md) · [Maintenance](docs/site/src/content/docs/guides/maintenance.md) · [Errors](docs/site/src/content/docs/reference/errors.md) |
-| Development | [Architecture](docs/site/src/content/docs/project/architecture.md) · [Build and contribute](docs/site/src/content/docs/project/contributing.md) · [Run the docs site](docs/site/README.md) |
+| Development | [Architecture](docs/site/src/content/docs/project/architecture.md) · [Build from source](docs/site/src/content/docs/project/contributing.md) · [Run the docs site](docs/site/README.md) |
 
 ## Project status
 
@@ -219,6 +219,10 @@ GitClade is in early development. Commands may change before 1.0.
 A file may be up to 100 MiB; `limits.maxFileSize` in `.store/config` changes this.
 Symlinks and nested Git repositories are unsupported. Anyone with direct
 read access to the store can read every app in it.
+
+GitClade is open source, but it doesn't accept outside contributions. You're
+free to fork it and make it your own. Bug reports are welcome. Please report
+security problems [privately](SECURITY.md).
 
 [Known issues](docs/site/src/content/docs/project/known-issues.md) ·
 [Roadmap](docs/site/src/content/docs/project/roadmap.md) ·

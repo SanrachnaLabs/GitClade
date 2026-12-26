@@ -1,5 +1,5 @@
 ---
-title: Build and contribute
+title: Build from source
 description: Build GitClade from a checkout, run focused and full tests, and verify changes to the documentation.
 ---
 
