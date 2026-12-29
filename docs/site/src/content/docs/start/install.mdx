@@ -21,7 +21,13 @@ If you already have a checkout, run the build from its root. Add the `PATH` line
 
 ### Install a published release
 
-If there is a version you want on the [GitHub releases page](https://github.com/SanrachnaLabs/GitClade/releases), download the archive for your OS and CPU. Compare its SHA-256 digest with the matching entry in `checksums.txt` from the same release. Extract the archive and place `clade` and `git-remote-clade` together in a directory on your `PATH`. The release installer, when provided, handles these steps and checks the downloaded archive.
+The first version isn’t out yet. You can try the test release `v0.1.0-rc.2`, without Go:
+
+```bash
+curl -fsSL https://github.com/SanrachnaLabs/GitClade/releases/download/v0.1.0-rc.2/install.sh | CLADE_VERSION=v0.1.0-rc.2 sh
+```
+
+The installer picks the download for your computer, checks it against the release’s `checksums.txt`, and puts `clade` and `git-remote-clade` in `~/.local/bin`. Set `CLADE_INSTALL_DIR` on the `sh` side to use another folder. All versions are on the [GitHub releases page](https://github.com/SanrachnaLabs/GitClade/releases).
 
 ## Check the install
 

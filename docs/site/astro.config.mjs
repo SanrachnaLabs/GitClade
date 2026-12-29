@@ -2,12 +2,24 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
+const base = '/GitClade';
+
+// Pages link to each other as /guides/forks/. The site lives under a sub-path,
+// so put that sub-path in front of every such link.
+function prefixLinks() {
+	const walk = (node) => {
+		const href = node.properties?.href;
+		if (typeof href === 'string' && href.startsWith('/') && !href.startsWith('//')) node.properties.href = base + href;
+		node.children?.forEach(walk);
+	};
+	return walk;
+}
+
 // https://astro.build/config
 export default defineConfig({
-	// TODO(hosting): set `site` (and `base`, if the docs live under a sub-path)
-	// once it is decided where the docs are hosted. Without `site`, the build
-	// works but produces no sitemap and no absolute canonical URLs.
-	// site: 'https://docs.example.com',
+	site: 'https://sanrachnalabs.github.io',
+	base,
+	markdown: { rehypePlugins: [prefixLinks] },
 	devToolbar: { enabled: false },
 	integrations: [
 		starlight({
@@ -90,7 +102,7 @@ export default defineConfig({
 						{ label: 'FAQ', slug: 'project/faq' },
 						{ label: 'How it is tested', slug: 'project/testing' },
 						{ label: 'Repository architecture', slug: 'project/architecture' },
-						{ label: 'Build and contribute', slug: 'project/contributing' },
+						{ label: 'Build from source', slug: 'project/contributing' },
 						{ label: 'Known issues', slug: 'project/known-issues' },
 					],
 				},

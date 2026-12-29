@@ -1,5 +1,6 @@
 ---
 import Hero from '@astrojs/starlight/components/Hero.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 ---
 {Astro.locals.starlightRoute.entry.data.title !== 'GitClade' ? <Hero /> : (
   <section class="intro">
@@ -8,8 +9,8 @@ import Hero from '@astrojs/starlight/components/Hero.astro';
       <p>Your sales dashboard and HR portal started from the same template. They’ve since grown apart, but both need the same date-format fix.</p>
       <p>With <strong>GitClade</strong>, commit the fix to the template once and roll it out to both apps. Each app keeps its own folder, branches, and Git history.</p>
       <div class="actions">
-        <a href="/guides/forks/">Try the template walkthrough <span aria-hidden="true">→</span></a>
-        <a href="/start/quick-start/">Make your first commit</a>
+        <a href={`${base}/guides/forks/`}>Try the template walkthrough <span aria-hidden="true">→</span></a>
+        <a href={`${base}/start/quick-start/`}>Make your first commit</a>
       </div>
     </div>
     <figure class="rollout-example">

@@ -6,13 +6,14 @@ The source of the GitClade documentation, built with
 ```bash
 cd docs/site
 npm install
-npm run dev        # http://localhost:4321
+npm run dev        # http://localhost:4321/GitClade/
 npm run build      # static site in dist/
 npm run preview    # serve dist/
 ```
 
-Hosting is not decided yet. When it is, set `site` (and `base`, for a sub-path)
-in `astro.config.mjs`.
+The site is at <https://sanrachnalabs.github.io/GitClade/>. A push to `main` that
+changes `docs/site` publishes it (`.github/workflows/docs.yml`). To move it to
+another address, change `site` and `base` in `astro.config.mjs`.
 
 ## Layout
 
@@ -27,7 +28,7 @@ in `astro.config.mjs`.
 ## Writing pages
 
 - Plain Markdown plus Starlight's built-in components (`Tabs`, `TabItem`, `Card`, `CardGrid`, `Aside`, `Steps`, imported from `@astrojs/starlight/components`, in `.mdx` files only). Asides can also be written as `:::note` blocks in `.md`.
-- Link to other pages with absolute paths that end in `/`: `[forks](/guides/forks/)`.
+- Link to other pages with absolute paths that end in `/`: `[forks](/guides/forks/)`. The build puts `/GitClade` in front.
 - Put `<placeholders>` and `{braces}` in backticks. Outside code they are HTML or JavaScript to MDX.
 - Quote a frontmatter `description` that contains `: `.
 - Command output shown in the docs comes from real runs. Flags come from `clade help <command>`. Keep them in step with the specs in `specs/` and the code.

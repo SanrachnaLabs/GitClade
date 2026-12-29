@@ -16,7 +16,7 @@ The explainers are **design snapshots**. Some commands and wording on them were 
 
 The content of the explainers is also in the docs as proper pages:
 
-- Plain words: [Plain-words tour](/start/plain-words/).
+- Plain words: [How GitClade works](/start/plain-words/).
 - Git-native view: [Working with plain git](/guides/plain-git/) and [Serving over the network](/guides/serving/).
 - Genes: [Templates and forks](/concepts/templates-and-forks/), [Taking template updates](/guides/taking-updates/) and [Rolling a fix out to every fork](/guides/rollouts/).
 - Leaving home: [Owned files and emancipation](/concepts/owned-files-and-emancipation/).
