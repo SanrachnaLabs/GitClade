@@ -4,14 +4,27 @@ import Hero from '@astrojs/starlight/components/Hero.astro';
 {Astro.locals.starlightRoute.entry.data.title !== 'GitClade' ? <Hero /> : (
   <section class="intro">
     <div>
-      <div class="eyebrow">GitClade documentation</div>
-      <h1 id="_top">One Git repo.<br/><span>Many histories.</span></h1>
-      <p>Manage a family of apps with <strong>clade</strong>. Each app gets its own folder, branches and commits. Git stores identical files just once.</p>
+      <h1 id="_top">Maintain a family of apps from <span>one template</span></h1>
+      <p>Your sales dashboard and HR portal started from the same template. They’ve since grown apart, but both need the same date-format fix.</p>
+      <p>With <strong>GitClade</strong>, commit the fix to the template once and roll it out to both apps. Each app keeps its own folder, branches, and Git history.</p>
       <div class="actions">
-        <a href="/start/quick-start/">Quick start <span aria-hidden="true">→</span></a>
-        <a href="/start/install/">Install clade</a>
+        <a href="/guides/forks/">Try the template walkthrough <span aria-hidden="true">→</span></a>
+        <a href="/start/quick-start/">Make your first commit</a>
       </div>
     </div>
-    <img src="/clade.svg" alt="Three independent apps connected to a shared Git store" width="480" height="340"/>
+    <figure class="rollout-example">
+      <figcaption>Roll out a date-format fix</figcaption>
+      <div class="rollout-template">
+        <code>templates/dashboard</code>
+        <span>Commit the fix here</span>
+      </div>
+      <div class="rollout-command">
+        <code>clade update --all-forks-of templates/dashboard</code>
+      </div>
+      <ul class="rollout-apps">
+        <li><strong>Sales dashboard</strong><code>apps/sales-dash</code><span>✓ Fix applied</span></li>
+        <li><strong>HR portal</strong><code>apps/hr-portal</code><span>✓ Fix applied</span></li>
+      </ul>
+    </figure>
   </section>
 )}

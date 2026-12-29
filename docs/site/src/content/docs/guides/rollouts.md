@@ -1,22 +1,27 @@
 ---
-title: Rolling a fix out to every fork
+title: Roll out a template fix
 description: Use clade update --all-forks-of to bring a template commit to every fork safely, with dry runs, conflict policies, skip reasons and reruns.
 ---
 
-After a template fix, one command brings it to every fork, with a report per project. Each project is updated exactly like `clade update <project>`, so one project's conflict, dirty workspace or lock never stops the others.
+Continue in the demo store from [Update one app from its template](/guides/taking-updates/). The HR portal already has the date-format fix. Preview the rollout to see which apps still need it.
 
 ```bash
-clade update --all-forks-of templates/react --dry-run     # who would update, conflict or be skipped
-clade update --all-forks-of templates/react               # bring the template's head into every fork
-clade update --all-forks-of templates/react --conflicts-to-branch react-fix
+clade update --all-forks-of templates/dashboard --dry-run
 ```
 
-An actor is required, also for `--dry-run`.
+Expect the HR portal to be up to date and the sales dashboard to be marked `would update`. Apply the rollout, then verify the sales dashboard’s setting.
+
+```bash
+clade update --all-forks-of templates/dashboard
+cat "$CLADE_ROOT/apps/sales-dash/settings.conf"
+```
+
+The file should now contain `date_format=YYYY-MM-DD`. For each fork, the rollout reports whether it updated, was already up to date, had a conflict, or was skipped. Set an actor for both the preview and the real run.
 
 ## Always dry-run first
 
 ```text
-dry run: rolling out templates/react@main b87d66ae6e63 to 3 forks
+dry run: rolling out templates/dashboard@main b87d66ae6e63 to 3 forks
 up-to-date         apps/hr-portal
 would update       apps/old-crm
 would update       apps/sales-dash
@@ -29,7 +34,7 @@ A dry run classifies every project and changes nothing: no workspace, ref, branc
 ## A real run
 
 ```text
-rolling out templates/react@main b87d66ae6e63 to 3 forks
+rolling out templates/dashboard@main b87d66ae6e63 to 3 forks
 up-to-date         apps/hr-portal
 skipped            apps/old-crm     DIRTY_WORKSPACE (1 file)
 updated            apps/sales-dash  new head ac66bd64d50f
@@ -37,7 +42,7 @@ updated            apps/sales-dash  new head ac66bd64d50f
 error: ROLLOUT_INCOMPLETE: 1 of 3 forks skipped (1 DIRTY_WORKSPACE)
   apps/old-crm: DIRTY_WORKSPACE
 hint: Fix the skipped projects (listed above), then run the same command again; finished projects are left alone.
-hint: see who still lacks it:  clade forks templates/react --missing b87d66ae
+hint: see who still lacks it:  clade forks templates/dashboard --missing b87d66ae
 ```
 
 How it behaves:
@@ -58,8 +63,8 @@ How it behaves:
 The last two can not be combined. An agent resolves a conflict branch the normal way:
 
 ```bash
-clade commit apps/hr-portal -b react-fix -m "Resolve template update"
-clade merge apps/hr-portal react-fix
+clade commit apps/hr-portal -b date-format-fix -m "Resolve template update"
+clade merge apps/hr-portal date-format-fix
 ```
 
 If the branch `<name>` exists already and holds this update, the result is `conflict → branch <name> (already)` and nothing changes. Any other branch of that name is `BRANCH_EXISTS`, and the project is skipped.
@@ -95,7 +100,7 @@ Running the **same command again** is how to retry. Updated projects are now up 
 ## Who still lacks the fix?
 
 ```bash
-clade forks templates/react --missing e5f6a7b8
+clade forks templates/dashboard --missing e5f6a7b8
 ```
 
 The answer explains each missing project from the **rollout record** that every real run writes to `.store/rollouts/<template>/<time>.json`. The record only explains. Nothing reads it to decide what to change. `clade maintain` removes records older than 90 days. See [templates and forks](/guides/forks/).

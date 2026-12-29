@@ -1,24 +1,34 @@
 ---
-title: Branches and merges
+title: Create and merge a branch
 description: Work on a branch with its own folder, review it, merge it into main, resolve conflicts, and bring a branch up to date.
 ---
 
-`main` is what you deploy. To keep work in progress off it, create a branch. Every branch has **its own folder**, so an agent can edit it while `main` stays untouched.
+Continue from [Make your first commit](/start/quick-start/). You’ll add a file on a branch, review it, then merge it into `main`. Keep using the same terminal and store.
 
 ## The cycle
 
+Create a branch and note the `workspace:` path in the output. Edit the branch's folder to keep the changes separate from the main project folder.
+
 ```bash
 clade branch create apps/sales-dash region-filter
-#   workspace: /srv/clade/.store/branches/apps/sales-dash/_b/region-filter
-# ... edit files in that workspace ...
+branch_workspace="$CLADE_ROOT/.store/branches/apps/sales-dash/_b/region-filter"
+printf 'region=west\n' > "$branch_workspace/filters.conf"
 clade status apps/sales-dash -b region-filter
 clade commit apps/sales-dash -b region-filter -m "Add region filter"
-clade diff apps/sales-dash -b region-filter --from @main --to HEAD --patch   # review
-clade merge apps/sales-dash region-filter --expected-head <main head you reviewed>
-clade branch delete apps/sales-dash region-filter --confirm region-filter
 ```
 
-- **Name branches however you like.** Only `main` is reserved. A name has 1 to 4 `/`-separated segments of lowercase letters, digits and hyphens, for example `region-filter`, `agent/run-12` or `sahil/new-chart`. A name can not be both a branch and a group: `agent` and `agent/x` can not both exist (`BRANCH_NAME_CONFLICT`).
+Review the committed change against `main`, merge it, and confirm the result.
+
+```bash
+clade diff apps/sales-dash -b region-filter --from @main --to HEAD --patch
+clade merge apps/sales-dash region-filter
+clade log apps/sales-dash
+cat "$CLADE_ROOT/apps/sales-dash/filters.conf"
+```
+
+The log includes `Add region filter`, and the file in the main workspace contains `region=west`. For a shared project, use the [merge options](#merge) to require the head you reviewed. See [Delete a branch](#delete-a-branch) when you’re done with its workspace.
+
+- **Name branches however you like.** Only `main` is reserved. A name may use letters, digits, `.`, `_` and `-`, with `/` to group, up to 200 bytes, for example `region-filter`, `agent/run-12` or `release/v1.2`. A name can not be both a branch and a group (`agent` and `agent/x`), and names can not differ only in capitals (`fix` and `Fix`): both are `BRANCH_NAME_CONFLICT`. The [full rules](/reference/names-and-revisions/) are in the reference.
 - **Every version command takes `-b <branch>`:** `status`, `commit`, `diff`, `log`, `cat`, `ls`, `restore`, `info`. The default is `main`.
 - **`@<branch>` names another branch's head** in any revision, for example `--from @main`, or `@main~2` for two commits back.
 - **No commit is written** when a branch is created. Its head equals `--from` (default `@main`).
@@ -56,7 +66,7 @@ Read the cheap summary first, then ask for patches of the files you care about:
 
 ```bash
 clade diff apps/sales-dash -b region-filter --from @main --to HEAD
-clade diff apps/sales-dash -b region-filter --from @main --to HEAD --patch --path src/App.tsx
+clade diff apps/sales-dash -b region-filter --from @main --to HEAD --patch --path filters.conf
 ```
 
 `diff` compares `HEAD` with the live `WORKSPACE` by default. `--to` is the only place `WORKSPACE` is accepted. Patches are cut at file boundaries at `--max-bytes` (default 64 KiB), and a note lists the files left out.
@@ -82,7 +92,7 @@ fast-forward main d9b2a676f116..ae64559d3646 (merged region-filter)
 ```text
 merged region-filter (77ab01c3d9e0) into main: new head c4d1e2f3a4b5
 1 file changed (+30 -5)
-  M src/App.tsx (+30 -5)
+  M filters.conf (+30 -5)
 ```
 
 - `--no-ff` always writes a merge commit, even when a fast-forward is possible.

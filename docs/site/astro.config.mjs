@@ -32,8 +32,8 @@ export default defineConfig({
 					label: 'Start here',
 					items: [
 						{ label: 'Install', slug: 'start/install' },
-						{ label: 'Quick start', slug: 'start/quick-start' },
-						{ label: 'Plain-words tour', slug: 'start/plain-words' },
+						{ label: 'Make your first commit', slug: 'start/quick-start' },
+						{ label: 'How GitClade works', slug: 'start/plain-words' },
 					],
 				},
 				{
@@ -51,13 +51,13 @@ export default defineConfig({
 				{
 					label: 'Guides',
 					items: [
-						{ label: 'Branches and merges', slug: 'guides/branches-and-merges' },
-						{ label: 'Templates and forks', slug: 'guides/forks' },
-						{ label: 'Taking template updates', slug: 'guides/taking-updates' },
-						{ label: 'Rolling a fix out to every fork', slug: 'guides/rollouts' },
+						{ label: 'Create and merge a branch', slug: 'guides/branches-and-merges' },
+						{ label: 'Fork two apps from a template', slug: 'guides/forks' },
+						{ label: 'Update one app from its template', slug: 'guides/taking-updates' },
+						{ label: 'Roll out a template fix', slug: 'guides/rollouts' },
 						{ label: 'Leaving and rejoining', slug: 'guides/leaving-and-rejoining' },
-						{ label: 'Working with plain git', slug: 'guides/plain-git' },
-						{ label: 'Serving over the network', slug: 'guides/serving' },
+						{ label: 'Clone one app with plain Git', slug: 'guides/plain-git' },
+						{ label: 'Serve projects over HTTPS', slug: 'guides/serving' },
 						{ label: 'Getting apps out', slug: 'guides/getting-apps-out' },
 						{ label: 'Maintenance', slug: 'guides/maintenance' },
 					],

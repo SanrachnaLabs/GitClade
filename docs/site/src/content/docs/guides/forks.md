@@ -1,5 +1,5 @@
 ---
-title: Templates and forks
+title: Fork two apps from a template
 description: Fork a project from a template, see which apps came from it, who is behind, and who still lacks a fix.
 ---
 
@@ -7,23 +7,26 @@ A **template** is an ordinary project that other projects are forked from. There
 
 ## Fork a project
 
+You’ll create a dashboard template and two apps that remember it as their upstream. Use a fresh demo store so you can reuse the project names from the quick start. Run these commands in a new terminal, then keep it open for the update and rollout guides.
+
 ```bash
-clade fork templates/react apps/sales-dash
+template_demo="$(mktemp -d)"
+export CLADE_ROOT="$template_demo/store"
+export CLADE_ACTOR=user:demo
+clade init --pattern 'apps/*/' --pattern 'templates/*/'
+clade create templates/dashboard
+printf 'date_format=MM/DD/YYYY\n' > "$CLADE_ROOT/templates/dashboard/settings.conf"
+clade commit templates/dashboard -m "Add default date format"
+
+clade fork templates/dashboard apps/sales-dash
+clade fork templates/dashboard apps/hr-portal
+clade forks templates/dashboard
+cat "$CLADE_ROOT/apps/sales-dash/settings.conf"
 ```
 
-```text
-forked templates/react (5c4a1d830037) to apps/sales-dash
-head: d9b2a676f116f1d920f4777854dfba92c31ac94b
-workspace: /srv/clade/apps/sales-dash
-```
+Both apps should appear in `clade forks`, and the sales dashboard should contain the template’s date setting. Each app has its own folder and can now have its own commits. A later template commit reaches the apps when you run an update.
 
-- `--branch <b>` forks from another branch of the source (default `main`), and `--rev <rev>` from an older commit (default `HEAD`).
-- Only **committed** revisions are forked. Uncommitted changes in the source workspace are not included. Commit them first if they belong in the fork.
-- The destination must satisfy the rules of `create`: an allowed path, no nesting, no existing project or folder.
-- `fork` takes an actor, and the new project's `main` is its only branch.
-- A fork shares objects with its source. It costs almost no extra storage.
-
-To start from nothing instead, `clade create apps/new-app`. To track a folder that already exists, `clade create apps/legacy-crm --adopt`. A project made with `create` has no upstream.
+Continue to [Update one app from its template](/guides/taking-updates/).
 
 ## Who came from whom
 
@@ -34,9 +37,9 @@ project: apps/sales-dash
 workspace: /srv/clade/apps/sales-dash
 head: ae64559d3646b53f85428ce0876e97e23e07a151
 updated: 2026-12-19T11:02:28Z
-forked from: templates/react@5c4a1d830037
-parent: templates/react@main
-upstream: templates/react@main
+forked from: templates/dashboard@5c4a1d830037
+parent: templates/dashboard@main
+upstream: templates/dashboard@main
 branches:
   …
 ```
@@ -44,7 +47,7 @@ branches:
 On a template it shows `forks: <n>`. `clade forks` lists them:
 
 ```bash
-clade forks templates/react
+clade forks templates/dashboard
 ```
 
 ```text
@@ -65,10 +68,10 @@ apps/sales-dash  5c4a1d830037  1       follows       2026-12-19T11:02:36Z
 Useful variants:
 
 ```bash
-clade forks templates/react --behind           # only forks that are behind
-clade forks templates/react --recursive        # forks of forks too, with a DEPTH column
-clade forks templates/react --include-emancipated --include-deleted
-clade forks templates/react -b next            # forks whose parent branch is next
+clade forks templates/dashboard --behind           # only forks that are behind
+clade forks templates/dashboard --recursive        # forks of forks too, with a DEPTH column
+clade forks templates/dashboard --include-emancipated --include-deleted
+clade forks templates/dashboard -b next            # forks whose parent branch is next
 clade forks --templates                        # every template, with counts
 ```
 
@@ -82,13 +85,13 @@ clade forks --templates
 
 ```text
 TEMPLATE         FORKS  UP TO DATE  BEHIND  UPDATING  EMANCIPATED
-templates/react  3      0           3       0         0
+templates/dashboard  3      0           3       0         0
 ```
 
 ## Who still lacks a fix?
 
 ```bash
-clade forks templates/react --missing e5f6a7b8c9d0
+clade forks templates/dashboard --missing e5f6a7b8c9d0
 ```
 
 ```text
