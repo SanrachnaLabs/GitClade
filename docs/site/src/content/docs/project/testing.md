@@ -16,7 +16,7 @@ All tests run against **real git** (2.45 or newer) in temporary stores. Git itse
 | `test/integration` | Tests that run the **built binary**: multi-process concurrency, crashes, maintenance, and real git against the `clade::` remote. |
 | `benchmarks` | Storage and latency benchmarks, including a fleet-scale one (`benchmarks/extreme`). |
 
-CI runs `go vet` and `go test -race` on Linux and macOS, and fails early if Git is older than 2.45. It also builds with the minimum Go from `go.mod`, checks the release configuration, builds a snapshot for all targets and runs `install.sh` against it.
+CI runs `go vet` and `go test -race` on Linux, and fails early if Git is older than 2.45. It also builds with the minimum Go from `go.mod`, checks the release configuration, builds a snapshot for all targets and runs `install.sh` against it.
 
 ## What is required for every command
 
@@ -102,4 +102,4 @@ Each commit runs 7 short git processes, so with dozens of agents at once the lim
 
 ## What is not covered
 
-The CI workflow runs on macOS and Linux. Marker-file project patterns are outside the current implementation.
+The CI workflow runs on Linux. The full tests are run on a Mac before each release. Marker-file project patterns are outside the current implementation.
