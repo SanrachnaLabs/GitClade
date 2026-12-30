@@ -1,0 +1,17 @@
+Set up `clade serve`, so agents on other machines can work on apps in my GitClade store.
+
+Run `clade help serve` and `clade help serve token add` first, and don't guess flags. Ask me for the store path, the address agents will connect to, and which apps each agent may see.
+
+1. Check that `clade version` works and that `clade --root <store> verify` reports no errors.
+2. Create one token for each agent, limited to its own apps:
+   clade --root <store> serve token add <id> --actor agent:<id> --project 'apps/<name>' --expires 90d
+   The token is printed once. Don't repeat it in chat, and don't write it to a file in a repository. Ask me where to keep it.
+3. Try it on this machine first, with the server listening only here:
+   clade --root <store> serve --listen 127.0.0.1:8417
+   With the token in CLADE_TOKEN, clone an allowed app into a temporary folder:
+   clade clone clade+http://127.0.0.1:8417/apps/<name> <folder>
+   Then check that an app outside the token's patterns gives PROJECT_NOT_FOUND.
+4. For real use, the server needs TLS. Ask me whether to use a certificate (`--tls-cert` and `--tls-key`) or a TLS proxy in front of 127.0.0.1. Never open it to the network without TLS.
+5. Show me how to keep it running on this machine. Ask before you install a service, change a firewall, or open a port.
+
+At the end, give me the exact commands to run on an agent's machine.

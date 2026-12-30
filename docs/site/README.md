@@ -22,6 +22,7 @@ another address, change `site` and `base` in `astro.config.mjs`.
 | `src/content/docs/` | The pages (`.md`, and `.mdx` where Starlight components are used). A file's path is its URL: `guides/forks.md` is `/guides/forks/`. |
 | `astro.config.mjs` | Site title and the sidebar. Every page must be listed by `slug`. |
 | `src/content.config.ts` | Starlight's docs collection. |
+| `src/prompts/` | The prompts people can copy for their AI agent, one text file each. `index.ts` says which page shows which. |
 | `public/` | Static files. `public/explainers/` holds the two illustrated explainers, copied from `docs/mockups/`. |
 | `scripts/check-links.py` | Checks frontmatter, internal links and anchors, sidebar slugs and MDX pitfalls. Needs only Python 3. |
 

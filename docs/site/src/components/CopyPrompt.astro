@@ -1,0 +1,41 @@
+---
+import { prompt, type PromptId } from '../prompts';
+interface Props { id: PromptId; label?: string }
+const { id, label } = Astro.props;
+const { text, does } = prompt(id);
+---
+<copy-prompt class="copy-prompt not-content">
+  <div class="copy-prompt-top">
+    <p>{label && <strong>{label}</strong>}{does}</p>
+    <button type="button" aria-live="polite">Copy prompt</button>
+  </div>
+  <details>
+    <summary>Read the prompt</summary>
+    <pre tabindex="0">{text}</pre>
+  </details>
+</copy-prompt>
+<script>
+  class CopyPrompt extends HTMLElement {
+    connectedCallback() {
+      const button = this.querySelector('button')!;
+      const pre = this.querySelector('pre')!;
+      const details = this.querySelector('details')!;
+      let timer = 0;
+      button.addEventListener('click', async () => {
+        let said = 'Copied';
+        try {
+          await navigator.clipboard.writeText(pre.textContent!);
+        } catch {
+          // The browser refused: show the prompt with its text selected.
+          details.open = true;
+          getSelection()!.selectAllChildren(pre);
+          said = 'Selected, now copy it';
+        }
+        button.textContent = said;
+        clearTimeout(timer);
+        timer = window.setTimeout(() => (button.textContent = 'Copy prompt'), 2500);
+      });
+    }
+  }
+  customElements.define('copy-prompt', CopyPrompt);
+</script>

@@ -226,3 +226,43 @@
   background-color: #122326;
   color: #daf1eb;
 }
+.copy-prompt {
+  display: block;
+  margin-block: 0 1.75rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--sl-color-accent);
+  border-radius: .8rem;
+  background: var(--panel);
+}
+.sl-markdown-content .copy-prompt { margin-top: 1rem; }
+.copy-prompt-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
+.copy-prompt p { flex: 1 1 16rem; margin: 0; color: var(--sl-color-text); line-height: 1.5; }
+.copy-prompt strong { display: block; color: var(--sl-color-white); }
+.copy-prompt button {
+  padding: .55rem 1rem;
+  border: 0;
+  border-radius: .6rem;
+  background: var(--sl-color-text-accent);
+  color: var(--sl-color-bg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.copy-prompt button:hover { outline: 3px solid var(--sl-color-accent-low); }
+.copy-prompt button:focus-visible { outline: 2px solid var(--sl-color-white); outline-offset: 2px; }
+.copy-prompt details { margin-top: .7rem; }
+.copy-prompt summary { width: fit-content; color: var(--sl-color-text-accent); font-size: .9rem; cursor: pointer; }
+.copy-prompt pre {
+  max-height: 24rem;
+  margin: .7rem 0 0;
+  padding: 1rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  background: var(--sl-color-bg);
+  color: var(--sl-color-text);
+  font-size: .82rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

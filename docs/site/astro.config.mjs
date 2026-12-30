@@ -28,6 +28,7 @@ export default defineConfig({
 			components: {
 				PageTitle: './src/components/PageTitle.astro',
 				Hero: './src/components/Hero.astro',
+				MarkdownContent: './src/components/MarkdownContent.astro',
 			},
 			description:
 				'Documentation for GitClade and its command-line tool, clade: many AI agents and apps, one Git repository, independent histories.',
@@ -44,6 +45,7 @@ export default defineConfig({
 					label: 'Start here',
 					items: [
 						{ label: 'Install', slug: 'start/install' },
+						{ label: 'Prompts for your AI agent', slug: 'start/prompts' },
 						{ label: 'Make your first commit', slug: 'start/quick-start' },
 						{ label: 'Run many agents on one repo', slug: 'start/many-agents' },
 						{ label: 'How GitClade works', slug: 'start/plain-words' },

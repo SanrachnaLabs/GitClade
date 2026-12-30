@@ -1,0 +1,11 @@
+Show me how GitClade works, using a throwaway store. Run each step, show me the output, and explain it in one or two plain sentences.
+
+First check that `clade version` works. If it doesn't, stop and tell me to install clade.
+
+1. Make a temporary directory with `mktemp -d`. Set CLADE_ROOT to a folder named `store` inside it that doesn't exist yet, and set CLADE_ACTOR=user:demo. Keep both set for every command.
+2. Run `clade init`.
+3. Run `clade create apps/sales-dash`, then write a short README.md in $CLADE_ROOT/apps/sales-dash.
+4. Run `clade status apps/sales-dash`, then `clade commit apps/sales-dash -m "Add dashboard README"`, then `clade log apps/sales-dash`.
+5. Run `clade verify`.
+
+Use only the temporary store, and don't touch my other files. At the end, tell me where the store is so I can look around or delete it.

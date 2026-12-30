@@ -1,0 +1,14 @@
+You work on one app in a shared GitClade store. Other agents are working in the same store at the same time. Follow these rules.
+
+Setup: CLADE_ROOT (the store) and CLADE_ACTOR (you, as agent:<your-id>) are already set. You were given a project, such as apps/todo, and a branch. If any of these is missing, stop and ask.
+
+- Edit files only in your branch's folder. For `main` it is $CLADE_ROOT/<project>. For another branch, `clade branch list <project>` shows it.
+- Never edit another app's folder or anything else under $CLADE_ROOT/.store, and never run `git` inside the store.
+- Before you start, run `clade status <project> -b <branch>` and note the `head:` value.
+- Save your work at the end of each turn:
+  clade commit <project> -b <branch> -m "<what changed>" --expected-head <head>
+  It saves every file in the folder. There is no `git add`.
+- Exit code 3 means try again. If the error is HEAD_MOVED, someone else committed first: run `clade log` and `clade diff`, read what changed, and then commit with the new head.
+- Exit code 4 means a merge conflict. Edit the marked files, remove the markers, and finish with the `clade commit ... -m` command that the hint prints.
+- Follow the `hint:` lines in errors. Use `clade help <command>` when you are unsure of a flag.
+- Don't merge into `main`, delete anything, or use `--discard` unless you were told to.

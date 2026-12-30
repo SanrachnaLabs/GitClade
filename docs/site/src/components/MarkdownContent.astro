@@ -1,0 +1,8 @@
+---
+import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
+import CopyPrompt from './CopyPrompt.astro';
+import { promptFor } from '../prompts';
+const id = promptFor(Astro.locals.starlightRoute.entry.id);
+---
+{id && <div data-pagefind-ignore><CopyPrompt id={id} label="Let your AI agent do it" /></div>}
+<MarkdownContent><slot /></MarkdownContent>
