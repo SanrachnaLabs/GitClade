@@ -1,17 +1,29 @@
 ---
 import Hero from '@astrojs/starlight/components/Hero.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 ---
 {Astro.locals.starlightRoute.entry.data.title !== 'GitClade' ? <Hero /> : (
   <section class="intro">
     <div>
-      <div class="eyebrow">GitClade documentation</div>
-      <h1 id="_top">One Git repo.<br/><span>Many histories.</span></h1>
-      <p>Manage a family of apps with <strong>clade</strong>. Each app gets its own folder, branches and commits. Git stores identical files just once.</p>
+      <h1 id="_top">Many AI agents, <span>one Git repo</span></h1>
+      <p>Say you run an in-house app builder: people describe an app, and an agent builds it. Soon you have hundreds of apps, and many agents committing at once.</p>
+      <p>With <strong>GitClade</strong>, they all commit to the same repository without getting in each other’s way. Each app keeps its own folder, branches, and Git history.</p>
       <div class="actions">
-        <a href="/start/quick-start/">Quick start <span aria-hidden="true">→</span></a>
-        <a href="/start/install/">Install clade</a>
+        <a href={`${base}/start/many-agents/`}>Run three agents at once <span aria-hidden="true">→</span></a>
+        <a href={`${base}/start/quick-start/`}>Make your first commit</a>
       </div>
     </div>
-    <img src="/clade.svg" alt="Three independent apps connected to a shared Git store" width="480" height="340"/>
+    <figure class="example">
+      <figcaption>Three agents, working at the same time</figcaption>
+      <ul class="example-agents">
+        <li><strong>Agent 1</strong><code>apps/todo</code><span>✓ Committed</span></li>
+        <li><strong>Agent 2</strong><code>apps/booking</code><span>✓ Committed</span></li>
+        <li><strong>Agent 3</strong><code>apps/invoices</code><span>✓ Committed</span></li>
+      </ul>
+      <div class="example-repo">
+        <strong>One Git repository</strong>
+        <span>Three separate histories</span>
+      </div>
+    </figure>
   </section>
 )}

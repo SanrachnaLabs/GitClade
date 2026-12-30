@@ -37,6 +37,7 @@ ALLOWED_KEYS = {
 }
 ALLOWED_TEMPLATES = {"doc", "splash"}
 ALLOWED_COMPONENTS = {"Tabs", "TabItem", "Card", "CardGrid", "Aside", "Steps"}
+OWN_COMPONENTS = {"CopyPrompt"}  # src/components/
 ALLOWED_LANGS = {"", "bash", "text", "json", "mdx", "md", "js", "ts"}
 
 errors = []
@@ -255,7 +256,11 @@ def check_body(path, text, keys, body, body_line, pages, public_files, anchors):
                 err(path, 0, f"import from '{m.group(2)}': only @astrojs/starlight/components is allowed")
             for name in m.group(1).split(","):
                 imported.add(name.strip())
-        for name in imported - ALLOWED_COMPONENTS:
+        for m in re.finditer(r"^import\s+(\w+)\s+from\s+['\"]([^'\"]+)['\"]", body, flags=re.M):
+            if m.group(1) not in OWN_COMPONENTS or not (path.parent / m.group(2)).is_file():
+                err(path, 0, f"import {m.group(1)} from '{m.group(2)}': not one of this site's components")
+            imported.add(m.group(1))
+        for name in imported - ALLOWED_COMPONENTS - OWN_COMPONENTS:
             err(path, 0, f"component '{name}' is not one of the allowed built-ins {sorted(ALLOWED_COMPONENTS)}")
 
     used = set()
@@ -265,7 +270,7 @@ def check_body(path, text, keys, body, body_line, pages, public_files, anchors):
             continue
         for m in re.finditer(r"</?([A-Za-z][\w.]*)", line):
             tag = m.group(1)
-            if is_mdx and tag in ALLOWED_COMPONENTS:
+            if is_mdx and tag in ALLOWED_COMPONENTS | OWN_COMPONENTS:
                 used.add(tag)
                 continue
             if is_mdx:
@@ -277,7 +282,7 @@ def check_body(path, text, keys, body, body_line, pages, public_files, anchors):
         if re.search(r"<(?![A-Za-z/!])", line) and "&lt;" not in line:
             err(path, i, "stray '<' outside code")
     for tag in used - imported:
-        err(path, 0, f"component <{tag}> is used but not imported from '@astrojs/starlight/components'")
+        err(path, 0, f"component <{tag}> is used but not imported")
 
     # table cells: '|' inside inline code breaks the table
     for i, raw in enumerate(body.split("\n"), start=body_line + 1):

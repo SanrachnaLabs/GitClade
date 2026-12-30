@@ -39,7 +39,7 @@ Four hardening specs were dropped on 2026-12-19 and are **not planned**. They ar
 - A protected `main` for sensitive projects (changes only through reviewed branches).
 - Symlinks that stay inside a project (today symlinks are refused with `SYMLINK_NOT_ALLOWED`).
 - A performance push (commit p95 and fewer git processes).
-- A Linux and hosting spec (Linux CI, refusing network filesystems).
+- A Linux and hosting spec (refusing network filesystems). Tests do run on Linux.
 
 The specs stay in the repository for reference only.
 
@@ -60,7 +60,7 @@ See [known issues](/project/known-issues/) for open findings from the repository
 
 - **Commits to one busy app can wait unevenly.** Waiting commands retry a lock rather than queue, so under heavy load on a single app an unlucky commit can wait several seconds.
 - **Example env files are ignored.** The default `.env.*` rule also skips files like `.env.local.example`. Only `.env.example` is let through. Add `!.env.local.example` to `.store/ignore` to keep one.
-- **Most testing so far was on macOS.** Linux should work. Windows is not supported (use WSL2).
+- **No Windows version.** Use WSL2.
 - **Folder patterns only.** Marker-file patterns in `.cladeprojects` are specified but not built.
 - **A store must be on a local disk.** Network filesystems are not supported.
 - **Fixes do not flow up** from a fork to its template without manual work.

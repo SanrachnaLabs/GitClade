@@ -1,150 +1,51 @@
 ---
-title: Plain-words tour
-description: GitClade explained like a family tree, for people who know basic git. No jargon, every new word explained once.
+title: How GitClade works
+description: See where files live, how many agents commit to one repository at once, and how a template fix reaches multiple apps.
 ---
 
-import { Steps, Card, CardGrid, Aside } from '@astrojs/starlight/components';
+Suppose many AI agents build apps for your company. GitClade keeps all the apps in one Git repository and gives each app its own folder, branches, and commits, so the agents can work at the same time. Apps that started from the same template can also take fixes from it later.
 
-Lots of small apps start as copies of a few starter apps. GitClade remembers who was copied from whom, so a fix in a starter can be passed down to all its copies, like a family passing things down.
+## Where your files and history live
 
-This page assumes you know basic git: what a commit and a branch are. Every GitClade word is explained the first time it shows up, and there is a word list at the end. There is also an [illustrated version of this page](/explainers/plain-words.html) with diagrams and a click-through demo.
+A **store** is a directory on your machine. A **project** is an app managed by GitClade. Its name is its path inside the store, such as `apps/sales-dash`.
 
-## Git in one minute
-
-Git remembers every version of your files. You only need three ideas here.
-
-- A **repo** (repository) is a folder plus the whole history of its save points. Normally one app is one repo.
-- A **commit** is one save point: a snapshot of all files at a moment.
-- A **branch** is a side line of save points. `main` is the real version that people use.
-
-## The problem: hundreds of small apps
-
-AI helpers (we call them **agents**) can make lots of small apps quickly: dashboards, forms, little tools. Most start as copies of a few starter apps. Keeping them in git the normal way goes wrong in one of two ways.
-
-**Option A: one repo per app.** The same starter files are stored again and again, hundreds of times. And no app remembers which starter it came from, so a fix to the starter has no way to reach the copies.
-
-**Option B: one big shared repo.** Every save goes through one line, so helpers wait in a queue. And everyone's history is mixed together in one long list.
-
-## What GitClade does
-
-One shared storage room, called **the store**, holds every app's history. Each app still gets:
-
-- its own **folder** of normal files that you can open in any tool,
-- its own **line of save points**, never mixed with other apps,
-- a **link to its parent**, if it was copied from a starter.
-
-Think of a library that keeps one copy of every page. If 100 books share the same first chapter, it is stored once. In the project's own measurements, 100 apps copied from 16 starters took 5.7 MB as normal files, but only 0.26 MB in the store.
-
-You talk to it with the `clade` command, for example `clade commit` to save, or `clade fork` to copy a starter.
-
-## Drafts: try changes without breaking the real app
-
-Each app has a `main` version, the one people actually use. To try something, you make a **draft** (git calls it a branch). The draft gets its own folder, so the real app stays safe while you work.
-
-<Steps>
-
-1. **Make a draft:** `clade branch create`. You get a copy of the app in its own folder.
-2. **Change things:** edit files with any tool.
-3. **Save:** `clade commit -b <draft>` adds save points to the draft.
-4. **Check:** `clade diff` shows exactly what is different from `main`.
-5. **Join back:** `clade merge` puts the draft's work into `main`.
-
-</Steps>
-
-What if two people changed the same line? That is called a **conflict**. GitClade does not guess. It stops, marks the spot in the file, and a person (or agent) picks which version to keep. See [branches and merges](/guides/branches-and-merges/).
-
-## Each app feels like its own normal repo
-
-AI agents already know normal git really well. They do not know `clade`. So you can give an agent something that looks and acts like a normal repo for its one app. Behind the scenes it is still the shared store.
-
-```bash
-clade clone apps/sales-dash ~/work/sales-dash
-cd ~/work/sales-dash
-git checkout -b fix   # edit, then:
-git commit -am "Fix chart" && git push -u origin fix
+```text title="A store with three projects"
+store/
+├── apps/sales-dash/      sales app files
+├── apps/hr-portal/       HR app files
+├── templates/dashboard/ dashboard template files
+└── .store/repo.git/      shared Git history
 ```
 
-The agent sees its own app, its own branches, and (for a fork) a read-only link called `upstream` to the template it came from. It does not see any other app.
+Open a project folder in your editor and run your usual build tools there. To save a snapshot, run `clade commit apps/sales-dash -m "Describe the change"`. To see the project's commits, run `clade log apps/sales-dash`. GitClade keeps each project's history in the shared repository, where Git can store identical file contents once.
 
-### The guard checks every save that comes in
+A **workspace** is the folder you edit for a branch. The project's own folder is the workspace for `main`. When you run `clade branch create`, GitClade prints a separate folder for the new branch. Edit there to keep the changes separate from `main`.
 
-When an agent sends its saves back (git calls this a **push**), the guard looks at them first. If anything is wrong, nothing changes and the agent gets a clear message saying how to fix it.
+## How many agents work at once
 
-<CardGrid>
-  <Card title="Only your own app" icon="document">
-    You cannot touch another app's files or history.
-  </Card>
-  <Card title="No secrets" icon="warning">
-    Password and key files such as `.env` are never saved, even by accident, even if a later save deletes them again.
-  </Card>
-  <Card title="No overwriting" icon="close">
-    If someone saved a newer version first, you have to catch up before your save goes in. History is never rewritten.
-  </Card>
-  <Card title="No giant or odd files" icon="error">
-    Huge files, shortcut files (symlinks) and nested repos are refused.
-  </Card>
-</CardGrid>
+Agents on different apps, or on different branches of one app, commit at the same time. Two commits to the same branch take turns. If another agent has moved the branch since you last looked, `--expected-head` stops your commit, so you can read the change first.
 
-Details: [working with plain git](/guides/plain-git/).
+So give each agent its own app or its own branch. [Try it with three agents](/start/many-agents/), or read [the full rules](/concepts/agents-and-concurrency/).
 
-## Family updates: fix the parent once, every child can get it
+## How a template fix reaches many apps
 
-This is the part a normal repo cannot do. Say the starter app has a bug. Without GitClade, someone fixes it in every copy by hand. With GitClade, you fix the starter once, and each child can take the fix:
+Say your sales dashboard and HR portal started from the same dashboard template. They have different features now, but both need the same date-format fix.
 
-```bash
-clade forks templates/react                         # who is behind?
-clade update apps/hr-portal                          # one app takes the fix
-clade update --all-forks-of templates/react          # or all of them at once
-```
+A **template** is a project you can use as a starting point. A **fork** starts with the template's files and history and remembers which project it came from. That original project is the fork's **upstream**.
 
-An app that changed the same file gets a normal conflict to resolve. The apps of other families are never touched, and an app with unsaved work is skipped and reported, never overwritten. See [taking template updates](/guides/taking-updates/) and [rolling a fix out to every fork](/guides/rollouts/).
+1. Commit the date-format fix to `templates/dashboard`.
+2. Preview and apply it to one fork with [Update one app from its template](/guides/taking-updates/).
+3. Use [Roll out a template fix](/guides/rollouts/) to preview and apply it to a group of forks.
 
-Our nickname for everything an app gets from its parents (history, fixes, upgrades) is **genes**.
+Both apps keep their own commits. If an app and the template changed the same lines, you may need to [resolve a conflict](/guides/taking-updates/#conflicts).
 
-## Leaving home: when an app stops following its parent
+## Choose how to work
 
-Some apps change so much that family updates only get in the way. Every update brings conflicts, because the app rewrote the same files. So an app can say "I am on my own now". We call that **emancipation**.
+| You want to | Start here |
+| --- | --- |
+| Have several agents build apps | [Run many agents on one repo](/start/many-agents/) |
+| Edit files on the machine that holds the store | [Make your first commit](/start/quick-start/) |
+| Work on one project in a normal Git checkout on the store machine | [Clone one app with plain Git](/guides/plain-git/) |
+| Give another machine access to projects over HTTPS | [Serve projects over HTTPS](/guides/serving/) |
 
-The one rule: you cannot change who your parents were. The old history always stays, because GitClade never rewrites history. Emancipation only changes what happens from now on.
-
-There are two levels:
-
-- **"Some things are mine."** The app keeps getting updates, except for a few files it owns, like its own colours or settings. List them in a `.clade-own` file and updates never touch them.
-- **"No more updates, thanks."** `clade emancipate` stops following the parent completely. GitClade writes down who decided it, when and why. `clade rejoin` undoes it.
-
-After emancipation the app is still in the same store, still shares storage, keeps all its history (including the parent's old save points), and still has drafts and saves. See [leaving and rejoining](/guides/leaving-and-rejoining/).
-
-## Export: taking an app out
-
-Sometimes an app has to go somewhere else: to a website host, to a build tool, or to its own repo on GitHub. Exporting makes a copy that leaves. The original stays in GitClade unless you delete it.
-
-- **Just the files.** `clade export` writes today's version, with no history, to a folder or an archive. Good for a website host.
-- **Its own repo, with all its history.** `clade push` copies the app to GitHub (or anywhere) with every save point, including the ones it got from its parent. Do it again later and only the newer saves are sent.
-- **An address for robots.** `clade ref` prints the exact address of an app's line in the store, so build and test tools can read it with plain git.
-
-Emancipation and export are different things. An emancipated app **stays** and stops listening to its parent. An exported app is a **copy that leaves**, and GitClade does not watch it afterwards. Moving out for good: push with history, then delete the original (deletes are soft, so it can be brought back). See [getting apps out](/guides/getting-apps-out/).
-
-<Aside type="note">
-The [illustrated plain-words page](/explainers/plain-words.html) was written while some of these features were still plans. This page and the rest of the docs describe what is built.
-</Aside>
-
-## Word list
-
-| Word | Meaning |
-|---|---|
-| Repo | A folder plus the full history of every saved version. |
-| Commit | One save point: a snapshot of all files at a moment. |
-| Branch (draft) | A side line of save points, separate from `main`. |
-| Main | The real version of an app that people use. |
-| Merge | Joining a draft's changes back into another line. |
-| Conflict | Two sides changed the same lines, so a person must choose. |
-| Template (starter) | An app that others are copied from: the parent. |
-| Fork | Copying an app to make a new one that remembers its parent. |
-| Store | GitClade's one shared storage room for every app's history. |
-| Clone | Getting your own working copy of a repo. |
-| Push / pull | Sending your saves up / getting other people's saves down. |
-| Upstream | Git's name for "the place I was copied from": here, the parent. |
-| Agent | An AI helper that writes and changes code on its own. |
-| Emancipation | An app choosing to stop getting updates from its parent. Its history stays. |
-| Export | Making a copy of an app that leaves GitClade: just files, or a full repo with history. |
-| Genes | Our nickname for everything an app gets from its parents: history, fixes, upgrades. |
+See [Known issues](/project/known-issues/) for current limitations.

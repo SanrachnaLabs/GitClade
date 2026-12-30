@@ -1,0 +1,10 @@
+Roll out the latest fix in a GitClade template to all the apps that came from it. Ask me which template to use if I haven't said.
+
+1. Check that `clade version` works and that CLADE_ROOT and CLADE_ACTOR are set. If not, ask me.
+2. Run `clade log <template> --limit 5` and tell me in plain words what the latest commit changes. The rollout uses committed work only.
+3. Run `clade update --all-forks-of <template> --dry-run`. Give me a short table: which apps would update, which are up to date, and which would conflict or be skipped, and why. Exit code 4 here means that some apps conflict, not that the command failed.
+4. Stop and wait for my OK.
+5. Run `clade update --all-forks-of <template>`. Apps with conflicts are left unchanged.
+6. Show me what happened, then run `clade forks <template> --missing <commit>` with the commit ID the rollout printed, to list apps that still lack the fix.
+
+For each app that conflicts, explain what clashes and suggest a fix, but don't resolve it without my OK. Don't use `--leave-conflicts`.

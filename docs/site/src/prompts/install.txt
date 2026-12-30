@@ -1,0 +1,10 @@
+Install the `clade` command-line tool (GitClade) on this computer.
+
+1. Check that this is macOS or Linux (Linux under WSL2 is fine) and that `git --version` is 2.45 or newer. If not, tell me what to update and stop.
+2. Run the installer from the project's GitHub releases. You may download and read it first:
+   curl -fsSL https://github.com/SanrachnaLabs/GitClade/releases/download/v0.1.0-rc.2/install.sh | CLADE_VERSION=v0.1.0-rc.2 sh
+   The download is about 8 MB and can take a few minutes on a slow connection. The installer checks it and puts `clade` and `git-remote-clade` in ~/.local/bin.
+3. If ~/.local/bin is not on my PATH, show me the line to add to my shell startup file, and ask before you change that file.
+4. Run `clade version` and `command -v git-remote-clade`, and show me the output.
+
+Don't use sudo. If a step fails, stop and show me the error.

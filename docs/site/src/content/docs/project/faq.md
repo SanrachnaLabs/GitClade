@@ -65,7 +65,7 @@ From a shell, like a person, or through plain git in a clone. Output is plain an
 
 ## Which platforms are supported?
 
-Linux and macOS (amd64 and arm64), Git 2.45 or newer, the store on a local disk. Windows is not supported (use WSL2). Most testing so far was on macOS.
+Linux and macOS (amd64 and arm64), Git 2.45 or newer, the store on a local disk. Windows is not supported (use WSL2). The full tests run on both.
 
 ## How big can it get?
 

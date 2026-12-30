@@ -1,9 +1,9 @@
 ---
-title: Working with plain git
+title: Clone one app with plain Git
 description: Give an agent an ordinary git clone of one app with clade clone. How the clade remote works, which pushes are accepted, and exactly what is refused and why.
 ---
 
-Agents know git well. `clade clone` gives one app to plain git, and every `git push` is applied by clade with the same rules as `clade commit`.
+Use `clade clone` when you want a normal Git checkout of one app on the store machine. GitClade applies writes pushed through the clone’s `origin`. If you are editing the original project folder, use [the local clade workflow](/start/quick-start/). For a checkout on another machine, see [Serve projects over HTTPS](/guides/serving/).
 
 ```bash
 clade clone apps/sales-dash ~/work/sales-dash
@@ -21,13 +21,13 @@ upstream clade::templates/react
 
 ## What the clone is
 
-- `<dir>` must not exist or must be an empty folder, and must not be inside the store (`CLONE_TARGET_EXISTS`, `CLONE_TARGET_NOT_ALLOWED`). A clone inside a project folder would be versioned as a nested repository.
+- `<dir>` must not exist or must be an empty folder, and must not be inside the store (`CLONE_TARGET_EXISTS`, `CLONE_TARGET_NOT_ALLOWED`). A clone inside a project folder would be versioned as a nested repository. A clone that fails never deletes files it did not make.
 - **No objects are copied.** The clone reads the store's objects directly through git alternates, so it is instant and takes no space, whatever the project's size.
 - `origin` is the app (`clade::apps/sales-dash`), with its plain branch names. **No other app is visible.**
 - `upstream` is the branch the app was forked from, **read-only**. It is missing for an app that is not a fork, one that is emancipated, and one whose parent branch no longer exists.
 - `-b <branch>` (default `main`) is checked out and tracks `origin`.
 - The clone's config records the store (`clade.root`) and the project (`clade.project`).
-- If an actor is given (`--actor` or `CLADE_ACTOR`), `user.name` is set to it and `user.email` to `<id>@<kind>.clade.invalid`, so commits made there already have a valid author. With no actor, run `git config user.name agent:<your-id>` yourself before committing.
+- If an actor is given (`--actor` or `CLADE_ACTOR`), `user.name` is set to it and `user.email` to `<id>@<kind>.clade.invalid`, so commits made there have it as their author. A commit may have any author name. With no actor, set `CLADE_ACTOR=agent:<your-id>` before you push; it records who pushed.
 - Cloning reads only. It needs no actor and takes no lock.
 
 The `git-remote-clade` helper must be found next to `clade` or on `PATH` ([install](/start/install/)).
@@ -45,24 +45,23 @@ A push to `clade::` is handled by the helper, which is the `clade` binary itself
 | anything to `upstream` | | Refused: `UPSTREAM_READ_ONLY` |
 | tags, notes, any ref outside `refs/heads/` | | Refused: `REF_NOT_ALLOWED` |
 
-**Who pushed** comes from `CLADE_ACTOR`, else the clone's `user.name` (it must be a valid actor, otherwise `ACTOR_REQUIRED`). `CLADE_SESSION` and `CLADE_LOCK_TIMEOUT` apply as for the CLI. `clade log` shows pushed commits with op `commit` and their author, and `(pushed by …)` when someone else pushed them. `clade changes` shows the move with op `push`.
+**Who pushed** comes from `CLADE_ACTOR`, else the clone's `user.name` (it must be a valid actor, otherwise `ACTOR_REQUIRED`). `CLADE_SESSION` and `CLADE_LOCK_TIMEOUT` apply as for the CLI. `clade log` shows pushed commits with op `commit` and their author name as written, and `(pushed by …)` when someone else pushed them. `clade changes` shows the move with op `push`.
 
 ## What gets refused, and why
 
-**Every new commit is checked**, not just the last one, because a secret committed and then deleted would otherwise stay in history. The checks run in the clone **before any object is copied**, so a refused push leaves the store without a single new object. The first rule that fails is the error:
+**Every new commit is checked**, not just the last one, because a secret committed and then deleted would otherwise stay in history. The checks run **before any object is copied**, so a refused push leaves the store without a single new object. The first rule that fails is the error:
 
 | Check | Error | Why |
 |---|---|---|
 | A new commit is another project's | `CROSS_PROJECT_HISTORY` | Nothing may build on another app's history. |
-| Author is not `<kind>:<id>` | `INVALID_AUTHOR` | Every change must name an actor. |
+| Author name is empty | `INVALID_AUTHOR` | Any other name is fine. Who pushed is recorded separately. |
 | A message line looks like `Clade-…` | `TRAILER_NOT_ALLOWED` | Only clade writes audit trailers. |
 | Empty subject, too long, NUL, not UTF-8 | `INVALID_ARGUMENT` | Same message rules as `commit`. |
 | A changed path fails the path rules | `INVALID_PATH` | |
-| A changed file is ignored by the store | `IGNORED_FILE_PUSHED` | `.env`, `node_modules/` and friends are never versioned. |
+| A changed file is ignored by the store | `IGNORED_FILE_PUSHED` | By default only `.env` files, which may hold secrets. See `.store/ignore`. |
 | A symlink | `SYMLINK_NOT_ALLOWED` | |
 | A nested git repository | `NESTED_REPOSITORY` | |
-| A file over 10 MiB | `FILE_TOO_LARGE` | |
-| More than 20,000 files in the tree | `TOO_MANY_FILES` | |
+| A new file over 100 MiB | `FILE_TOO_LARGE` | Every version is kept. `limits.maxFileSize` in [`.store/config`](/reference/storage-layout/#settings) changes the limit. |
 | A merge makes the upstream its base | `CROSS_PROJECT_HISTORY` | Merge the upstream **into** your branch, not the reverse. |
 | A merge from the upstream changes an owned path | `OWNED_PATH_CHANGED` | `.clade-own` paths keep the project's version. |
 
@@ -88,14 +87,14 @@ and the helper prints the full text, with the commits, the paths and the **fix c
 ```text
 error: IGNORED_FILE_PUSHED: 1 pushed commit adds files the store ignores
   40cd711ec580  .env
-hint: The store never versions these files (.store/ignore: dependencies, build output, .env…). Keep them out of git too: add them to .gitignore.
+hint: The store never versions these files (see .store/ignore). Keep them out of git too: add them to .gitignore.
 hint: If it is in your last commit: git rm --cached -- .env && git commit --amend --no-edit
 hint: If it is in older commits, make one clean commit out of your unpushed ones: git reset --soft origin/main && git rm --cached --ignore-unmatch -- .env && git commit -m <message>
 ```
 
-The fixes rewrite **local, unpushed** history in the clone. That is yours to do. The store only receives clean commits. At most 50 detail lines are listed, and a push brings at most 50,000 new commits.
+The fixes rewrite **local, unpushed** history in the clone. That is yours to do. The store only receives clean commits. At most 50 detail lines are listed.
 
-For `OWNED_PATH_CHANGED` the hint is `git checkout HEAD^1 -- <paths> && git commit --amend --no-edit`. For `INVALID_AUTHOR`, it is `git config user.name agent:<your-id>`, then `git commit --amend --reset-author`.
+For `OWNED_PATH_CHANGED` the hint is `git checkout HEAD^1 -- <paths> && git commit --amend --no-edit`. For `INVALID_AUTHOR`, it is `git config user.name '<your name>'`, then `git commit --amend --reset-author`.
 
 ## Taking the template's fixes in git
 

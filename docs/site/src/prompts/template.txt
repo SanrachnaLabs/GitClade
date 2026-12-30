@@ -1,0 +1,10 @@
+Help me start new apps from a shared template with GitClade.
+
+Before you change anything, check that `clade version` works and that CLADE_ROOT and CLADE_ACTOR are set. If not, ask me for them. Then ask me which project is the template and what the new apps should be called.
+
+1. Run `clade info <template>` and `clade status <template>`. If the template has uncommitted changes, tell me, because a fork copies only committed files.
+2. Create each app with `clade fork <template> <new-app>`.
+3. Run `clade forks <template>` and show me the list.
+4. Tell me the folder of each new app.
+
+If clade refuses a name, show me the error and its hint. Don't delete or overwrite an existing project.

@@ -2,12 +2,24 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
+const base = '/GitClade';
+
+// Pages link to each other as /guides/forks/. The site lives under a sub-path,
+// so put that sub-path in front of every such link.
+function prefixLinks() {
+	const walk = (node) => {
+		const href = node.properties?.href;
+		if (typeof href === 'string' && href.startsWith('/') && !href.startsWith('//')) node.properties.href = base + href;
+		node.children?.forEach(walk);
+	};
+	return walk;
+}
+
 // https://astro.build/config
 export default defineConfig({
-	// TODO(hosting): set `site` (and `base`, if the docs live under a sub-path)
-	// once it is decided where the docs are hosted. Without `site`, the build
-	// works but produces no sitemap and no absolute canonical URLs.
-	// site: 'https://docs.example.com',
+	site: 'https://sanrachnalabs.github.io',
+	base,
+	markdown: { rehypePlugins: [prefixLinks] },
 	devToolbar: { enabled: false },
 	integrations: [
 		starlight({
@@ -16,9 +28,10 @@ export default defineConfig({
 			components: {
 				PageTitle: './src/components/PageTitle.astro',
 				Hero: './src/components/Hero.astro',
+				MarkdownContent: './src/components/MarkdownContent.astro',
 			},
 			description:
-				'Documentation for GitClade and its command-line tool, clade: many small apps, one Git repository, independent histories.',
+				'Documentation for GitClade and its command-line tool, clade: many AI agents and apps, one Git repository, independent histories.',
 			favicon: '/favicon.svg',
 			social: [
 				{
@@ -32,8 +45,10 @@ export default defineConfig({
 					label: 'Start here',
 					items: [
 						{ label: 'Install', slug: 'start/install' },
-						{ label: 'Quick start', slug: 'start/quick-start' },
-						{ label: 'Plain-words tour', slug: 'start/plain-words' },
+						{ label: 'Prompts for your AI agent', slug: 'start/prompts' },
+						{ label: 'Make your first commit', slug: 'start/quick-start' },
+						{ label: 'Run many agents on one repo', slug: 'start/many-agents' },
+						{ label: 'How GitClade works', slug: 'start/plain-words' },
 					],
 				},
 				{
@@ -51,13 +66,13 @@ export default defineConfig({
 				{
 					label: 'Guides',
 					items: [
-						{ label: 'Branches and merges', slug: 'guides/branches-and-merges' },
-						{ label: 'Templates and forks', slug: 'guides/forks' },
-						{ label: 'Taking template updates', slug: 'guides/taking-updates' },
-						{ label: 'Rolling a fix out to every fork', slug: 'guides/rollouts' },
+						{ label: 'Create and merge a branch', slug: 'guides/branches-and-merges' },
+						{ label: 'Fork two apps from a template', slug: 'guides/forks' },
+						{ label: 'Update one app from its template', slug: 'guides/taking-updates' },
+						{ label: 'Roll out a template fix', slug: 'guides/rollouts' },
 						{ label: 'Leaving and rejoining', slug: 'guides/leaving-and-rejoining' },
-						{ label: 'Working with plain git', slug: 'guides/plain-git' },
-						{ label: 'Serving over the network', slug: 'guides/serving' },
+						{ label: 'Clone one app with plain Git', slug: 'guides/plain-git' },
+						{ label: 'Serve projects over HTTPS', slug: 'guides/serving' },
 						{ label: 'Getting apps out', slug: 'guides/getting-apps-out' },
 						{ label: 'Maintenance', slug: 'guides/maintenance' },
 					],
@@ -90,7 +105,7 @@ export default defineConfig({
 						{ label: 'FAQ', slug: 'project/faq' },
 						{ label: 'How it is tested', slug: 'project/testing' },
 						{ label: 'Repository architecture', slug: 'project/architecture' },
-						{ label: 'Build and contribute', slug: 'project/contributing' },
+						{ label: 'Build from source', slug: 'project/contributing' },
 						{ label: 'Known issues', slug: 'project/known-issues' },
 					],
 				},

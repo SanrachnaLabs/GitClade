@@ -1,6 +1,6 @@
 ---
 title: GitClade
-description: One Git repository, independent histories, shared storage. Documentation for clade, the command-line tool for versioning many small apps.
+description: Let many AI agents build and commit apps in one Git repository. Each app keeps its own folder, branches, and history.
 template: splash
 hero:
   title: GitClade
@@ -8,40 +8,23 @@ hero:
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-## Explore the docs
+## What would you like to do?
 
 <CardGrid>
-  <Card title="Core concepts" icon="open-book">
-    See how [projects share a store](/concepts/store-and-projects/) while keeping [independent histories](/concepts/history-and-safety/). New to GitClade? Take the [plain-words tour](/start/plain-words/).
+  <Card title="Run many agents on one repo" icon="rocket">
+    [Let three agents build three apps at once](/start/many-agents/), or [connect agents on other machines](/guides/serving/).
   </Card>
-  <Card title="Workflow guides" icon="pencil">
-    [Fork a template](/guides/forks/), [merge a branch](/guides/branches-and-merges/) or [roll out a fix](/guides/rollouts/) across all the apps that came from one template.
+  <Card title="Fix many apps at once" icon="seti:git">
+    Apps can start from a shared template. [Fork two apps](/guides/forks/), then [roll a fix out to all of them](/guides/rollouts/).
   </Card>
-  <Card title="CLI reference" icon="laptop">
-    Look up [store commands](/reference/commands/store/), [global flags](/reference/global-flags/), [error codes](/reference/errors/) and [JSON output](/reference/json-output/).
+  <Card title="Work on one app" icon="pencil">
+    [Create and merge a branch](/guides/branches-and-merges/) or [clone one app with plain Git](/guides/plain-git/).
   </Card>
-  <Card title="Project internals" icon="setting">
-    Explore the [repository architecture](/project/architecture/), [build from source](/project/contributing/) or check [known issues](/project/known-issues/) before running a store.
+  <Card title="Understand GitClade" icon="open-book">
+    See [where your files and history live](/start/plain-words/), or look up [commands](/reference/commands/store/), [errors](/reference/errors/), and [JSON output](/reference/json-output/).
   </Card>
 </CardGrid>
 
-## Who it is for
+Want your AI agent to run the commands? [Copy a ready-made prompt](/start/prompts/).
 
-<CardGrid>
-  <Card title="Many small apps" icon="document">
-    You have tens, hundreds or thousands of apps, and most start as copies of a few templates. One repo per app repeats the same files again and again.
-  </Card>
-  <Card title="Many agents" icon="rocket">
-    Agents save, branch and merge in parallel. Commands on different apps never wait on each other, and a mistake is a new commit, never lost history.
-  </Card>
-  <Card title="Operators" icon="setting">
-    You run the store: you want an audit trail, safe retries, nightly health checks and a way to roll a fix out to a whole family of apps.
-  </Card>
-  <Card title="Developers" icon="laptop">
-    It is ordinary Git underneath. Build tools read the store with plain `git`, and an agent can work in a normal clone of one app.
-  </Card>
-</CardGrid>
-
-:::note
-GitClade is an early version. The commands documented here work and are tested against real Git, but expect changes before 1.0.
-:::
+[Serve projects over HTTPS](/guides/serving/), [build from source](/project/contributing/), or check [known issues](/project/known-issues/).

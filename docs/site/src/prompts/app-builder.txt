@@ -1,0 +1,17 @@
+Add GitClade to this project, so many AI agents can build and commit apps in one Git repository at the same time.
+
+GitClade is a command-line tool, `clade`. One store holds many apps. Each app has its own folder, branches, and history. Run `clade help` and `clade help <command>` for exact usage, and don't guess flags.
+
+First read this codebase and find where apps are created, where an agent's work is saved, and where apps are deployed. Show me a short plan, and wait for my OK before you change code.
+
+The plan should cover:
+- Store: one directory on a local disk, made once with `clade init`. Pass its path as CLADE_ROOT.
+- New app: `clade create apps/<name>`. Names use lowercase letters, digits, and hyphens.
+- Who did it: set CLADE_ACTOR=agent:<agent-id> for each agent.
+- Saving work: `clade commit apps/<name> -m "<what changed>"` at the end of each agent turn. It saves the whole app folder.
+- Two agents on one app: give each its own branch with `clade branch create apps/<name> <branch>`. The command prints that branch's folder, and the agent must work there. Commit with `-b <branch>`, then use `clade merge apps/<name> <branch>`.
+- Results: add `--json` and check the exit code. 0 is success. 3 means try again, but after HEAD_MOVED read the new state first. 4 means a merge conflict to resolve.
+- Deploys: `clade changes` says which apps changed, and `clade export` writes an app's files to a folder.
+- Access: agents on the store's machine can read every app. If agents must not see each other's apps, run them elsewhere and use `clade serve` with a token for each agent.
+
+After my OK, make the change and test it with two agents committing to two apps at the same time, in a temporary store.

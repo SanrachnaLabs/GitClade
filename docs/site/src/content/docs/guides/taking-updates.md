@@ -1,30 +1,28 @@
 ---
-title: Taking template updates
+title: Update one app from its template
 description: Bring a template's new commits into a fork with clade update. Conflicts, lockfiles, take-upstream and keep-own, declining a change with skip.
 ---
 
-`clade update` brings the template's committed head into a fork, keeping the fork's own edits.
+Use the demo store from [Fork two apps from a template](/guides/forks/). Change the template’s date format, commit it, and apply it to the HR portal. The sales dashboard will receive the same change in the rollout guide.
 
 ```bash
-clade update apps/hr-portal --dry-run     # what would happen
-clade update apps/hr-portal               # do it
+printf 'date_format=YYYY-MM-DD\n' > "$CLADE_ROOT/templates/dashboard/settings.conf"
+clade commit templates/dashboard -m "Use ISO date format"
+
+clade update apps/hr-portal --dry-run
+clade update apps/hr-portal
+cat "$CLADE_ROOT/apps/hr-portal/settings.conf"
 ```
 
-```text
-updated apps/hr-portal from templates/react (b87d66ae6e63): new head 1f48242cb580ceaf60bd0d1891052994263840c2
-template changes (1):
-  b87d66ae6e63  Fix build output path
-1 file changed (+1 -1)
-  M vite.config.ts (+1 -1)
-```
+The dry run reports what would happen. After the real update, the HR portal’s file should contain `date_format=YYYY-MM-DD`. The sales dashboard still uses the old format until you [roll out the fix](/guides/rollouts/).
 
 `update` is `merge` with the template's head as the source, so it has the same safety rules and the same conflict handling:
 
 - The workspace must be clean (`DIRTY_WORKSPACE`).
 - A lock is taken on the target branch only.
 - `--expected-head <sha>` guards against a head that moved (`HEAD_MOVED`).
-- An update is never a fast-forward. It is a merge commit with `Clade-Op: update` and `Clade-Updated-From`, and the default message `Update from templates/react (e5f6a7b8c9d0)`. `-m` replaces it.
-- If the fork already has the commit: `already up to date: templates/react (…) is in apps/hr-portal`, exit 0.
+- An update is never a fast-forward. It is a merge commit with `Clade-Op: update` and `Clade-Updated-From`, and the default message `Update from templates/dashboard (e5f6a7b8c9d0)`. `-m` replaces it.
+- If the fork already has the commit: `already up to date: templates/dashboard (…) is in apps/hr-portal`, exit 0.
 
 There is no `--from`: the source is always the fork's **upstream**. A project made with `create` has no upstream (`NO_UPSTREAM`). An emancipated one is refused with `EMANCIPATED`, and the hint is `clade rejoin`.
 
@@ -44,13 +42,13 @@ There is no `--from`: the source is always the fork's **upstream**. A project ma
 Conflicts work as in `merge`: markers go into the workspace, the exit code is **4**, and `status` shows `updating from <upstream>`. The output also lists what the template changed, so you learn **why** it changed:
 
 ```text
-CONFLICT updating apps/shop from templates/react (b87d66ae..1aa7b96a)
+CONFLICT updating apps/shop from templates/dashboard (b87d66ae..1aa7b96a)
   content  vite.config.ts
 template changes (1):
   1aa7b96a15a2  Add plugins array
 workspace: /srv/clade/apps/shop
-hint: see what the template changed:  clade diff templates/react --from b87d66ae --to 1aa7b96a --path vite.config.ts --patch
-hint: resolve the markers, then:      clade commit apps/shop -m 'Update from templates/react'
+hint: see what the template changed:  clade diff templates/dashboard --from b87d66ae --to 1aa7b96a --path vite.config.ts --patch
+hint: resolve the markers, then:      clade commit apps/shop -m 'Update from templates/dashboard'
 hint: to abort:                       clade restore apps/shop --rev HEAD --discard
 ```
 
@@ -60,7 +58,7 @@ hint: to abort:                       clade restore apps/shop --rev HEAD --disca
 
 ### Lockfiles: take one side
 
-When a conflicted path is a lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lockb`, `Cargo.lock`, `poetry.lock` or `go.sum`), the hint suggests taking one side and regenerating it:
+When a conflicted path is a lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`, `Cargo.lock`, `poetry.lock`, `uv.lock` or `go.sum`), the hint suggests taking one side and regenerating it:
 
 ```bash
 clade update apps/shop --take-upstream package-lock.json
@@ -73,10 +71,10 @@ clade update apps/shop --take-upstream vite.config.ts
 ```
 
 ```text
-settled paths of the update of apps/shop from templates/react (1aa7b96a)
+settled paths of the update of apps/shop from templates/dashboard (1aa7b96a)
 taken (upstream): vite.config.ts
 all conflicts resolved
-hint: finish with: clade commit apps/shop -m 'Update from templates/react'
+hint: finish with: clade commit apps/shop -m 'Update from templates/dashboard'
 ```
 
 It exits 4 while conflicts remain and 0 once none do. Then run `commit`. While settling, `--rev` must be left out or name the update's own upstream commit.
@@ -100,7 +98,7 @@ clade update apps/hr-portal --skip -m "uses webpack, not Vite"
 ```
 
 ```text
-skipped the update of apps/hr-portal from templates/react (e5f6a7b8c9d0): new head c4d1e2f3a4b5…
+skipped the update of apps/hr-portal from templates/dashboard (e5f6a7b8c9d0): new head c4d1e2f3a4b5…
 reason: uses webpack, not Vite
 ```
 
