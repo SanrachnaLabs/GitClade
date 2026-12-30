@@ -1,47 +1,54 @@
 # GitClade
 
-**A Git repo of Git repos.**
+**Many AI agents, one Git repo.**
 
-GitClade is a command-line tool for maintaining many independent apps in one Git
-repository. Each app has its own folder, branches, and commit history. Apps that
-start from a template can keep receiving fixes from it as they grow apart.
+GitClade is a command-line tool that lets many AI agents build and commit apps
+in one Git repository at the same time. Each app has its own folder, branches,
+and commit history. Apps that start from a shared template can keep receiving
+fixes from it as they grow apart.
 
-[Quick start](#quick-start) · [Template updates](#maintain-apps-from-templates) ·
-[Export an app](#export-clone-or-push-an-app) · [Documentation](#documentation) ·
+[Quick start](#quick-start) · [Connect your agents](#connect-your-agents) ·
+[Template updates](#maintain-apps-from-templates) ·
+[Documentation](#documentation) ·
 [Releases](https://github.com/SanrachnaLabs/GitClade/releases)
 
 ## Why GitClade?
 
-Suppose you maintain 100 dashboards built from the same starter. Each team has
-added its own charts, branding, and reports. Six months later, you find a bug
-in the starter's date formatting. Which dashboards need the fix? Which can
-take it cleanly?
+Say you run an in-house app builder. Someone describes an app, and an agent
+builds it. Soon you have hundreds of apps, and many agents committing at once.
 
-With `clade`, commit the fix to the template once, preview the result for
-each dashboard, then roll it out. You can see which apps still need attention.
+One repository per app means hundreds of repositories to manage. In one
+ordinary shared repository, every agent commits to the same history, and they
+keep getting in each other's way.
+
+With GitClade, the apps share one repository but keep separate histories.
+Agents working on different apps commit at the same time. When many apps need
+the same fix, commit it to their template once and roll it out to all of them.
 
 | What you can do | How it works |
 | --- | --- |
+| Run agents in parallel | Agents on different apps, or on different branches of one app, commit at the same time. |
+| See who did what | Every commit made with `clade` records which person or agent made it. |
 | Manage apps independently | Commit, branch, merge, or restore one app at a time. Git stores identical file contents once. |
-| Start from a template | Fork any project. The new app inherits its history and remembers where it came from. |
-| Share fixes | Update a single app or roll out a template change to a group of forks. |
-| Keep customizations | Mark files such as a client's theme so template updates keep the app's version. |
+| Keep remote agents apart | Serve the store over HTTPS with tokens that show an agent only its own apps. |
+| Fix many apps at once | Start apps from a template, then preview and roll out a template fix to all of them. |
 | Take an app with you | Export a snapshot, work in a Git clone, or push a branch with its history to another repository. |
-| Run agents in parallel | Give each branch its own workspace and track which person or agent made each change. |
 
 ## How it works
 
 ```mermaid
-flowchart TB
+flowchart LR
+    a1["Agent 1"] -->|Commit| todo
+    a2["Agent 2"] -->|Commit| booking
+    a3["Agent 3"] -->|Commit| invoices
     subgraph store["One Git repository"]
-        template["Dashboard template"]
-        template -->|Fork and update| sales["Sales dashboard"]
-        template -->|Fork and update| hr["HR portal"]
-        template -->|Fork and update| finance["Finance app"]
+        todo["To-do app"]
+        booking["Booking app"]
+        invoices["Invoices app"]
     end
-    sales -->|Export| files["Build directory"]
-    hr -->|Push| repo["Standalone Git repo"]
-    finance -->|Clone| checkout["Git checkout"]
+    todo -->|Export| files["Build directory"]
+    booking -->|Clone| checkout["Git checkout"]
+    invoices -->|Push| repo["Standalone Git repo"]
 ```
 
 A **store** is a directory containing your app folders and one bare Git
@@ -51,8 +58,8 @@ Use `clade` to record changes or `clade clone` to work with Git directly.
 
 ## Quick start
 
-You'll fork a dashboard twice, customize Sales, fix the template, and export
-the updated Sales app. Run the commands in the same terminal.
+You'll have three agents build three apps at once, then two agents work on the
+same app. Run the commands in the same terminal.
 
 ### Install the CLI
 
@@ -72,31 +79,93 @@ clade version
 This puts the CLI and its Git helper on your path for this terminal session.
 If you already have a checkout, start at `bin_dir` in the repository root.
 
-### Create a template and two apps
+### Three agents, three apps
 
 `CLADE_ROOT` tells the CLI where to keep the store. `CLADE_ACTOR` records
-who makes each change. This example uses a fresh temporary directory.
+who makes each change. This script stands in for three agents. Each one creates
+an app, writes a file, and commits, all at the same time.
 
 ```bash
 demo="$(mktemp -d)"
 export CLADE_ROOT="$demo/store"
-export CLADE_ACTOR=user:demo
 clade init --pattern 'apps/*/' --pattern 'templates/*/'
 
+for app in todo booking invoices; do
+  (
+    export CLADE_ACTOR="agent:$app-builder"
+    clade create "apps/$app"
+    printf 'The %s app\n' "$app" > "$CLADE_ROOT/apps/$app/README.md"
+    clade commit "apps/$app" -m "Build the first version"
+  ) &
+done
+wait
+
+clade list
+clade log apps/todo
+```
+
+The log of `apps/todo` shows only that app's commits, made by
+`agent:todo-builder`. The other two agents don't appear in it.
+
+### Two agents on the same app
+
+Give each agent its own branch. Every branch has its own folder, so the agents
+never edit the same files on disk.
+
+```bash
+export CLADE_ACTOR=user:demo
+clade branch create apps/todo agent/dark-mode
+clade branch create apps/todo agent/search
+
+branches="$CLADE_ROOT/.store/branches/apps/todo/_b"
+printf 'theme=dark\n' > "$branches/agent/dark-mode/theme.conf"
+printf 'search=on\n' > "$branches/agent/search/search.conf"
+
+CLADE_ACTOR=agent:dark-mode clade commit apps/todo -b agent/dark-mode -m "Add dark mode" &
+CLADE_ACTOR=agent:search clade commit apps/todo -b agent/search -m "Add search" &
+wait
+
+clade merge apps/todo agent/dark-mode
+clade merge apps/todo agent/search
+```
+
+Both changes are now on the app's `main`. If two agents change the same lines,
+the second merge stops and shows the conflict.
+
+## Connect your agents
+
+| Your app builder needs to | Use |
+| --- | --- |
+| Save an agent's work | `clade commit` at the end of each turn |
+| Avoid building on a stale version | `--expected-head`, which stops a commit or merge if the branch has moved |
+| Run agents in containers or on other machines | `clade serve`, with a token for each agent |
+| Read results in code | `--json`, and exit codes that tell a busy lock from a merge conflict |
+| Deploy when an app changes | `clade changes`, then `clade export` |
+
+Agents that run directly on the store's machine can read every app in it. To
+keep agents apart, run them elsewhere and connect them through `clade serve`.
+
+[Run many agents on one repo](docs/site/src/content/docs/start/many-agents.md) ·
+[Concurrent agents](docs/site/src/content/docs/concepts/agents-and-concurrency.md) ·
+[Serve over HTTPS](docs/site/src/content/docs/guides/serving.md) ·
+[JSON output](docs/site/src/content/docs/reference/json-output.md) ·
+[Exit codes](docs/site/src/content/docs/reference/exit-codes.md)
+
+## Maintain apps from templates
+
+Agents can start new apps from a template instead of an empty folder. When you
+fix the template, you can send the fix to every app that came from it.
+
+Fork a dashboard twice and give Sales a chart of its own. Then change the date
+format in the template and try the fix in HR first.
+
+```bash
 clade create templates/dashboard
 printf 'date_format=MM/DD/YYYY\n' > "$CLADE_ROOT/templates/dashboard/settings.conf"
 clade commit templates/dashboard -m "Set the default date format"
 
 clade fork templates/dashboard apps/sales-dash
 clade fork templates/dashboard apps/hr-portal
-```
-
-### Customize Sales and fix the template
-
-Give Sales a chart of its own. Then change the date format in the shared
-template and try the fix in HR first.
-
-```bash
 printf 'Revenue by region\n' > "$CLADE_ROOT/apps/sales-dash/chart.txt"
 clade commit apps/sales-dash -m "Add a sales chart"
 
@@ -104,8 +173,6 @@ printf 'date_format=YYYY-MM-DD\n' > "$CLADE_ROOT/templates/dashboard/settings.co
 clade commit templates/dashboard -m "Use ISO dates"
 clade update apps/hr-portal
 ```
-
-## Maintain apps from templates
 
 The HR portal now uses ISO dates. Sales still uses the original format.
 Check which apps are behind and preview the rollout.
@@ -170,45 +237,33 @@ Revenue by region
 
 ## Where GitClade fits
 
-GitClade works best for teams maintaining many related projects, such as
-internal tools, client dashboards, or apps generated by coding agents.
+GitClade works best when you have many apps and many people or agents changing
+them, such as an in-house app builder, internal tools, or client dashboards.
 
-| Approach | How projects share work |
+| Approach | How it handles many apps |
 | --- | --- |
 | Separate repositories | Each app has its own history. Teams can bring in shared fixes through Git remotes or automation. |
 | Monorepo with one main branch | Apps share a commit history. One commit can change several apps together. |
 | Git submodules | A parent repository pins each separate repository to a specific commit. |
 | Git worktrees | Multiple working directories let you check out different branches of one repository at once. |
-| GitClade | Each app has its own branches in one repository. GitClade tracks template relationships and rolls out fixes across forks. |
-
-## Built for people and AI agents
-
-A developer can review one branch while an agent edits another in a separate
-folder. Use `--expected-head` when merging to check that the target still
-points to the commit you reviewed. Scripts can request JSON Lines with
-`--json` and use exit codes to distinguish a busy lock from a merge conflict.
-
-[Branches and merges](docs/site/src/content/docs/guides/branches-and-merges.md) ·
-[Concurrent agents](docs/site/src/content/docs/concepts/agents-and-concurrency.md) ·
-[JSON output](docs/site/src/content/docs/reference/json-output.md) ·
-[Exit codes](docs/site/src/content/docs/reference/exit-codes.md)
+| GitClade | Each app has its own history and branches in one repository, so agents commit side by side. Template fixes roll out across apps. |
 
 ## Performance and storage
+
+On an eight-core Apple M1, eight workers committing to different Vite
+projects completed all 40 commits at about **20 commits per second**.
 
 In a benchmark with 16 Vite templates, the packed Git object store used
 **61.1 KiB**, compared with **403.6 KiB** across separately packed repositories.
 Each fork added an average of **256 bytes** to the store. Each working folder
 still holds a full copy of its files. Savings were smaller for unrelated apps.
-
-On the same eight-core Apple M1, eight workers committing to different Vite
-projects completed all 40 commits at about **20 commits per second**.
 [Vite measurements](reports/metrics/vite.md) · [Results across six datasets](reports/metrics/SUMMARY.md)
 
 ## Documentation
 
 | Topic | Guides |
 | --- | --- |
-| Concepts | [Store and projects](docs/site/src/content/docs/concepts/store-and-projects.md) · [Templates and forks](docs/site/src/content/docs/concepts/templates-and-forks.md) · [History and recovery](docs/site/src/content/docs/concepts/history-and-safety.md) |
+| Concepts | [Many agents](docs/site/src/content/docs/start/many-agents.md) · [Store and projects](docs/site/src/content/docs/concepts/store-and-projects.md) · [Templates and forks](docs/site/src/content/docs/concepts/templates-and-forks.md) · [History and recovery](docs/site/src/content/docs/concepts/history-and-safety.md) |
 | Commands | [Store](docs/site/src/content/docs/reference/commands/store.md) · [Projects](docs/site/src/content/docs/reference/commands/projects.md) · [Versions](docs/site/src/content/docs/reference/commands/versions.md) · [Branches](docs/site/src/content/docs/reference/commands/branches.md) |
 | Operations | [Serve over HTTPS](docs/site/src/content/docs/guides/serving.md) · [Maintenance](docs/site/src/content/docs/guides/maintenance.md) · [Errors](docs/site/src/content/docs/reference/errors.md) |
 | Development | [Architecture](docs/site/src/content/docs/project/architecture.md) · [Build from source](docs/site/src/content/docs/project/contributing.md) · [Run the docs site](docs/site/README.md) |
