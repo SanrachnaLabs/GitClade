@@ -5,27 +5,25 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 {Astro.locals.starlightRoute.entry.data.title !== 'GitClade' ? <Hero /> : (
   <section class="intro">
     <div>
-      <h1 id="_top">Maintain a family of apps from <span>one template</span></h1>
-      <p>Your sales dashboard and HR portal started from the same template. They’ve since grown apart, but both need the same date-format fix.</p>
-      <p>With <strong>GitClade</strong>, commit the fix to the template once and roll it out to both apps. Each app keeps its own folder, branches, and Git history.</p>
+      <h1 id="_top">Many AI agents, <span>one Git repo</span></h1>
+      <p>Say you run an in-house app builder: people describe an app, and an agent builds it. Soon you have hundreds of apps, and many agents committing at once.</p>
+      <p>With <strong>GitClade</strong>, they all commit to the same repository without getting in each other’s way. Each app keeps its own folder, branches, and Git history.</p>
       <div class="actions">
-        <a href={`${base}/guides/forks/`}>Try the template walkthrough <span aria-hidden="true">→</span></a>
+        <a href={`${base}/start/many-agents/`}>Run three agents at once <span aria-hidden="true">→</span></a>
         <a href={`${base}/start/quick-start/`}>Make your first commit</a>
       </div>
     </div>
-    <figure class="rollout-example">
-      <figcaption>Roll out a date-format fix</figcaption>
-      <div class="rollout-template">
-        <code>templates/dashboard</code>
-        <span>Commit the fix here</span>
-      </div>
-      <div class="rollout-command">
-        <code>clade update --all-forks-of templates/dashboard</code>
-      </div>
-      <ul class="rollout-apps">
-        <li><strong>Sales dashboard</strong><code>apps/sales-dash</code><span>✓ Fix applied</span></li>
-        <li><strong>HR portal</strong><code>apps/hr-portal</code><span>✓ Fix applied</span></li>
+    <figure class="example">
+      <figcaption>Three agents, working at the same time</figcaption>
+      <ul class="example-agents">
+        <li><strong>Agent 1</strong><code>apps/todo</code><span>✓ Committed</span></li>
+        <li><strong>Agent 2</strong><code>apps/booking</code><span>✓ Committed</span></li>
+        <li><strong>Agent 3</strong><code>apps/invoices</code><span>✓ Committed</span></li>
       </ul>
+      <div class="example-repo">
+        <strong>One Git repository</strong>
+        <span>Three separate histories</span>
+      </div>
     </figure>
   </section>
 )}

@@ -167,7 +167,7 @@
 .intro .actions a:first-child { background: var(--sl-color-text-accent); color: var(--sl-color-bg); }
 .intro .actions span { margin-left: .5rem; }
 .intro .actions a:hover { outline: 3px solid var(--sl-color-accent-low); }
-.rollout-example {
+.example {
   min-width: 0;
   margin: 0;
   padding: clamp(.85rem, 2.2vw, 1.5rem);
@@ -175,52 +175,51 @@
   border-radius: 1rem;
   background: var(--panel);
 }
-.rollout-example figcaption {
+.example figcaption {
   margin-bottom: 1rem;
   color: var(--sl-color-white);
   font-weight: 700;
 }
-.rollout-template, .rollout-apps li {
+.example-agents {
   display: grid;
-  gap: .3rem;
-  padding: clamp(.6rem, 1.3vw, 1rem);
-  border: 1px solid var(--line);
-  border-radius: .65rem;
-  background: var(--sl-color-bg);
-}
-.rollout-template {
-  border-color: var(--sl-color-accent);
-  background: var(--sl-color-accent-low);
-}
-.rollout-example code, .rollout-apps strong {
-  overflow-wrap: anywhere;
-  color: var(--sl-color-white);
-  font-size: .88rem;
-}
-.rollout-template span, .rollout-apps span {
-  color: var(--sl-color-text-accent);
-  font-size: .82rem;
-}
-.rollout-command {
-  margin-block: .85rem;
-  padding: .75rem;
-  border-inline-start: 3px solid var(--sl-color-accent);
-  background: #122326;
-}
-.rollout-command code { color: #daf1eb; }
-.rollout-apps {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .65rem;
   padding: 0;
   margin: 0;
   list-style: none;
 }
+.example-agents li, .example-repo {
+  padding: clamp(.6rem, 1.3vw, 1rem);
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--sl-color-bg);
+}
+.example-agents li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: .85rem;
+}
+.example-repo {
+  display: grid;
+  gap: .3rem;
+  margin-top: .85rem;
+  border-color: var(--sl-color-accent);
+  background: var(--sl-color-accent-low);
+}
+.example code, .example strong {
+  overflow-wrap: anywhere;
+  color: var(--sl-color-white);
+  font-size: .88rem;
+}
+.example span {
+  color: var(--sl-color-text-accent);
+  font-size: .82rem;
+}
 .card-grid .card { border-radius: 1rem; padding: 1.55rem; border-color: var(--line); background: var(--panel); }
 .card-grid .card .title { letter-spacing: -.025em; font-size: 1.22rem; }
 @media (max-width: 44rem) {
   .intro { grid-template-columns: 1fr; padding-bottom: 0; }
-  .rollout-example { width: 100%; }
+  .example { width: 100%; }
   .intro .actions a { padding-inline: .85rem; }
 }
 .expressive-code figure.frame pre[data-language="text"] {

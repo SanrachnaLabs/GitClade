@@ -30,7 +30,7 @@ export default defineConfig({
 				Hero: './src/components/Hero.astro',
 			},
 			description:
-				'Documentation for GitClade and its command-line tool, clade: many small apps, one Git repository, independent histories.',
+				'Documentation for GitClade and its command-line tool, clade: many AI agents and apps, one Git repository, independent histories.',
 			favicon: '/favicon.svg',
 			social: [
 				{
@@ -45,6 +45,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Install', slug: 'start/install' },
 						{ label: 'Make your first commit', slug: 'start/quick-start' },
+						{ label: 'Run many agents on one repo', slug: 'start/many-agents' },
 						{ label: 'How GitClade works', slug: 'start/plain-words' },
 					],
 				},

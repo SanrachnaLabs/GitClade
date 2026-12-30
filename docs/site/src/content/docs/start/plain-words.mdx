@@ -1,9 +1,9 @@
 ---
 title: How GitClade works
-description: See where you edit files, how projects keep separate histories, and how a template fix reaches multiple apps.
+description: See where files live, how many agents commit to one repository at once, and how a template fix reaches multiple apps.
 ---
 
-Suppose your sales dashboard and HR portal started from the same dashboard app. They have different features now, but both need a fix to the date format. GitClade lets each app keep its own branches and commits. If you created both apps with `clade fork`, each can pull in the fix from the template it came from.
+Suppose many AI agents build apps for your company. GitClade keeps all the apps in one Git repository and gives each app its own folder, branches, and commits, so the agents can work at the same time. Apps that started from the same template can also take fixes from it later.
 
 ## Where your files and history live
 
@@ -21,7 +21,15 @@ Open a project folder in your editor and run your usual build tools there. To sa
 
 A **workspace** is the folder you edit for a branch. The project's own folder is the workspace for `main`. When you run `clade branch create`, GitClade prints a separate folder for the new branch. Edit there to keep the changes separate from `main`.
 
-## How a template fix reaches both apps
+## How many agents work at once
+
+Agents on different apps, or on different branches of one app, commit at the same time. Two commits to the same branch take turns. If another agent has moved the branch since you last looked, `--expected-head` stops your commit, so you can read the change first.
+
+So give each agent its own app or its own branch. [Try it with three agents](/start/many-agents/), or read [the full rules](/concepts/agents-and-concurrency/).
+
+## How a template fix reaches many apps
+
+Say your sales dashboard and HR portal started from the same dashboard template. They have different features now, but both need the same date-format fix.
 
 A **template** is a project you can use as a starting point. A **fork** starts with the template's files and history and remembers which project it came from. That original project is the fork's **upstream**.
 
@@ -35,6 +43,7 @@ Both apps keep their own commits. If an app and the template changed the same li
 
 | You want to | Start here |
 | --- | --- |
+| Have several agents build apps | [Run many agents on one repo](/start/many-agents/) |
 | Edit files on the machine that holds the store | [Make your first commit](/start/quick-start/) |
 | Work on one project in a normal Git checkout on the store machine | [Clone one app with plain Git](/guides/plain-git/) |
 | Give another machine access to projects over HTTPS | [Serve projects over HTTPS](/guides/serving/) |
