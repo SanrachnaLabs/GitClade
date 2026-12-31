@@ -7,12 +7,14 @@ const base = '/GitClade';
 // Pages link to each other as /guides/forks/. The site lives under a sub-path,
 // so put that sub-path in front of every such link.
 function prefixLinks() {
-	const walk = (node) => {
+	const walk = (node, newTab) => {
 		const href = node.properties?.href;
 		if (typeof href === 'string' && href.startsWith('/') && !href.startsWith('//')) node.properties.href = base + href;
-		node.children?.forEach(walk);
+		// The list of other projects opens them in a new tab.
+		if (newTab && typeof href === 'string' && href.startsWith('https://')) Object.assign(node.properties, { target: '_blank', rel: 'noopener' });
+		node.children?.forEach((child) => walk(child, newTab));
 	};
-	return walk;
+	return (tree, file) => walk(tree, String(file.path).endsWith('start/app-builders.md'));
 }
 
 // https://astro.build/config
@@ -31,7 +33,7 @@ export default defineConfig({
 				MarkdownContent: './src/components/MarkdownContent.astro',
 			},
 			description:
-				'Documentation for GitClade and its command-line tool, clade: many AI agents and apps, one Git repository, independent histories.',
+				'Documentation for GitClade and its command-line tool, clade: many small apps in one Git repository, each with its own history.',
 			favicon: '/favicon.svg',
 			social: [
 				{
@@ -49,6 +51,7 @@ export default defineConfig({
 						{ label: 'Make your first commit', slug: 'start/quick-start' },
 						{ label: 'Run many agents on one repo', slug: 'start/many-agents' },
 						{ label: 'How GitClade works', slug: 'start/plain-words' },
+						{ label: 'Open-source app builders', slug: 'start/app-builders' },
 					],
 				},
 				{

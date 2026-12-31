@@ -1,4 +1,4 @@
-Add GitClade to this project, so many AI agents can build and commit apps in one Git repository at the same time.
+Add GitClade to this project, so all the apps it builds live in one Git repository, each with its own history, and many AI agents can commit at the same time.
 
 GitClade is a command-line tool, `clade`. One store holds many apps. Each app has its own folder, branches, and history. Run `clade help` and `clade help <command>` for exact usage, and don't guess flags.
 
