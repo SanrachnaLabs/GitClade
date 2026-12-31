@@ -3,7 +3,7 @@ title: Run many agents on one repo
 description: Let several AI agents build and commit apps in one Git repository at the same time, each with its own folder and history.
 ---
 
-Say you run an in-house app builder. Someone describes an app, and an agent builds it. Soon you have hundreds of apps, and many agents committing at once.
+Say you run an in-house app builder. Someone describes an app, and an agent builds it. Soon you have hundreds of small apps, and many agents committing at once.
 
 One repository per app means hundreds of repositories to manage. In one ordinary shared repository, every agent commits to the same history, and they keep getting in each other’s way.
 
@@ -78,5 +78,6 @@ Agents that run directly on the store’s machine can read every app in it. To k
 
 ## Next
 
+- [Open-source app builders](/start/app-builders/): projects to start from if you don’t have a builder yet.
 - [Agents and concurrency](/concepts/agents-and-concurrency/): what runs at the same time, what waits, and measured speeds.
 - [Fork two apps from a template](/guides/forks/): start apps from the same base, then send a fix to all of them.

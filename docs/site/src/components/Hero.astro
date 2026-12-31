@@ -5,16 +5,16 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 {Astro.locals.starlightRoute.entry.data.title !== 'GitClade' ? <Hero /> : (
   <section class="intro">
     <div>
-      <h1 id="_top">Many AI agents, <span>one Git repo</span></h1>
-      <p>Say you run an in-house app builder: people describe an app, and an agent builds it. Soon you have hundreds of apps, and many agents committing at once.</p>
-      <p>With <strong>GitClade</strong>, they all commit to the same repository without getting in each other’s way. Each app keeps its own folder, branches, and Git history.</p>
+      <h1 id="_top">Too many small apps for a repo each? <span>Keep them all in one.</span></h1>
+      <p><strong>GitClade</strong> keeps hundreds of apps in one Git repository. Each app has its own folder, branches, and history, so many AI agents can work on different apps at the same time.</p>
       <div class="actions">
-        <a href={`${base}/start/many-agents/`}>Run three agents at once <span aria-hidden="true">→</span></a>
-        <a href={`${base}/start/quick-start/`}>Make your first commit</a>
+        <a href={`${base}/start/plain-words/`}>Read the docs <span aria-hidden="true">→</span></a>
+        <a href={`${base}/start/many-agents/`}>Run three agents at once</a>
       </div>
+      <p class="fine-print">For in-house app builders like Lovable, Base44, etc. <a href={`${base}/start/app-builders/`}>See open-source ones to start from</a></p>
     </div>
     <figure class="example">
-      <figcaption>Three agents, working at the same time</figcaption>
+      <figcaption>Three small apps, built at the same time</figcaption>
       <ul class="example-agents">
         <li><strong>Agent 1</strong><code>apps/todo</code><span>✓ Committed</span></li>
         <li><strong>Agent 2</strong><code>apps/booking</code><span>✓ Committed</span></li>
@@ -22,7 +22,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       </ul>
       <div class="example-repo">
         <strong>One Git repository</strong>
-        <span>Three separate histories</span>
+        <span>Each app keeps its own history</span>
       </div>
     </figure>
   </section>

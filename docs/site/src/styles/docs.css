@@ -151,7 +151,7 @@
   padding: clamp(2rem, 5vw, 5rem) 0;
   gap: 2rem;
 }
-.intro h1 { color: var(--sl-color-white); font-size: clamp(2.35rem, 4.6vw, 4.1rem); margin: 1.25rem 0; }
+.intro h1 { text-wrap: balance; color: var(--sl-color-white); font-size: clamp(2.1rem, 3.7vw, 3.3rem); margin: 1.25rem 0; }
 .intro h1 span { color: var(--sl-color-text-accent); }
 .intro p { max-width: 49ch; font-size: 1.1rem; }
 .intro p + p { margin-top: .85rem; }
@@ -165,6 +165,10 @@
   color: var(--sl-color-white);
 }
 .intro .actions a:first-child { background: var(--sl-color-text-accent); color: var(--sl-color-bg); }
+.intro .actions a:first-child { padding: .95rem 1.9rem; font-size: 1.2rem; font-weight: 700; }
+.intro .actions a:not(:first-child) { display: flex; align-items: center; }
+.intro .fine-print { margin-top: 1.1rem; font-size: .88rem; }
+.intro .fine-print a { color: var(--sl-color-text-accent); }
 .intro .actions span { margin-left: .5rem; }
 .intro .actions a:hover { outline: 3px solid var(--sl-color-accent-low); }
 .example {

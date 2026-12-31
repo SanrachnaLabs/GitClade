@@ -1,11 +1,15 @@
 # GitClade
 
-**Many AI agents, one Git repo.**
+**Too many small apps for a repo each? Keep them all in one.**
 
-GitClade is a command-line tool that lets many AI agents build and commit apps
-in one Git repository at the same time. Each app has its own folder, branches,
-and commit history. Apps that start from a shared template can keep receiving
-fixes from it as they grow apart.
+GitClade is a command-line tool that keeps many apps in one Git repository.
+Each app has its own folder, branches, and commit history, and many AI agents
+can work on different apps at the same time.
+
+<sub>For in-house app builders like Lovable, Base44, etc.
+[Open-source ones to start from](https://sanrachnalabs.github.io/GitClade/start/app-builders/)</sub>
+
+<a href="https://sanrachnalabs.github.io/GitClade/"><img src="docs/read-the-docs.svg" alt="Read the docs" width="260" height="60"></a>
 
 [Quick start](#quick-start) · [Connect your agents](#connect-your-agents) ·
 [Template updates](#maintain-apps-from-templates) ·
@@ -15,11 +19,11 @@ fixes from it as they grow apart.
 ## Why GitClade?
 
 Say you run an in-house app builder. Someone describes an app, and an agent
-builds it. Soon you have hundreds of apps, and many agents committing at once.
+builds it. Soon you have hundreds of apps, most of them small.
 
-One repository per app means hundreds of repositories to manage. In one
-ordinary shared repository, every agent commits to the same history, and they
-keep getting in each other's way.
+One repository per app means hundreds of repositories to create and manage. In
+one ordinary shared repository, every app's commits land in the same history,
+and the agents building them keep getting in each other's way.
 
 With GitClade, the apps share one repository but keep separate histories.
 Agents working on different apps commit at the same time. When many apps need
@@ -263,6 +267,7 @@ still holds a full copy of its files. Savings were smaller for unrelated apps.
 
 | Topic | Guides |
 | --- | --- |
+| App builders | [Open-source app builders](docs/site/src/content/docs/start/app-builders.md) · [Prompts for your AI agent](docs/site/src/content/docs/start/prompts.mdx) |
 | Concepts | [Many agents](docs/site/src/content/docs/start/many-agents.md) · [Store and projects](docs/site/src/content/docs/concepts/store-and-projects.md) · [Templates and forks](docs/site/src/content/docs/concepts/templates-and-forks.md) · [History and recovery](docs/site/src/content/docs/concepts/history-and-safety.md) |
 | Commands | [Store](docs/site/src/content/docs/reference/commands/store.md) · [Projects](docs/site/src/content/docs/reference/commands/projects.md) · [Versions](docs/site/src/content/docs/reference/commands/versions.md) · [Branches](docs/site/src/content/docs/reference/commands/branches.md) |
 | Operations | [Serve over HTTPS](docs/site/src/content/docs/guides/serving.md) · [Maintenance](docs/site/src/content/docs/guides/maintenance.md) · [Errors](docs/site/src/content/docs/reference/errors.md) |
